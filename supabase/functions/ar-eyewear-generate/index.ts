@@ -10,9 +10,9 @@ import { fal } from "npm:@fal-ai/client@1.9.5";
 import { canonicalizeArEyewearGlbBuffer } from "../../../shared/ar-eyewear-glb-canonicalize.mjs";
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": "https://admin.shopify.com",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey, x-omafit-edge-secret",
 };
 
 const TABLE = "ar_eyewear_assets";
@@ -271,9 +271,24 @@ async function callFalAndGetGlbUrl(imageUrl: string): Promise<{
   return { requestId, glbUrl, logs, inputImagePrepared: prepared.prepared };
 }
 
+function secretsMatch(provided: string, expected: string): boolean {
+  const enc = new TextEncoder();
+  const a = enc.encode(provided);
+  const b = enc.encode(expected);
+  const length = Math.max(a.length, b.length);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < length; i++) diff |= (a[i] || 0) ^ (b[i] || 0);
+  return diff === 0;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 200, headers: corsHeaders });
   if (req.method !== "POST") return jsonResponse({ error: "Method not allowed" }, 405);
+
+  const expectedSecret = env("OMAFIT_EDGE_SECRET");
+  if (!expectedSecret) return jsonResponse({ error: "edge_not_configured" }, 503);
+  const presented = String(req.headers.get("x-omafit-edge-secret") || "").trim();
+  if (!secretsMatch(presented, expectedSecret)) return jsonResponse({ error: "unauthorized" }, 401);
 
   console.log("[ar-eyewear-generate] request:POST recebido");
   try {
@@ -288,6 +303,7 @@ Deno.serve(async (req: Request) => {
     const assetId = String(body?.assetId || "").trim();
     const shopDomain = String(body?.shopDomain || "").trim();
     if (!assetId) return jsonResponse({ error: "assetId obrigatório" }, 400);
+    if (!shopDomain) return jsonResponse({ error: "shopDomain obrigatório" }, 400);
 
     const { data: row, error: rowErr } = await supabase
       .from(TABLE)
@@ -296,7 +312,9 @@ Deno.serve(async (req: Request) => {
       .maybeSingle();
     if (rowErr) throw new Error(rowErr.message);
     if (!row) return jsonResponse({ error: "Asset não encontrado" }, 404);
-    if (shopDomain && row.shop_domain !== shopDomain) return jsonResponse({ error: "shop_domain mismatch" }, 403);
+    if (String(row.shop_domain || "").trim() !== shopDomain) {
+      return jsonResponse({ error: "shop_domain mismatch" }, 403);
+    }
 
     const imageUrl = String(row.image_front_url || "").trim();
     if (!imageUrl) throw new Error("Asset sem image_front_url");

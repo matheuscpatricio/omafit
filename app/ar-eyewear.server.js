@@ -1458,12 +1458,14 @@ export async function invokeArEyewearGenerate(assetId, shopDomain) {
 
   const fnUrl = `${url.replace(/\/$/, "")}/functions/v1/ar-eyewear-generate`;
   console.log("[ar-eyewear] invokeArEyewearGenerate:edge_fetch", { fnUrl, assetId: id });
+  const edgeSecret = String(process.env.OMAFIT_EDGE_SECRET || "").trim();
   const res = await fetch(fnUrl, {
     method: "POST",
     headers: {
       apikey: key,
       Authorization: `Bearer ${key}`,
       "Content-Type": "application/json",
+      ...(edgeSecret ? { "x-omafit-edge-secret": edgeSecret } : {}),
     },
     body: JSON.stringify({
       assetId: id,

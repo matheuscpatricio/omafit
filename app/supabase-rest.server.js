@@ -13,6 +13,10 @@ export function isSupabaseConfigured() {
   return Boolean(SUPABASE_URL && SUPABASE_KEY);
 }
 
+export function hasServiceRoleKey() {
+  return Boolean(String(process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim());
+}
+
 export async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);

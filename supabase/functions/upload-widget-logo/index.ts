@@ -2,25 +2,53 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "POST, OPTIONS, GET",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey, x-file-name, x-content-type",
+  "Access-Control-Allow-Origin": "https://admin.shopify.com",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey, x-file-name, x-content-type, x-omafit-edge-secret, x-omafit-shop-domain",
   "Access-Control-Max-Age": "3600",
 };
+
+const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
+const MAX_BYTES = 2 * 1024 * 1024;
+
+function secretsMatch(provided: string, expected: string): boolean {
+  const enc = new TextEncoder();
+  const a = enc.encode(provided);
+  const b = enc.encode(expected);
+  const length = Math.max(a.length, b.length);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < length; i++) diff |= (a[i] || 0) ^ (b[i] || 0);
+  return diff === 0;
+}
 
 Deno.serve(async (req: Request) => {
   // Handle CORS preflight - DEVE retornar 200 OK
   if (req.method === "OPTIONS") {
-    const origin = req.headers.get("Origin") || "*";
-    return new Response(null, {
-      status: 200,
-      headers: {
-        "Access-Control-Allow-Origin": origin,
-        "Access-Control-Allow-Methods": "POST, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey, x-file-name, x-content-type",
-        "Access-Control-Max-Age": "3600",
-        "Access-Control-Allow-Credentials": "true",
-      },
+    return new Response(null, { status: 200, headers: corsHeaders });
+  }
+
+  const expectedSecret = String(Deno.env.get("OMAFIT_EDGE_SECRET") || "").trim();
+  if (!expectedSecret) {
+    return new Response(JSON.stringify({ success: false, error: "edge_not_configured" }), {
+      status: 503,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+  const presented = String(req.headers.get("x-omafit-edge-secret") || "").trim();
+  if (!secretsMatch(presented, expectedSecret)) {
+    return new Response(JSON.stringify({ success: false, error: "unauthorized" }), {
+      status: 401,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+  const shopDomain = String(req.headers.get("x-omafit-shop-domain") || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9.-]/g, "");
+  if (!shopDomain || shopDomain.includes("..")) {
+    return new Response(JSON.stringify({ success: false, error: "shop_required" }), {
+      status: 400,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }
 
@@ -85,7 +113,15 @@ Deno.serve(async (req: Request) => {
 
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-    const filePath = `widget-logos/${fileName}`;
+    if (!ALLOWED_TYPES.has(String(fileContentType || "").toLowerCase())) {
+      throw new Error("tipo de arquivo não permitido");
+    }
+    if (binaryData.byteLength <= 0 || binaryData.byteLength > MAX_BYTES) {
+      throw new Error("arquivo acima do limite");
+    }
+    const extension = String(fileName || "").split(".").pop()?.toLowerCase() || "png";
+    const safeExtension = ["jpg", "jpeg", "png", "gif", "webp"].includes(extension) ? extension : "png";
+    const filePath = `widget-logos/${shopDomain}/${crypto.randomUUID()}.${safeExtension}`;
 
     console.log('📤 Fazendo upload do logo:', {
       fileName,
@@ -99,7 +135,7 @@ Deno.serve(async (req: Request) => {
       .from('Video banner')
       .upload(filePath, binaryData, {
         contentType: fileContentType,
-        upsert: true, // Permite sobrescrever se já existir
+        upsert: false,
         cacheControl: '3600'
       });
 
@@ -115,7 +151,6 @@ Deno.serve(async (req: Request) => {
 
     console.log('✅ Logo enviado com sucesso:', urlData.publicUrl);
 
-    const origin = req.headers.get("Origin") || "*";
     return new Response(
       JSON.stringify({
         success: true,
@@ -124,31 +159,20 @@ Deno.serve(async (req: Request) => {
       }),
       {
         status: 200,
-        headers: {
-          "Access-Control-Allow-Origin": origin,
-          "Access-Control-Allow-Methods": "POST, OPTIONS",
-          "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey, x-file-name, x-content-type",
-          "Content-Type": "application/json",
-        },
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
       }
     );
   } catch (error) {
     console.error('❌ Erro na Edge Function:', error);
     
-    const origin = req.headers.get("Origin") || "*";
     return new Response(
       JSON.stringify({
         success: false,
-        error: error.message || 'Erro desconhecido ao fazer upload do logo'
+        error: "upload_failed",
       }),
       {
         status: 400,
-        headers: {
-          "Access-Control-Allow-Origin": origin,
-          "Access-Control-Allow-Methods": "POST, OPTIONS",
-          "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey, x-file-name, x-content-type",
-          "Content-Type": "application/json",
-        },
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
       }
     );
   }

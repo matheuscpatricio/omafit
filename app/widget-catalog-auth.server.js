@@ -37,21 +37,41 @@ function isAllowedWidgetCatalogOrigin(origin) {
  * - Preflight OPTIONS deve responder 204 no loader da rota (não 405)
  * - WIDGET_CATALOG_HMAC_SECRET ou OMAFIT_WIDGET_HMAC_SECRET: assinatura dos pedidos do widget
  */
-export function getWidgetCatalogCorsHeaders(request) {
-  const origin = request.headers.get("Origin") || "";
+function legacyCorsReflectsHttps() {
+  return String(process.env.WIDGET_CATALOG_CORS_MODE || "legacy").trim().toLowerCase() !== "strict";
+}
 
-  let allowOrigin = "*";
-  if (origin && isAllowedWidgetCatalogOrigin(origin)) {
-    allowOrigin = origin;
+/**
+ * Nunca devolve Access-Control-Allow-Origin: *.
+ * Modo legacy (padrão) reflete origem https para o tema antigo em domínio próprio
+ * continuar chamando a Railway até o App Proxy entrar. Modo strict só reflete
+ * a lista, localhost e *.myshopify.com.
+ */
+export function resolveWidgetCorsOrigin(origin) {
+  const value = String(origin || "").trim();
+  if (!value) return "";
+  if (isAllowedWidgetCatalogOrigin(value)) return value;
+  try {
+    const url = new URL(value);
+    const https = url.protocol === "https:";
+    if (https && url.hostname.endsWith(".myshopify.com")) return value;
+    if (legacyCorsReflectsHttps() && https) return value;
+  } catch {
+    return "";
   }
+  return "";
+}
 
-  return {
-    "Access-Control-Allow-Origin": allowOrigin,
+export function getWidgetCatalogCorsHeaders(request) {
+  const allowOrigin = resolveWidgetCorsOrigin(request.headers.get("Origin") || "");
+  const headers = {
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Accept, Authorization",
     "Access-Control-Max-Age": "86400",
     Vary: "Origin",
   };
+  if (allowOrigin) headers["Access-Control-Allow-Origin"] = allowOrigin;
+  return headers;
 }
 
 export function jsonWithCors(data, request, init = {}) {

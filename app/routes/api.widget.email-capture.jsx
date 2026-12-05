@@ -1,46 +1,81 @@
 import { captureWidgetEmail, isWidgetEmailCaptureEnabled } from "../shop-klaviyo.server.js";
+import { getWidgetCatalogCorsHeaders } from "../widget-catalog-auth.server";
+import { legacyStorefrontAuthEnabled, proxyShopIfValid } from "../widget-app-proxy.server";
+import { enforceWidgetRateLimit } from "../widget-rate-limit.server";
 
-function cors(body, status = 200) {
-  return new Response(body, {
-    status,
-    headers: {
-      "Content-Type": "application/json",
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Accept",
-      "Access-Control-Max-Age": "86400",
-    },
-  });
+function json(data, request, status = 200) {
+  const headers = new Headers(getWidgetCatalogCorsHeaders(request));
+  headers.set("Content-Type", "application/json");
+  return new Response(JSON.stringify(data), { status, headers });
 }
 
-function json(data, status = 200) {
-  return cors(JSON.stringify(data), status);
+function shopFromPayload(payload, request) {
+  const urlShop = new URL(request.url).searchParams.get("shop_domain") || "";
+  return String(payload?.shopDomain || payload?.shop_domain || urlShop || "").trim();
+}
+
+function authorizeEmailCapture(request, shopDomain) {
+  const proxied = proxyShopIfValid(request, shopDomain);
+  if (proxied?.mismatch) return { ok: false, status: 401, error: "shop_mismatch" };
+  if (proxied?.shop) return { ok: true, shopDomain: proxied.shop };
+  if (legacyStorefrontAuthEnabled() && shopDomain) return { ok: true, shopDomain };
+  return { ok: false, status: 401, error: "unauthorized" };
 }
 
 export async function loader({ request }) {
-  if (request.method === "OPTIONS") return cors(null, 204);
-  const shopDomain = new URL(request.url).searchParams.get("shop_domain") || "";
-  const enabled = await isWidgetEmailCaptureEnabled(shopDomain);
-  return json({ enabled: Boolean(enabled) });
+  if (request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: getWidgetCatalogCorsHeaders(request) });
+  }
+  const shopDomain = shopFromPayload({}, request);
+  const limited = enforceWidgetRateLimit(request, shopDomain, {
+    shopLimit: { scope: "email-read", limit: 30 },
+    ipLimit: { scope: "email-read", limit: 60 },
+  });
+  if (!limited.ok) return json({ enabled: false, error: "rate_limited" }, request, 429);
+
+  const auth = authorizeEmailCapture(request, shopDomain);
+  if (!auth.ok) return json({ enabled: false, error: auth.error }, request, auth.status);
+
+  const enabled = await isWidgetEmailCaptureEnabled(auth.shopDomain);
+  return json({ enabled: Boolean(enabled) }, request);
 }
 
 export async function action({ request }) {
-  if (request.method === "OPTIONS") return cors(null, 204);
-  if (request.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
+  if (request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: getWidgetCatalogCorsHeaders(request) });
+  }
+  if (request.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, request, 405);
 
   let payload = {};
   try {
     payload = await request.json();
   } catch {
-    return json({ ok: false, error: "invalid_body" }, 400);
+    return json({ ok: false, error: "invalid_body" }, request, 400);
   }
 
+  const shopDomain = shopFromPayload(payload, request);
+  const limited = enforceWidgetRateLimit(request, shopDomain, {
+    shopLimit: { scope: "email", limit: 20 },
+    ipLimit: { scope: "email", limit: 10 },
+  });
+  if (!limited.ok) return json({ ok: false, error: "rate_limited" }, request, 429);
+
+  const auth = authorizeEmailCapture(request, shopDomain);
+  if (!auth.ok) return json({ ok: false, error: auth.error }, request, auth.status);
+
   try {
-    const result = await captureWidgetEmail(payload || {});
-    if (!result.ok) return json(result, result.error === "invalid_email" ? 400 : 403);
-    return json(result);
+    const result = await captureWidgetEmail({
+      shopDomain: auth.shopDomain,
+      email: payload.email,
+      productTitle: payload.productTitle || payload.product_title,
+      productHandle: payload.productHandle || payload.product_handle,
+      productUrl: payload.productUrl || payload.product_url,
+      company: payload.company,
+    });
+    if (!result.ok) return json(result, request, result.error === "invalid_email" ? 400 : 403);
+    return json(result, request);
   } catch (error) {
     console.error("[api.widget.email-capture]", error?.message || error);
-    return json({ ok: false, error: "save_failed" }, 500);
+    return json({ ok: false, error: "save_failed" }, request, 500);
   }
 }

@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 /**
  * GET /app/billing/start?plan=growth|pro|scale|enterprise&shop=...&host=...&embedded=1
  *

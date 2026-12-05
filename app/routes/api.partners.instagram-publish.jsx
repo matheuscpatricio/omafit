@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 import { requirePartnersAuth } from "../partners-auth.server";
 import { publishCarouselToInstagram } from "../partners-instagram-publish.server";
 import {

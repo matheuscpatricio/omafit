@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 /**
  * GET /api/ar-eyewear/products — produtos óculos (tipo, taxonomia, tags, título) + imagens
  * POST /api/ar-eyewear/products — JSON: 1–5 URLs (imageUrls[]) da variante/produto e enfileirar job
@@ -257,7 +258,13 @@ export async function action({ request }) {
       throw uploadErr;
     }
   } catch (e) {
-    console.error("[api.ar-eyewear.products] action", e);
+const __authResponse = e instanceof Response
+      ? (e.status >= 300 && e.status < 400
+          ? e
+          : new Response(null, { status: e.status === 403 ? 403 : 401 }))
+      : null;
+    if (__authResponse) return __authResponse;
+        console.error("[api.ar-eyewear.products] action", e);
     return Response.json({ error: e.message || "Failed" }, { status: 500 });
   }
 }

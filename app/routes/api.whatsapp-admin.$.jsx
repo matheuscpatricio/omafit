@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 import { authenticate } from "../shopify.server";
 import { ensureShopHasActiveBilling } from "../billing-access.server";
 import { forwardWhatsappAdminRequest } from "../utils/whatsapp-proxy.server.js";
@@ -46,7 +47,13 @@ export async function loader({ request, params }) {
     });
     return Response.json(json, { status });
   } catch (err) {
-    console.error("[api.whatsapp-admin] loader", err);
+const __authResponse = err instanceof Response
+      ? (err.status >= 300 && err.status < 400
+          ? err
+          : new Response(null, { status: err.status === 403 ? 403 : 401 }))
+      : null;
+    if (__authResponse) return __authResponse;
+        console.error("[api.whatsapp-admin] loader", err);
     return Response.json({ error: err.message || "Proxy failed" }, { status: 500 });
   }
 }
@@ -81,7 +88,13 @@ export async function action({ request, params }) {
       }
       return Response.json({ products, shop });
     } catch (err) {
-      console.error("[api.whatsapp-admin] catalog-products", err);
+const __authResponse = err instanceof Response
+      ? (err.status >= 300 && err.status < 400
+          ? err
+          : new Response(null, { status: err.status === 403 ? 403 : 401 }))
+      : null;
+    if (__authResponse) return __authResponse;
+          console.error("[api.whatsapp-admin] catalog-products", err);
       return Response.json({ error: err.message || "catalog_fetch_failed" }, { status: 500 });
     }
   }
@@ -96,7 +109,13 @@ export async function action({ request, params }) {
     });
     return Response.json(json, { status });
   } catch (err) {
-    console.error("[api.whatsapp-admin] action", err);
+const __authResponse = err instanceof Response
+      ? (err.status >= 300 && err.status < 400
+          ? err
+          : new Response(null, { status: err.status === 403 ? 403 : 401 }))
+      : null;
+    if (__authResponse) return __authResponse;
+        console.error("[api.whatsapp-admin] action", err);
     return Response.json({ error: err.message || "Proxy failed" }, { status: 500 });
   }
 }

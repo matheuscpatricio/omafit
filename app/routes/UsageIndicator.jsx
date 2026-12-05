@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 /**
  * Indicador de Uso de Imagens
  * Mostra quantas imagens foram usadas no mês atual e quantas ainda restam no plano.

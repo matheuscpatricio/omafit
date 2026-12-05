@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 /**
  * POST /api/billing/start  ou  GET /api/billing/start?plan=growth|pro|scale|enterprise&redirect=1
  *
@@ -22,6 +23,11 @@ export async function loader({ request }) {
     const { session } = await authenticate.admin(request);
     return managedPricingDisabledResponse(session?.shop || "");
   } catch (err) {
+    if (err instanceof Response) {
+      return err.status >= 300 && err.status < 400
+        ? err
+        : new Response(null, { status: err.status === 403 ? 403 : 401 });
+    }
     return managedPricingDisabledResponse("");
   }
 }
@@ -31,6 +37,11 @@ export const action = async ({ request }) => {
     const { session } = await authenticate.admin(request);
     return managedPricingDisabledResponse(session?.shop || "");
   } catch (err) {
+    if (err instanceof Response) {
+      return err.status >= 300 && err.status < 400
+        ? err
+        : new Response(null, { status: err.status === 403 ? 403 : 401 });
+    }
     return managedPricingDisabledResponse("");
   }
 };

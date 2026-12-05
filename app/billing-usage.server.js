@@ -187,9 +187,23 @@ export async function createUsageCharge(
  * @param {number} pricePerExtra - Preço por imagem extra
  * @param {string} currency - Código da moeda
  * @param {number} imagesCount - Número de imagens sendo geradas nesta chamada (padrão: 1)
+ * @param {string | null} idempotencyKey - Chave gerada no servidor a partir do contador da loja
  * @returns {Promise<{ created: boolean, usageRecordId?: string, error?: string }>}
  */
-export async function createUsageChargeIfNeeded(admin, imagesUsed, planLimit, pricePerExtra, currency = "USD", imagesCount = 1) {
+export async function createUsageChargeIfNeeded(
+  admin,
+  imagesUsed,
+  planLimit,
+  pricePerExtra,
+  currency = "USD",
+  imagesCount = 1,
+  idempotencyKey = null,
+) {
+  const key = String(idempotencyKey || "").trim();
+  if (!key.startsWith("omafit-usage:") || key.length > 200) {
+    return { created: false, error: "missing_server_idempotency_key" };
+  }
+
   const ppe = Number(pricePerExtra);
   if (!Number.isFinite(ppe) || ppe <= 0) {
     return { created: false, reason: "No per-extra charge (Enterprise or included-only)" };
@@ -245,7 +259,7 @@ export async function createUsageChargeIfNeeded(admin, imagesUsed, planLimit, pr
     totalPrice,
     currency,
     description,
-    `omafit:${subscription.lineItemId}:${imagesUsed}:${extraFromThisCall}:${Number(pricePerExtra).toFixed(4)}`,
+    key,
   );
 
   if (result.success) {

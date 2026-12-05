@@ -4,6 +4,10 @@
  */
 import { createUsageChargeIfNeeded } from "./billing-usage.server.js";
 import {
+  MAX_BILLING_IMAGES_PER_CALL,
+  buildUsageIdempotencyKey,
+} from "./billing-internal-auth.server.js";
+import {
   PLAN_IMAGES,
   PLAN_PRICE_EXTRA,
   isEnterprisePlanKey,
@@ -61,7 +65,11 @@ async function patchShopifyShop(shopDomain, patch) {
  */
 export async function registerTryOnImageUsage(admin, shopDomain, imagesCount = 1) {
   const shop = String(shopDomain || "").trim();
-  const count = Math.max(1, Math.floor(Number(imagesCount) || 1));
+  const requested = Math.floor(Number(imagesCount) || 1);
+  if (!Number.isInteger(requested) || requested < 1 || requested > MAX_BILLING_IMAGES_PER_CALL) {
+    return { success: false, error: "images_count_exceeds_cap" };
+  }
+  const count = requested;
 
   if (!shop) {
     return { success: false, error: "shopDomain is required" };
@@ -132,6 +140,7 @@ export async function registerTryOnImageUsage(admin, shopDomain, imagesCount = 1
       pricePerExtra,
       currency,
       1,
+      buildUsageIdempotencyKey(shop, monthUsed),
     );
 
     if (charge.created) {
@@ -165,26 +174,27 @@ export async function registerTryOnImageUsage(admin, shopDomain, imagesCount = 1
   };
 }
 
-/**
- * Valida chamadas server-to-server (edge function Supabase).
- * Aceita Bearer com SUPABASE_SERVICE_ROLE_KEY ou BILLING_INTERNAL_SECRET.
- * @param {Request} request
- */
-export function verifyBillingInternalRequest(request) {
-  const billingSecret = String(process.env.BILLING_INTERNAL_SECRET || "").trim();
-  const serviceKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
-  const auth = String(request.headers.get("Authorization") || "").trim();
-  const header = String(request.headers.get("x-omafit-billing-secret") || "").trim();
+export { verifyBillingInternalRequest } from "./billing-internal-auth.server.js";
 
-  if (billingSecret && (auth === `Bearer ${billingSecret}` || header === billingSecret)) {
-    return true;
+/** Chamada interna. Exige BILLING_INTERNAL_SECRET; não usa a service role. */
+export async function registerImageUsage(shopDomain, imagesCount = 1) {
+  const appUrl = (process.env.SHOPIFY_APP_URL || "").replace(/\/$/, "");
+  const secret = String(process.env.BILLING_INTERNAL_SECRET || "").trim();
+  if (!appUrl || !secret) {
+    return { success: false, error: "billing_not_configured" };
   }
-  if (serviceKey && auth === `Bearer ${serviceKey}`) {
-    return true;
+  try {
+    const response = await fetch(`${appUrl}/api/billing/usage`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-omafit-billing-secret": secret,
+      },
+      body: JSON.stringify({ shopDomain, imagesCount }),
+    });
+    return await response.json();
+  } catch (error) {
+    console.error("[API Usage] registerImageUsage error:", error);
+    return { success: false, error: "Failed to register usage" };
   }
-  // Legado: edge function virtual-try-on sem header (até atualizar o deploy Supabase)
-  if (!billingSecret) {
-    return true;
-  }
-  return false;
 }

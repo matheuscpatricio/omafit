@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 import crypto from "crypto";
 import { authenticate } from "../shopify.server";
 
@@ -145,7 +146,13 @@ export const action = async ({ request }) => {
       publicId: updated?.[0]?.public_id || row.public_id || null,
     });
   } catch (err) {
-    console.error("[api.widget-keys.reactivate] Error:", err);
+const __authResponse = err instanceof Response
+      ? (err.status >= 300 && err.status < 400
+          ? err
+          : new Response(null, { status: err.status === 403 ? 403 : 401 }))
+      : null;
+    if (__authResponse) return __authResponse;
+        console.error("[api.widget-keys.reactivate] Error:", err);
     if (err?.name === "AbortError") {
       return Response.json({ success: false, error: "Supabase request timed out" }, { status: 504 });
     }

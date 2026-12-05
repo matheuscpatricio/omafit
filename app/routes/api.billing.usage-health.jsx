@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 import { authenticate } from "../shopify.server";
 
 const GET_USAGE_BILLING_HEALTH = `#graphql
@@ -206,7 +207,13 @@ export async function loader({ request }) {
       },
     });
   } catch (err) {
-    console.error("[api.billing.usage-health] Error:", err);
+const __authResponse = err instanceof Response
+      ? (err.status >= 300 && err.status < 400
+          ? err
+          : new Response(null, { status: err.status === 403 ? 403 : 401 }))
+      : null;
+    if (__authResponse) return __authResponse;
+        console.error("[api.billing.usage-health] Error:", err);
     return Response.json(
       { ok: false, error: err?.message || "Failed to inspect usage billing health" },
       { status: 500 },

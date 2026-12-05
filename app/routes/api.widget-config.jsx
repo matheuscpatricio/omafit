@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 import { authenticate } from "../shopify.server";
 import { ensureShopHasActiveBilling } from "../billing-access.server";
 import { publishStorefrontConfig } from "../storefront-config.server.js";
@@ -131,7 +132,13 @@ export async function loader({ request }) {
     }
     return Response.json({ config, billingPlan: billing.row?.plan || null });
   } catch (err) {
-    console.error("[api.widget-config] loader", err);
+const __authResponse = err instanceof Response
+      ? (err.status >= 300 && err.status < 400
+          ? err
+          : new Response(null, { status: err.status === 403 ? 403 : 401 }))
+      : null;
+    if (__authResponse) return __authResponse;
+        console.error("[api.widget-config] loader", err);
     return Response.json({ error: err?.message || "Internal error" }, { status: 500 });
   }
 }
@@ -166,7 +173,13 @@ export async function action({ request }) {
       stylist_mode_enabled: hasGrowthPlusPlan(billingPlan),
     });
   } catch (err) {
-    console.error("[api.widget-config] action", err);
+const __authResponse = err instanceof Response
+      ? (err.status >= 300 && err.status < 400
+          ? err
+          : new Response(null, { status: err.status === 403 ? 403 : 401 }))
+      : null;
+    if (__authResponse) return __authResponse;
+        console.error("[api.widget-config] action", err);
     return Response.json({ error: err?.message || "Internal error" }, { status: 500 });
   }
 }

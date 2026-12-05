@@ -1,52 +1,46 @@
+export { headers } from "../security-headers.js";
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
+import { adminAuthFailureResponse } from "../admin-auth-response.server.js";
+import { deactivateShop } from "../privacy-erasure.server.js";
 
 export const action = async ({ request }) => {
-  const { shop, session, topic } = await authenticate.webhook(request);
+  let shop;
+  let session;
+  let topic;
+  try {
+    const result = await authenticate.webhook(request);
+    if (result instanceof Response) {
+      return adminAuthFailureResponse(result) || new Response(null, { status: 401 });
+    }
+    shop = result.shop;
+    session = result.session;
+    topic = result.topic;
+  } catch (error) {
+    const authResponse = adminAuthFailureResponse(error);
+    if (authResponse) return authResponse;
+    console.error("[Webhook] HMAC verification failed");
+    return new Response(null, { status: 401 });
+  }
 
   console.log(`[Webhook] Received ${topic} webhook for ${shop}`);
 
-  // Webhook requests can trigger multiple times and after an app has already been uninstalled.
-  // If this webhook already ran, the session may have been deleted previously.
-  if (session) {
+  if (session && shop) {
     await db.session.deleteMany({ where: { shop } });
   }
 
-  // Marcar loja como inativa no Supabase
   try {
-    const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
-    const supabaseKey = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY;
-
-    if (supabaseUrl && supabaseKey) {
-      const response = await fetch(
-        `${supabaseUrl}/rest/v1/widget_keys?shop_domain=eq.${encodeURIComponent(shop)}`,
-        {
-          method: 'PATCH',
-          headers: {
-            'apikey': supabaseKey,
-            'Authorization': `Bearer ${supabaseKey}`,
-            'Content-Type': 'application/json',
-            'Prefer': 'return=representation'
-          },
-          body: JSON.stringify({
-            is_active: false,
-            updated_at: new Date().toISOString()
-          })
-        }
-      );
-
-      if (response.ok) {
-        console.log(`[Webhook] Loja ${shop} marcada como inativa no Supabase`);
-      } else {
-        const errorText = await response.text();
-        console.warn(`[Webhook] Erro ao marcar loja como inativa: ${response.status} - ${errorText}`);
-      }
-    } else {
-      console.warn('[Webhook] Variáveis de ambiente do Supabase não configuradas');
-    }
+    await deactivateShop(shop);
+    console.log(`[Webhook] Loja ${shop} marcada como inativa`);
   } catch (error) {
-    console.error(`[Webhook] Erro ao atualizar Supabase:`, error);
-    // Não falhar o webhook se houver erro no Supabase
+const __authResponse = error instanceof Response
+      ? (error.status >= 300 && error.status < 400
+          ? error
+          : new Response(null, { status: error.status === 403 ? 403 : 401 }))
+      : null;
+    if (__authResponse) return __authResponse;
+        console.error("[Webhook] Falha ao desativar a loja:", error?.message || error);
+    return new Response("Internal Server Error", { status: 500 });
   }
 
   return new Response();

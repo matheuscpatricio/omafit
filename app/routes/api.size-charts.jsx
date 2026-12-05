@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 /**
  * GET/POST /api/size-charts
  * Admin: listar e gravar tabelas de medidas via service_role (não expõe escrita anon).
@@ -136,7 +137,13 @@ export const loader = async ({ request }) => {
     const charts = await listCharts(shopDomain);
     return Response.json({ charts });
   } catch (err) {
-    console.error("[api.size-charts] GET:", err);
+const __authResponse = err instanceof Response
+      ? (err.status >= 300 && err.status < 400
+          ? err
+          : new Response(null, { status: err.status === 403 ? 403 : 401 }))
+      : null;
+    if (__authResponse) return __authResponse;
+        console.error("[api.size-charts] GET:", err);
     return Response.json(
       { error: err instanceof Error ? err.message : "load_failed", charts: [] },
       { status: 500 },
@@ -176,7 +183,13 @@ export const action = async ({ request }) => {
     const charts = await listCharts(shopDomain);
     return Response.json({ ok: true, charts });
   } catch (err) {
-    console.error("[api.size-charts] POST:", err);
+const __authResponse = err instanceof Response
+      ? (err.status >= 300 && err.status < 400
+          ? err
+          : new Response(null, { status: err.status === 403 ? 403 : 401 }))
+      : null;
+    if (__authResponse) return __authResponse;
+        console.error("[api.size-charts] POST:", err);
     return Response.json(
       { error: err instanceof Error ? err.message : "save_failed" },
       { status: 500 },

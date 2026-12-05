@@ -1,3 +1,4 @@
+export { headers } from "../../security-headers.js";
 import { redirect, Form, useLoaderData } from "react-router";
 import { login } from "../../shopify.server";
 import styles from "./styles.module.css";

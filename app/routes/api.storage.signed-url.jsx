@@ -1,20 +1,18 @@
+export { headers } from "../security-headers.js";
 /**
- * GET /api/storage/signed-url?bucket=self-hosted-results&path=...&expiresIn=3600
- * Emite URL assinada do Supabase Storage (bucket allowlist). Uso: admin embutido / ferramentas.
- * O pipeline self-hosted deve preferir assinar no próprio worker com SUPABASE_SERVICE_ROLE_KEY.
+ * GET /api/storage/signed-url?bucket=self-hosted-results&path=<loja>/<arquivo>
+ * A URL só sai para um objeto dentro do domínio da loja da sessão, por no máximo 5 minutos.
  */
 import { authenticate } from "../shopify.server";
 import { ensureShopHasActiveBilling } from "../billing-access.server";
 import { storageCreateSignedUrl } from "../ar-eyewear.server.js";
+import { adminAuthFailureResponse } from "../admin-auth-response.server.js";
+import {
+  clampSignedUrlExpiry,
+  objectPathForSessionShop,
+} from "../storage-signed-path.server.js";
 
 const ALLOWED_BUCKETS = new Set(["self-hosted-results"]);
-
-function isSafeObjectPath(path) {
-  const p = String(path || "").trim();
-  if (!p || p.length > 2048) return false;
-  if (p.includes("..") || p.startsWith("/") || p.includes("\\")) return false;
-  return true;
-}
 
 export async function loader({ request }) {
   try {
@@ -26,17 +24,13 @@ export async function loader({ request }) {
 
     const url = new URL(request.url);
     const bucket = String(url.searchParams.get("bucket") || "").trim();
-    const objectPath = String(url.searchParams.get("path") || "").trim();
-    const expiresRaw = url.searchParams.get("expiresIn");
-    const expiresIn = Math.min(
-      604800,
-      Math.max(60, Number(expiresRaw) > 0 ? Math.floor(Number(expiresRaw)) : 3600),
-    );
+    const objectPath = objectPathForSessionShop(url.searchParams.get("path") || "", session.shop);
+    const expiresIn = clampSignedUrlExpiry(url.searchParams.get("expiresIn"));
 
     if (!ALLOWED_BUCKETS.has(bucket)) {
       return Response.json({ error: "bucket_not_allowed" }, { status: 400 });
     }
-    if (!isSafeObjectPath(objectPath)) {
+    if (!objectPath) {
       return Response.json({ error: "invalid_path" }, { status: 400 });
     }
 
@@ -48,11 +42,10 @@ export async function loader({ request }) {
       path: objectPath,
       expiresIn,
     });
-  } catch (e) {
-    const msg = String(e?.message || e || "signed_url_failed");
-    if (/unauthorized|401/i.test(msg)) {
-      return Response.json({ ok: false, error: msg }, { status: 401 });
-    }
-    return Response.json({ ok: false, error: msg }, { status: 500 });
+  } catch (error) {
+    const authResponse = adminAuthFailureResponse(error);
+    if (authResponse) return authResponse;
+    console.error("[api.storage.signed-url]", error);
+    return Response.json({ ok: false, error: "signed_url_failed" }, { status: 500 });
   }
 }

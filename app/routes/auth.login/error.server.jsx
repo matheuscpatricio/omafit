@@ -1,3 +1,4 @@
+export { headers } from "../../security-headers.js";
 import { LoginErrorType } from "@shopify/shopify-app-react-router/server";
 
 export function loginErrorMessage(loginErrors) {

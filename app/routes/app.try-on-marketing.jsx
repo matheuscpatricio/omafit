@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 import { useEffect, useRef, useState } from "react";
 import { Link as RouterLink, useFetcher, useLoaderData, useRevalidator, useSearchParams } from "react-router-dom";
 import { redirect } from "react-router";

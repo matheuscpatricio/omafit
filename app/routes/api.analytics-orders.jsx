@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 /**
  * GET /api/analytics-orders?period=30
  * Retorna contagem de pedidos e devoluções antes/depois do Omafit para a página de Analytics.
@@ -176,6 +177,11 @@ export const loader = async ({ request }) => {
       error: null
     });
   } catch (err) {
+    if (err instanceof Response) {
+      return err.status >= 300 && err.status < 400
+        ? err
+        : new Response(null, { status: err.status === 403 ? 403 : 401 });
+    }
     console.error('[api.analytics-orders]', err);
     return Response.json({
       ...fallback,

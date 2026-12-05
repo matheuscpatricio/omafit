@@ -245,92 +245,19 @@ export default function WidgetPage() {
       setError(null);
       setSaving(true);
 
-      const supabaseUrl = window.ENV?.VITE_SUPABASE_URL || import.meta.env.VITE_SUPABASE_URL;
-      const supabaseKey = window.ENV?.VITE_SUPABASE_ANON_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY;
-
-      if (!supabaseUrl || !supabaseKey) {
-        throw new Error('Supabase não configurado. Verifique as variáveis de ambiente VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY no Railway.');
-      }
-
-      // Gerar nome único para o arquivo: UUID + timestamp + extensão
-      const fileExtension = file.name.split('.').pop() || 'png';
-      const fileName = `${crypto.randomUUID()}-${Date.now()}.${fileExtension}`;
-      
-      // Caminho no bucket: Video banner/widget-logos/nome-do-arquivo
-      const bucketName = 'Video banner';
-      const filePath = `widget-logos/${fileName}`;
-      const fullPath = `${bucketName}/${filePath}`;
-
-      console.log('[Widget] Fazendo upload do logo no Supabase Storage:', fullPath);
-
-      // Fazer upload diretamente no Supabase Storage
-      // Endpoint: /storage/v1/object/{bucket}/{path}
-      const uploadResponse = await fetch(
-        `${supabaseUrl}/storage/v1/object/${encodeURIComponent(bucketName)}/${encodeURIComponent(filePath)}`,
-        {
-          method: 'POST',
-          headers: {
-            'apikey': supabaseKey,
-            'Authorization': `Bearer ${supabaseKey}`,
-            'Content-Type': file.type,
-            'x-upsert': 'true' // Permite sobrescrever se já existir
-          },
-          body: file
-        }
-      );
-
-      // Ler resposta do upload
-      const uploadResponseText = await uploadResponse.text();
-      
-      console.log('[Widget] Resposta do upload:', {
-        status: uploadResponse.status,
-        statusText: uploadResponse.statusText,
-        ok: uploadResponse.ok,
-        responseText: uploadResponseText.substring(0, 200)
+      const uploadBody = new FormData();
+      uploadBody.set('file', file);
+      uploadBody.set('kind', 'logo');
+      const uploadResponse = await fetch('/api/widget-logo', {
+        method: 'POST',
+        body: uploadBody,
+        credentials: 'include',
       });
-
-      if (!uploadResponse.ok) {
-        let errorMessage = t('widget.errorUploadLogo');
-        
-        try {
-          const errorData = JSON.parse(uploadResponseText);
-          errorMessage = errorData.message || errorData.error || errorMessage;
-        } catch (e) {
-          errorMessage = uploadResponseText || errorMessage;
-        }
-        
-        console.error('[Widget] Erro no upload:', errorMessage, 'Status:', uploadResponse.status);
-        throw new Error(errorMessage);
+      const uploadJson = await uploadResponse.json().catch(() => ({}));
+      if (!uploadResponse.ok || !uploadJson.publicUrl) {
+        throw new Error(uploadJson.error || t('widget.errorUploadLogo'));
       }
-
-      // Upload bem-sucedido - construir URL pública do arquivo
-      // Formato: https://{supabase-url}/storage/v1/object/public/{bucket}/{path}
-      // IMPORTANTE: bucket name com espaço precisa ser URL-encoded na URL final
-      // Mas precisamos garantir que cada parte seja encoded corretamente
-      const encodedBucket = encodeURIComponent(bucketName); // "Video banner" -> "Video%20banner"
-      const encodedPath = encodeURIComponent(filePath);
-      
-      // Construir URL pública - garantir que não haja encoding duplo
-      // A URL deve ter a estrutura: /storage/v1/object/public/{bucket}/{path}
-      // onde bucket e path são cada um URL-encoded separadamente
-      const publicUrl = `${supabaseUrl.replace(/\/$/, '')}/storage/v1/object/public/${encodedBucket}/${encodedPath}`;
-      
-      console.log('[Widget] ✅ Logo enviado com sucesso!');
-      console.log('[Widget] Bucket (original):', bucketName);
-      console.log('[Widget] Bucket (encoded):', encodedBucket);
-      console.log('[Widget] File path (original):', filePath);
-      console.log('[Widget] File path (encoded):', encodedPath);
-      console.log('[Widget] Supabase URL:', supabaseUrl);
-      console.log('[Widget] URL pública gerada (completa):', publicUrl);
-      console.log('[Widget] Tamanho da URL:', publicUrl.length, 'caracteres');
-
-      // Testar se a URL é acessível (verificação opcional)
-      try {
-        const testResponse = await fetch(publicUrl, { method: 'HEAD' });
-        console.log('[Widget] Teste de acesso à URL:', testResponse.status, testResponse.ok ? '✅ Acessível' : '⚠️ Não acessível ainda');
-      } catch (e) {
-        console.warn('[Widget] ⚠️ Não foi possível testar acesso à URL (pode ser normal):', e.message);
-      }
+      const publicUrl = uploadJson.publicUrl;
 
       // Atualizar configuração com a URL pública
       const newConfig = { ...config, store_logo: publicUrl };
@@ -373,40 +300,19 @@ export default function WidgetPage() {
       setError(null);
       setSaving(true);
 
-      const supabaseUrl = window.ENV?.VITE_SUPABASE_URL || import.meta.env.VITE_SUPABASE_URL;
-      const supabaseKey = window.ENV?.VITE_SUPABASE_ANON_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY;
-
-      if (!supabaseUrl || !supabaseKey) {
-        throw new Error(t('widget.errorSupabase'));
+      const uploadBody = new FormData();
+      uploadBody.set('file', file);
+      uploadBody.set('kind', 'hero');
+      const uploadResponse = await fetch('/api/widget-logo', {
+        method: 'POST',
+        body: uploadBody,
+        credentials: 'include',
+      });
+      const uploadJson = await uploadResponse.json().catch(() => ({}));
+      if (!uploadResponse.ok || !uploadJson.publicUrl) {
+        throw new Error(uploadJson.error || t('widget.errorUploadHeroBackground'));
       }
-
-      const fileExtension = file.name.split('.').pop() || 'png';
-      const fileName = `hero-bg-${crypto.randomUUID()}-${Date.now()}.${fileExtension}`;
-      const bucketName = 'Video banner';
-      // Reutiliza a pasta já liberada nas policies atuais de Storage.
-      // Mantemos separação lógica pelo prefixo hero-bg no nome do arquivo.
-      const filePath = `widget-logos/${fileName}`;
-
-      const uploadResponse = await fetch(
-        `${supabaseUrl}/storage/v1/object/${encodeURIComponent(bucketName)}/${encodeURIComponent(filePath)}`,
-        {
-          method: 'POST',
-          headers: {
-            apikey: supabaseKey,
-            Authorization: `Bearer ${supabaseKey}`,
-            'Content-Type': file.type,
-            'x-upsert': 'true',
-          },
-          body: file,
-        },
-      );
-
-      if (!uploadResponse.ok) {
-        const body = await uploadResponse.text().catch(() => '');
-        throw new Error(body || t('widget.errorUploadHeroBackground'));
-      }
-
-      const publicUrl = `${supabaseUrl.replace(/\/$/, '')}/storage/v1/object/public/${encodeURIComponent(bucketName)}/${encodeURIComponent(filePath)}`;
+      const publicUrl = uploadJson.publicUrl;
       const newConfig = { ...config, tryon_layout_background_image: publicUrl };
       setConfig(newConfig);
       await saveConfig(newConfig);

@@ -16,7 +16,9 @@ supabase/
 
 ## migrations/ — canónicas
 
-**Vazio de propósito.**
+**Vazio de propósito.** O contrato das tabelas e RPCs que a vitrine já usa está em
+`schema/storefront-dependency-baseline.sql` e em `docs/supabase/STOREFRONT_SCHEMA_BASELINE.md`.
+Esse SQL não cria objetos e não entra nesta pasta: `supabase db push` não deve aplicá-lo.
 
 Não há evidência no repositório de uma cadeia ordenada de migrations já aplicada em produção
 (não existe histórico `supabase migration` alinhado a um remote). Por isso **não inventámos**

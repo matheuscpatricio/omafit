@@ -4,11 +4,15 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
-const widgetRoot = path.resolve(process.env.OMAFIT_WIDGET_DIR || "/tmp/omafit-widget");
+const storefrontRoot = path.join(repoRoot, "storefront-widget");
 const outDir = path.resolve(process.env.OMAFIT_STOREFRONT_OUT || "/tmp/omafit-storefront-dist");
 
-const { defineConfig } = await import(pathToFileURL(path.join(widgetRoot, "node_modules/vite/dist/node/index.js")).href);
-const reactMod = await import(pathToFileURL(path.join(widgetRoot, "node_modules/@vitejs/plugin-react/dist/index.js")).href);
+const { defineConfig } = await import(
+  pathToFileURL(path.join(storefrontRoot, "node_modules/vite/dist/node/index.js")).href
+);
+const reactMod = await import(
+  pathToFileURL(path.join(storefrontRoot, "node_modules/@vitejs/plugin-react/dist/index.js")).href
+);
 const react = reactMod.default;
 
 function embedRuntimePlugin() {
@@ -31,14 +35,14 @@ function embedRuntimePlugin() {
 }
 
 export default defineConfig({
-  root: widgetRoot,
+  root: storefrontRoot,
   base: "./",
   publicDir: false,
   plugins: [react(), embedRuntimePlugin()],
   resolve: {
     alias: {
-      "@": path.join(widgetRoot, "src"),
-      "@omafit-widget": path.join(widgetRoot, "src"),
+      "@": path.join(storefrontRoot, "src"),
+      "@omafit-widget": path.join(storefrontRoot, "src"),
     },
   },
   build: {
@@ -48,7 +52,7 @@ export default defineConfig({
     sourcemap: false,
     assetsInlineLimit: 8192,
     rollupOptions: {
-      input: path.join(repoRoot, "storefront-widget", "entry.tsx"),
+      input: path.join(storefrontRoot, "entry.tsx"),
       output: {
         entryFileNames: "omafit-storefront.js",
         chunkFileNames: "omafit-storefront-[name].js",

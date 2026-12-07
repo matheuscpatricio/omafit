@@ -1,8 +1,12 @@
 {
-  "sourceRepo": "https://github.com/matheuscpatricio/omafit-widget",
-  "sourceRef": "main",
-  "sourceCommit": "6b8f690a8af0eb7376560d97b8819e1b8693535c",
+  "source": "storefront-widget",
+  "vendoredFromRepo": "https://github.com/matheuscpatricio/omafit-widget",
+  "vendoredFromCommit": "6b8f690a8af0eb7376560d97b8819e1b8693535c",
+  "vendoredFromRef": "main",
+  "comparedToWidgetMain": "0ae9bd5b26c699ae9bc0d02158eda3dc7287ae24",
+  "widgetMainDiff": "src/components/LandingPage.tsx only; that file is not part of this bundle",
   "builtAt": "2026-11-27T12:45:00.000Z",
+  "assetsNote": "The files listed below are the bundle already committed in extensions/omafit-theme/assets. They were produced from vendoredFromCommit. npm run sync:storefront-widget rewrites them from storefront-widget/.",
   "files": {
     "omafit-storefront-ShoeARWidgetPage.js": 60272,
     "omafit-storefront-WidgetPage.js": 224933,

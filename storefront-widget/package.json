@@ -3,6 +3,9 @@
   "private": true,
   "type": "module",
   "description": "Fonte do provador embutido no tema Shopify. Não é publicado sozinho.",
+  "scripts": {
+    "test": "vitest run --config vitest.config.ts"
+  },
   "dependencies": {
     "@mediapipe/tasks-vision": "0.10.32",
     "@radix-ui/react-progress": "1.1.8",
@@ -19,7 +22,8 @@
     "autoprefixer": "10.4.23",
     "postcss": "8.5.6",
     "tailwindcss": "3.4.19",
-    "vite": "5.4.21"
+    "vite": "5.4.21",
+    "vitest": "3.2.6"
   },
   "overrides": {
     "motion-dom": "12.23.23",

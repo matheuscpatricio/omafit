@@ -1,6 +1,6 @@
 # Edge Functions da vitrine
 
-Código copiado de `matheuscpatricio/omafit-widget` no commit `6b8f690` (igual ao `main` `0ae9bd5` nesses arquivos). Os nomes publicados não mudam.
+A base veio de `matheuscpatricio/omafit-widget` no commit `6b8f690`. Em cima dela ficam o header de cobrança, a recomendação com limiar, o texto do calçado e a retenção de 48 horas. Os nomes publicados não mudam.
 
 | Função | Quem chama |
 | --- | --- |
@@ -10,8 +10,12 @@ Código copiado de `matheuscpatricio/omafit-widget` no commit `6b8f690` (igual a
 | `validate-size` | Provador de roupa |
 | `track-footwear-tryon` | Calçado |
 | `validate-footwear-chat` | Calçado |
+| `fit-feedback` | Provador de roupa, depois do resultado |
+| `cleanup-tryon-photos` | Agendamento. O navegador da loja não chama esta função |
 
 `tryon` e `track-footwear-tryon` avisam `POST /api/billing/usage` com o header `x-omafit-billing-secret` quando `BILLING_INTERNAL_SECRET` existe. Sem `SHOPIFY_APP_URL`, a URL é `https://omafit-production.up.railway.app`. Se a cobrança falha, o erro fica no log e a imagem ou o cálculo seguem.
+
+Fotos de quem prova e o resultado gerado a partir delas ficam 48 horas. URLs assinadas duram 30 minutos. A sessão não grava endereço de rede em `customer_email`. O SQL está em `supabase/migrations/20261208130000_tryon_photo_retention_48h.sql` e o protocolo em `docs/photo-retention.md`. A recomendação grava método, incerteza e retorno de caimento; o SQL está em `supabase/migrations/20261208120000_size_recommendation_detail.sql` e o protocolo de fita em `docs/size-recommendation-study.md`. Nenhum dos dois SQL foi aplicado.
 
 ## Segredos no Supabase (só os nomes)
 
@@ -48,7 +52,11 @@ supabase functions deploy tryon-upload-url
 supabase functions deploy validate-size
 supabase functions deploy track-footwear-tryon
 supabase functions deploy validate-footwear-chat
+supabase functions deploy fit-feedback
+supabase functions deploy cleanup-tryon-photos
 ```
+
+`cleanup-tryon-photos` só chama `public.cleanup_expired_tryon_photos()`. Agende a função, ou o `pg_cron` descrito em `docs/photo-retention.md`, depois do SQL. Não publique isso como rota aberta do provador.
 
 Faça isso antes do próximo deploy da Railway que passa a recusar `/api/billing/usage` sem o segredo. A imagem continua a ser gerada se a cobrança falhar; o que para é o registro do uso.
 

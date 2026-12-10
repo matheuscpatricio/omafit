@@ -146,7 +146,31 @@ function extent(pixels: Array<[number, number]>): { longPx: number } {
   return { longPx: box?.longPx ?? 0 };
 }
 
+const ANALYSIS_MAX_SIDE = 640;
+
+function downsample(image: ImagePixels, maxSide: number): ImagePixels {
+  const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
+  if (scale >= 0.999) return image;
+  const width = Math.max(1, Math.round(image.width * scale));
+  const height = Math.max(1, Math.round(image.height * scale));
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    const sourceY = Math.min(image.height - 1, Math.floor(y / scale));
+    for (let x = 0; x < width; x += 1) {
+      const sourceX = Math.min(image.width - 1, Math.floor(x / scale));
+      const source = (sourceY * image.width + sourceX) * 4;
+      const target = (y * width + x) * 4;
+      data[target] = image.data[source];
+      data[target + 1] = image.data[source + 1];
+      data[target + 2] = image.data[source + 2];
+      data[target + 3] = image.data[source + 3];
+    }
+  }
+  return { width, height, data };
+}
+
 export function measureFootLength(image: ImagePixels): FootMeasureResult {
+  image = downsample(image, ANALYSIS_MAX_SIDE);
   if (image.width < 40 || image.height < 40) return { ok: false, reason: 'no_reference' };
   const bright = components(image, (x, y) => grayAt(image, x, y) >= 188);
   const dark = components(image, (x, y) => grayAt(image, x, y) <= 120);

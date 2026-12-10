@@ -67,8 +67,9 @@ function visibility(point: NormalizedLandmark | null): number {
 }
 
 function rollDegrees(left: NormalizedLandmark, right: NormalizedLandmark, imageWidth: number, imageHeight: number): number {
-  const dx = (right.x - left.x) * imageWidth;
-  const dy = (right.y - left.y) * imageHeight;
+  const dx = Math.abs(right.x - left.x) * imageWidth;
+  const dy = Math.abs(right.y - left.y) * imageHeight;
+  if (dx < 1e-6 && dy < 1e-6) return 0;
   return (Math.atan2(dy, dx) * 180) / Math.PI;
 }
 

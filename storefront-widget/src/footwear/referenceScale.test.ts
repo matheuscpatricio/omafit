@@ -41,6 +41,22 @@ describe('measureFootLength', () => {
     expect(measureFootLength(bare).ok).toBe(false);
   });
 
+  it('measures the same A4 photo after it is scaled up', () => {
+    const small = blank(210, 360, 80);
+    fillRect(small, 20, 20, 188, 258, 230);
+    fillRect(small, 78, 36, 122, 220, 40);
+    const large = blank(840, 1440, 80);
+    fillRect(large, 80, 80, 752, 1032, 230);
+    fillRect(large, 312, 144, 488, 880, 40);
+    const fromSmall = measureFootLength(small);
+    const fromLarge = measureFootLength(large);
+    expect(fromSmall.ok).toBe(true);
+    expect(fromLarge.ok).toBe(true);
+    if (fromSmall.ok && fromLarge.ok) {
+      expect(Math.abs(fromLarge.lengthCm - fromSmall.lengthCm)).toBeLessThan(1.5);
+    }
+  });
+
   it('does not pick a size when the chart does not cover the length', () => {
     const result = recommendShoeFromLength(32, 0.4, [
       { size: '35', lengthCm: 22 },

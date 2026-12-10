@@ -116,6 +116,24 @@ describe('photo widths', () => {
     expect(Math.abs(photo.measurements.chest.cm - prior.measurements.chest.cm)).toBeGreaterThan(1);
   });
 
+  it('accepts a level pose when the anatomical left is on the right of the image', () => {
+    const landmarks = frontalLandmarks().map((point) => ({ ...point, x: 1 - point.x }));
+    const estimate = estimateBody({
+      heightCm: 180,
+      weightKg: 78,
+      gender: 'male',
+      ageYears: 30,
+      photo: {
+        landmarks,
+        imageWidth: 200,
+        imageHeight: 400,
+        mask: solidMask(200, 400, 0.3, 0.7, 0.12, 0.7),
+      },
+    });
+    expect(estimate.quality.flags).not.toContain('camera_tilt');
+    expect(estimate.photoUsed).toBe(true);
+  });
+
   it('rejects a cropped photo and explains how to retake it', () => {
     const landmarks = frontalLandmarks();
     landmarks[27] = { x: 0.42, y: 0.995, z: 0, visibility: 0.95 };

@@ -2054,6 +2054,8 @@ export function TryOnWidget({
       fit: data.fit,
       bodyTypeIndex: data.bodyTypeIndex,
       fitIndex: data.fitIndex,
+      ageYears: data.ageYears,
+      confirmedAdult: data.confirmedAdult,
     };
     skipFormOnlySizingPayloadRef.current = cleanData;
     formOnlySizingAfterChartRef.current = true;
@@ -5653,8 +5655,9 @@ const handleSubmit = async (
                 bodyType: data.bodyType,
                 fit: data.fit,
                 bodyTypeIndex: data.bodyTypeIndex,
-                fitIndex: data.fitIndex
-                // NÃO incluir chest, waist, hip, shoulder
+                fitIndex: data.fitIndex,
+                ageYears: data.ageYears,
+                confirmedAdult: data.confirmedAdult,
               };
 
               console.log('✅ setSizeData com dados LIMPOS (sem MediaPipe):', cleanData);

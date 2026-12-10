@@ -1,5 +1,9 @@
 import { useRef, useCallback, useState, useEffect } from 'react';
 import type { PoseLandmarkerResult } from '@mediapipe/tasks-vision';
+import { estimateBody } from '../measurement';
+import { downsampleMask } from '../measurement/photoMeasure';
+import { POSE_LANDMARKER_OPTIONS, poseLandmarkerModelUrl } from '../measurement/poseModel';
+import type { SegmentationMask } from '../measurement/types';
 
 export interface PoseLandmark {
   x: number;
@@ -19,184 +23,18 @@ export interface BodyMeasurements {
   /** Ombro → quadril (vertical), em cm — base para comprimento em peças upper. */
   torsoLength: number;
   /** Como as circunferências foram obtidas (para debug e logs no widget). */
-  measurement_method?:
-    | 'landmark_ellipse'
-    | 'silhouette_adjusted'
-    | 'anthropometric'
-    | 'anthropometric_body_type';
-}
-
-/** Inclinação da linha entre dois pontos em graus (0° = horizontal), ignorando espelhamento esquerda/direita. */
-function lineTiltDegrees(p1: PoseLandmark, p2: PoseLandmark): number {
-  const dx = Math.abs(p2.x - p1.x);
-  const dy = Math.abs(p2.y - p1.y);
-  if (dx < 1e-6 && dy < 1e-6) return 0;
-  return (Math.atan2(dy, dx) * 180) / Math.PI;
-}
-
-function normDistance(p1: PoseLandmark, p2: PoseLandmark): number {
-  const dx = p2.x - p1.x;
-  const dy = p2.y - p1.y;
-  const dz = (p2.z ?? 0) - (p1.z ?? 0);
-  return Math.sqrt(dx * dx + dy * dy + dz * dz);
-}
-
-/** Mesmos fatores do manequim em TryOnWidget (índice 0–4). */
-const BODY_TYPE_PROFILES = [
-  { chest: 1.0, waist: 1.0, hip: 1.0, shoulder: 1.0 },
-  { chest: 1.04, waist: 1.0, hip: 1.0, shoulder: 1.03 },
-  { chest: 1.05, waist: 1.04, hip: 1.02, shoulder: 1.04 },
-  { chest: 1.06, waist: 1.02, hip: 1.01, shoulder: 1.05 },
-  { chest: 1.03, waist: 1.07, hip: 1.06, shoulder: 1.02 },
-] as const;
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
-
-function referenceWidthsForHeight(heightCm: number, gender: string): { shoulder: number; hip: number } {
-  if (gender === 'female') {
-    return { shoulder: heightCm * 0.24, hip: heightCm * 0.2 };
-  }
-  return { shoulder: heightCm * 0.25, hip: heightCm * 0.19 };
-}
-
-function applyBodyTypeProfile(
-  base: { chest: number; waist: number; hip: number },
-  bodyTypeIndex: number | undefined,
-  gender: string
-): { chest: number; waist: number; hip: number } {
-  const idx = clamp(Math.round(bodyTypeIndex ?? 0), 0, BODY_TYPE_PROFILES.length - 1);
-  const profile = BODY_TYPE_PROFILES[idx];
-  return {
-    chest: base.chest * profile.chest,
-    waist: base.waist * profile.waist,
-    hip: base.hip * profile.hip,
+  measurement_method?: 'photo+imc' | 'imc_only' | 'anthropometric' | 'silhouette_adjusted';
+  photo_used?: boolean;
+  uncertainty_cm?: {
+    chest: number;
+    waist: number;
+    hip: number;
+    shoulder: number;
   };
-}
-
-/** Limites em torno da referência altura/peso — evita valores impossíveis vindos da foto. */
-function softBoundAroundReference(value: number, reference: number, spread = 0.1): number {
-  const min = reference * (1 - spread);
-  const max = reference * (1 + spread);
-  return clamp(value, min, max);
-}
-
-const SILHOUETTE_RATIO_MIN = 0.93;
-const SILHOUETTE_RATIO_MAX = 1.07;
-const MIN_FULL_BODY_NORM = 0.52;
-
-/**
- * Proporção ombro/altura e quadril/altura na imagem — independente de cm/px absolutos
- * (foto cortada não infla mais a largura em centímetros).
- */
-function computeSilhouetteProportions(
-  shoulderWidthNorm: number,
-  hipWidthNorm: number,
-  bodyHeightNorm: number,
-  referenceHeightCm: number,
-  gender: string
-): {
-  shoulderRatio: number;
-  hipRatio: number;
-  shoulderTrustworthy: boolean;
-  hipTrustworthy: boolean;
-} {
-  const ref = referenceWidthsForHeight(referenceHeightCm, gender);
-  const expectedShoulderProp = ref.shoulder / referenceHeightCm;
-  const expectedHipProp = ref.hip / referenceHeightCm;
-
-  if (bodyHeightNorm < 0.18) {
-    return {
-      shoulderRatio: 1,
-      hipRatio: 1,
-      shoulderTrustworthy: false,
-      hipTrustworthy: false,
-    };
-  }
-
-  const shoulderRatioRaw = (shoulderWidthNorm / bodyHeightNorm) / expectedShoulderProp;
-  const hipRatioRaw = (hipWidthNorm / bodyHeightNorm) / expectedHipProp;
-
-  const shoulderTrustworthy =
-    Number.isFinite(shoulderRatioRaw) && shoulderRatioRaw >= 0.88 && shoulderRatioRaw <= 1.12;
-  const hipTrustworthy =
-    Number.isFinite(hipRatioRaw) && hipRatioRaw >= 0.88 && hipRatioRaw <= 1.12;
-
-  return {
-    shoulderRatio: shoulderTrustworthy
-      ? clamp(shoulderRatioRaw, SILHOUETTE_RATIO_MIN, SILHOUETTE_RATIO_MAX)
-      : 1,
-    hipRatio: hipTrustworthy
-      ? clamp(hipRatioRaw, SILHOUETTE_RATIO_MIN, SILHOUETTE_RATIO_MAX)
-      : 1,
-    shoulderTrustworthy,
-    hipTrustworthy,
-  };
-}
-
-/** Ajusta a referência altura/peso pelas proporções relativas da silhueta (±7% no máximo). */
-function adjustBySilhouetteRatios(
-  base: { chest: number; waist: number; hip: number },
-  shoulderRatio: number,
-  hipRatio: number
-): { chest: number; waist: number; hip: number } {
-  const torsoRatio = shoulderRatio * 0.55 + hipRatio * 0.45;
-  return {
-    chest: base.chest * shoulderRatio,
-    waist: base.waist * torsoRatio,
-    hip: base.hip * hipRatio,
-  };
-}
-
-function enforceAnatomy(
-  chest: number,
-  waist: number,
-  hip: number,
-  gender: string,
-  bmi: number
-): { chest: number; waist: number; hip: number } {
-  let c = chest;
-  let w = waist;
-  let h = hip;
-  if (h < w) {
-    h = w + 5;
-  }
-  if (gender === 'female' && h < w * 1.08) {
-    h = w * 1.08;
-  }
-  if (c / h > 1.25 && bmi < 30) {
-    c = h * 1.1;
-  }
-  if (w > c && bmi < 32) {
-    w = c * 0.88;
-  }
-  return { chest: c, waist: w, hip: h };
-}
-
-function estimateAnthropometricCircumferences(
-  referenceHeightCm: number,
-  weightKg: number,
-  gender: string
-): { chest: number; waist: number; hip: number; bmi: number } {
-  const heightM = referenceHeightCm / 100;
-  const bmi = weightKg / (heightM * heightM);
-  const bmiAdjustmentFactor = bmi - (gender === 'male' ? 22 : 21);
-
-  if (gender === 'male') {
-    return {
-      bmi,
-      chest: referenceHeightCm * 0.53 + bmiAdjustmentFactor * 2.0,
-      waist: referenceHeightCm * 0.46 + bmiAdjustmentFactor * 2.2,
-      hip: referenceHeightCm * 0.54 + bmiAdjustmentFactor * 1.8,
-    };
-  }
-  return {
-    bmi,
-    chest: referenceHeightCm * 0.52 + bmiAdjustmentFactor * 1.8,
-    waist: referenceHeightCm * 0.42 + bmiAdjustmentFactor * 1.5,
-    hip: referenceHeightCm * 0.56 + bmiAdjustmentFactor * 2.0,
-  };
+  quality_flags?: string[];
+  retake_message?: string | null;
+  /** 0–1 derivado da incerteza. Ausente quando não houve estimativa. */
+  confidence?: number;
 }
 
 export interface UseMediaPipePoseOptions {
@@ -206,6 +44,23 @@ export interface UseMediaPipePoseOptions {
   useWorker?: boolean;
   /** Quando true, não registra aviso se nenhuma pose for detectada. */
   silentNoPose?: boolean;
+}
+
+function attachSegmentationMask(result: PoseLandmarkerResult | null): (PoseLandmarkerResult & { segmentationMask?: SegmentationMask | null }) | null {
+  if (!result?.landmarks?.length) return null;
+  const seg = (result as PoseLandmarkerResult & {
+    segmentationMasks?: Array<{ width: number; height: number; getAsFloat32Array?: () => Float32Array; close?: () => void }>;
+  }).segmentationMasks?.[0];
+  let segmentationMask: SegmentationMask | null = null;
+  if (seg && typeof seg.getAsFloat32Array === 'function') {
+    try {
+      segmentationMask = downsampleMask({ width: seg.width, height: seg.height, data: seg.getAsFloat32Array() }, 480);
+      seg.close?.();
+    } catch (maskError) {
+      console.warn('Máscara de segmentação indisponível', maskError);
+    }
+  }
+  return { ...result, segmentationMask };
 }
 
 export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
@@ -307,14 +162,10 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
 
       const landmarker = await PoseLandmarker.createFromOptions(vision, {
         baseOptions: {
-          modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task',
+          modelAssetPath: poseLandmarkerModelUrl(),
           delegate: 'CPU'
         },
-        runningMode: 'IMAGE',
-        numPoses: 1,
-        minPoseDetectionConfidence: 0.5,
-        minPosePresenceConfidence: 0.5,
-        minTrackingConfidence: 0.5
+        ...POSE_LANDMARKER_OPTIONS,
       });
       mainThreadPoseLandmarkerRef.current = {
         detect: (img: HTMLImageElement) => landmarker.detect(img),
@@ -423,10 +274,9 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
           return null;
         }
         if (!hasGoodLandmarkVisibility(result.landmarks[0] as unknown as PoseLandmark[])) {
-          console.warn('⚠️ [MainThreadFallback] Pose detectada com baixa visibilidade. Ignorando para evitar medida imprecisa.');
-          return null;
+          console.warn('⚠️ [MainThreadFallback] Pose com baixa visibilidade. A medida explica o que refazer.');
         }
-        return result;
+        return attachSegmentationMask(result);
       } catch (err) {
         console.error('❌ [MainThreadFallback] Falha na detecção:', err);
         setError(err instanceof Error ? err.message : 'Main thread fallback failed');
@@ -447,7 +297,7 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
           try {
             await initializeMainThreadPoseLandmarker();
             const result = mainThreadPoseLandmarkerRef.current?.detect(imageElement) || null;
-            return result?.landmarks?.length ? result : null;
+            return attachSegmentationMask(result);
           } catch (fallbackErr) {
             console.error('❌ Falha no fallback para main thread:', fallbackErr);
           }
@@ -488,7 +338,7 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
           const elapsed = Date.now() - startTime;
           console.log('📥 Resposta do Worker recebida (', elapsed, 'ms)');
 
-          const { type, landmarks, error: workerError } = e.data;
+          const { type, landmarks, mask, error: workerError } = e.data;
           console.log('   - Tipo:', type);
 
           if (type === 'result') {
@@ -496,12 +346,13 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
             workerRef.current?.removeEventListener('message', handler);
             console.log('✅ Pose detectada com sucesso no Worker');
             console.log('   - Landmarks:', landmarks?.length || 0);
-              if (!hasGoodLandmarkVisibility(landmarks as PoseLandmark[])) {
-                console.warn('⚠️ Landmarks com baixa visibilidade. Resultado descartado para preservar precisão.');
-                reject(new Error('Low landmark visibility'));
-                return;
-              }
-            resolve({ landmarks: [landmarks] } as PoseLandmarkerResult);
+            if (!hasGoodLandmarkVisibility(landmarks as PoseLandmark[])) {
+              console.warn('⚠️ Landmarks com baixa visibilidade. A medida vai pedir outra foto em vez de inventar um contorno.');
+            }
+            resolve({
+              landmarks: [landmarks],
+              segmentationMask: mask ?? null,
+            } as PoseLandmarkerResult & { segmentationMask?: SegmentationMask | null });
           } else if (type === 'error') {
             clearTimeout(timeout);
             workerRef.current?.removeEventListener('message', handler);
@@ -539,351 +390,68 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
     userHeight?: number,
     userWeight?: number,
     userGender?: string,
-    bodyTypeIndex?: number
+    bodyTypeIndex?: number,
+    extra?: {
+      ageYears?: number | null;
+      mask?: SegmentationMask | null;
+      side?: {
+        landmarks: PoseLandmark[];
+        imageWidth: number;
+        imageHeight: number;
+        mask?: SegmentationMask | null;
+      } | null;
+    }
   ): BodyMeasurements => {
-    const startTime = performance.now();
-    console.log('📏 Calculando medidas corporais a partir dos landmarks...');
-
-    // Extrair landmarks
-    const nose = landmarks[0];
-    const leftEye = landmarks[2];
-    const rightEye = landmarks[5];
-    const leftEar = landmarks[7];
-    const rightEar = landmarks[8];
-    const leftShoulder = landmarks[11];
-    const rightShoulder = landmarks[12];
-    const leftElbow = landmarks[13];
-    const rightElbow = landmarks[14];
-    const leftWrist = landmarks[15];
-    const rightWrist = landmarks[16];
-    const leftHip = landmarks[23];
-    const rightHip = landmarks[24];
-    const leftKnee = landmarks[25];
-    const rightKnee = landmarks[26];
-    const leftAnkle = landmarks[27];
-    const rightAnkle = landmarks[28];
-    const leftFoot = landmarks[31];
-    const rightFoot = landmarks[32];
-
-    // 🔹 1. TOPO REAL DA CABEÇA (não apenas nariz)
-    const headLandmarks = [nose, leftEye, rightEye, leftEar, rightEar];
-    const headY = Math.min(...headLandmarks.map((l) => l.y));
-    const footY = Math.max(
-      leftAnkle?.y ?? 0,
-      rightAnkle?.y ?? 0,
-      leftFoot?.y ?? 0,
-      rightFoot?.y ?? 0
-    );
-
-    console.log('   • Topo cabeça Y:', headY.toFixed(3));
-    console.log('   • Base pés Y:', footY.toFixed(3));
-
-    // 🔹 2. DETECTAR INCLINAÇÃO CORPORAL (ângulo agudo vs horizontal — evita falso 180° em foto frontal)
-    const shoulderTilt = lineTiltDegrees(leftShoulder, rightShoulder);
-    const hipTilt = lineTiltDegrees(leftHip, rightHip);
-    const avgTilt = (shoulderTilt + hipTilt) / 2;
-
-    console.log('   • Inclinação ombros:', shoulderTilt.toFixed(1), '°');
-    console.log('   • Inclinação quadril:', hipTilt.toFixed(1), '°');
-    console.log('   • Inclinação média:', avgTilt.toFixed(1), '°');
-
-    // Penalizar confiança se inclinação > 10°
-    let tiltPenalty = 1.0;
-    if (avgTilt > 15) {
-      tiltPenalty = 0.6;
-      console.warn('   ⚠️ Inclinação excessiva detectada (>15°)');
-    } else if (avgTilt > 10) {
-      tiltPenalty = 0.8;
-      console.warn('   ⚠️ Inclinação moderada detectada (>10°)');
-    }
-
-    // 🔹 3. DETECTAR SIMETRIA CORPORAL
-    const shoulderSymmetry = Math.abs(leftShoulder.y - rightShoulder.y);
-    const hipSymmetry = Math.abs(leftHip.y - rightHip.y);
-
-    let symmetryPenalty = 1.0;
-    if (shoulderSymmetry > 0.05 || hipSymmetry > 0.05) {
-      symmetryPenalty = 0.7;
-      console.warn('   ⚠️ Assimetria corporal detectada');
-    } else if (shoulderSymmetry > 0.03 || hipSymmetry > 0.03) {
-      symmetryPenalty = 0.85;
-    }
-
-    // 🔹 4. SCORE DE POSTURA
-    const shoulderHipAlignment = Math.abs(
-      ((leftShoulder.x + rightShoulder.x) / 2) -
-      ((leftHip.x + rightHip.x) / 2)
-    );
-
-    const hipKneeAlignment = Math.abs(
-      ((leftHip.x + rightHip.x) / 2) -
-      ((leftKnee.x + rightKnee.x) / 2)
-    );
-
-    let posturePenalty = 1.0;
-    if (shoulderHipAlignment > 0.08 || hipKneeAlignment > 0.08) {
-      posturePenalty = 0.7;
-      console.warn('   ⚠️ Postura desalinhada detectada');
-    } else if (shoulderHipAlignment > 0.05 || hipKneeAlignment > 0.05) {
-      posturePenalty = 0.85;
-    }
-
-    const referenceHeightCm = userHeight || 170;
-    const weightKg = userWeight || 70;
-    const gender = userGender || 'male';
-
-    // Calibração em espaço normalizado (0–1), como no backend try-on — mais estável que só eixo Y
-    const bodyHeightNorm = Math.max(Math.abs(footY - headY), 0.12);
-    const cmPerNormUnit = referenceHeightCm / bodyHeightNorm;
-
-    const normToCm = (normSpan: number): number => normSpan * cmPerNormUnit;
-
-    const shoulderWidthNorm = normDistance(leftShoulder, rightShoulder);
-    const hipWidthNorm = normDistance(leftHip, rightHip);
-    const refWidths = referenceWidthsForHeight(referenceHeightCm, gender);
-    const bodyTypeIdx = clamp(Math.round(bodyTypeIndex ?? 0), 0, BODY_TYPE_PROFILES.length - 1);
-    const bodyTypeProfile = BODY_TYPE_PROFILES[bodyTypeIdx];
-
-    const proportions = computeSilhouetteProportions(
-      shoulderWidthNorm,
-      hipWidthNorm,
-      bodyHeightNorm,
-      referenceHeightCm,
-      gender
-    );
-    const shoulderWidthCm = refWidths.shoulder * bodyTypeProfile.shoulder * proportions.shoulderRatio;
-    const hipWidthCm = refWidths.hip * proportions.hipRatio;
-    const fullBodyInFrame = bodyHeightNorm >= MIN_FULL_BODY_NORM;
-
-    // 🔹 5. PERSPECTIVA (proporção normalizada, não cm absolutos)
-    const shoulderPropInImage = shoulderWidthNorm / bodyHeightNorm;
-    const expectedShoulderProp = refWidths.shoulder / referenceHeightCm;
-    const shoulderPropVsExpected = shoulderPropInImage / expectedShoulderProp;
-
-    let perspectivePenalty = 1.0;
-    if (shoulderPropVsExpected > 1.14 || shoulderPropVsExpected < 0.86) {
-      perspectivePenalty = 0.6;
-      console.warn(
-        '   ⚠️ Distorção de perspectiva (proporção ombro/altura:',
-        shoulderPropVsExpected.toFixed(2),
-        ')'
-      );
-    } else if (shoulderPropVsExpected > 1.1 || shoulderPropVsExpected < 0.9) {
-      perspectivePenalty = 0.8;
-    }
-
-    const anthropometricRaw = estimateAnthropometricCircumferences(
-      referenceHeightCm,
-      weightKg,
-      gender
-    );
-    const bmi = anthropometricRaw.bmi;
-    const statisticalRef = applyBodyTypeProfile(anthropometricRaw, bodyTypeIndex, gender);
-
-    const silhouetteUsable =
-      fullBodyInFrame &&
-      (proportions.shoulderTrustworthy || proportions.hipTrustworthy);
-
-    console.log('   • IMC calculado:', bmi.toFixed(1));
-    console.log('   • Gênero:', gender);
-    console.log('   • Corpo inteiro no enquadramento:', fullBodyInFrame ? 'sim' : 'não');
-    console.log(
-      '   • Proporção silhueta (vs esperado):',
-      `ombros ×${proportions.shoulderRatio.toFixed(3)}`,
-      proportions.shoulderTrustworthy ? '✓' : '(ignorado)',
-      `· quadril ×${proportions.hipRatio.toFixed(3)}`,
-      proportions.hipTrustworthy ? '✓' : '(ignorado)'
-    );
-    console.log('   • Largura ombros (estimada):', shoulderWidthCm.toFixed(1), 'cm');
-    console.log('   • Largura quadril (estimada):', hipWidthCm.toFixed(1), 'cm');
-    console.log(
-      '   • Referência estatística (altura/peso + perfil corporal):',
-      `peito ${statisticalRef.chest.toFixed(1)} · cintura ${statisticalRef.waist.toFixed(1)} · quadril ${statisticalRef.hip.toFixed(1)} cm`
-    );
-
-    const poseOk =
-      avgTilt <= 15 && perspectivePenalty >= 0.8 && symmetryPenalty >= 0.85;
-
-    let chestCircumference: number;
-    let waistCircumference: number;
-    let hipCircumference: number;
-    let measurementMethod: BodyMeasurements['measurement_method'] = 'anthropometric_body_type';
-
-    if (silhouetteUsable && poseOk) {
-      const adjusted = adjustBySilhouetteRatios(
-        statisticalRef,
-        proportions.shoulderRatio,
-        proportions.hipRatio
-      );
-      chestCircumference = adjusted.chest;
-      waistCircumference = adjusted.waist;
-      hipCircumference = adjusted.hip;
-      measurementMethod = 'silhouette_adjusted';
-
-      console.log('\n━━━━ 🔹 AJUSTE PELA SILHUETA (proporções da foto) ━━━━');
-      console.log('   • Peito:', chestCircumference.toFixed(1), 'cm');
-      console.log('   • Cintura:', waistCircumference.toFixed(1), 'cm');
-      console.log('   • Quadril:', hipCircumference.toFixed(1), 'cm');
-      console.log(
-        '   • Δ vs referência:',
-        `peito ${(chestCircumference - statisticalRef.chest).toFixed(1)} ·`,
-        `cintura ${(waistCircumference - statisticalRef.waist).toFixed(1)} ·`,
-        `quadril ${(hipCircumference - statisticalRef.hip).toFixed(1)} cm`
-      );
-    } else {
-      chestCircumference = statisticalRef.chest;
-      waistCircumference = statisticalRef.waist;
-      hipCircumference = statisticalRef.hip;
-      measurementMethod =
-        bodyTypeIndex != null && bodyTypeIndex > 0 ? 'anthropometric_body_type' : 'anthropometric';
-
-      console.log('\n━━━━ 🔹 REFERÊNCIA ALTURA/PESO (foto não ajusta circunferências) ━━━━');
-      console.log('   • Peito:', chestCircumference.toFixed(1), 'cm');
-      console.log('   • Cintura:', waistCircumference.toFixed(1), 'cm');
-      console.log('   • Quadril:', hipCircumference.toFixed(1), 'cm');
-      if (!fullBodyInFrame) {
-        console.log('   • Motivo: enquadramento incompleto (use foto corpo inteiro para personalizar)');
-      } else if (!poseOk) {
-        console.log('   • Motivo: pose/inclinação/perspectiva não confiável');
-      } else {
-        console.log('   • Motivo: proporções da silhueta fora da faixa plausível');
-      }
-    }
-
-    chestCircumference = softBoundAroundReference(chestCircumference, statisticalRef.chest, 0.1);
-    waistCircumference = softBoundAroundReference(waistCircumference, statisticalRef.waist, 0.1);
-    hipCircumference = softBoundAroundReference(hipCircumference, statisticalRef.hip, 0.1);
-
-    const anatomical = enforceAnatomy(
-      chestCircumference,
-      waistCircumference,
-      hipCircumference,
-      gender,
-      bmi
-    );
-    chestCircumference = anatomical.chest;
-    waistCircumference = anatomical.waist;
-    hipCircumference = anatomical.hip;
-
-    console.log('\n━━━━ 🔹 RESULTADO FINAL (vai para o provador) ━━━━');
-    console.log(`   • Método: ${measurementMethod}`);
-    console.log('   • Peito:', chestCircumference.toFixed(1), 'cm');
-    console.log('   • Cintura:', waistCircumference.toFixed(1), 'cm');
-    console.log('   • Quadril:', hipCircumference.toFixed(1), 'cm');
-    console.log(
-      '   • Diferença vs “ideal” 182cm/81kg:',
-      `peito ${(chestCircumference - statisticalRef.chest).toFixed(1)} ·`,
-      `cintura ${(waistCircumference - statisticalRef.waist).toFixed(1)} ·`,
-      `quadril ${(hipCircumference - statisticalRef.hip).toFixed(1)} cm`
-    );
-
-    // 🔹 10. PROPORÇÕES BRAÇO/PERNA POR GÊNERO E IMC
-    let armRatio = 0.38;
-    let legRatio = 0.47;
-
-    if (gender === 'female') {
-      legRatio = 0.49; // mulheres têm pernas proporcionalmente mais longas
-      armRatio = 0.37;
-    }
-
-    // Ajuste por IMC (visual)
-    if (bmi > 27) {
-      armRatio *= 0.95;
-      legRatio *= 0.95;
-    } else if (bmi < 20) {
-      armRatio *= 1.02;
-      legRatio *= 1.02;
-    }
-
-    const armLengthFromPhoto = normToCm(
-      (normDistance(leftShoulder, leftElbow) +
-        normDistance(leftElbow, leftWrist) +
-        normDistance(rightShoulder, rightElbow) +
-        normDistance(rightElbow, rightWrist)) /
-        2
-    );
-    const legLengthFromPhoto = normToCm(
-      (normDistance(leftHip, leftKnee) +
-        normDistance(leftKnee, leftAnkle) +
-        normDistance(rightHip, rightKnee) +
-        normDistance(rightKnee, rightAnkle)) /
-        2
-    );
-
-    const armLength = Math.round(
-      silhouetteUsable && poseOk
-        ? armLengthFromPhoto * 0.6 + referenceHeightCm * armRatio * 0.4
-        : referenceHeightCm * armRatio
-    );
-    const expectedLegCm = referenceHeightCm * legRatio;
-    let legLength = Math.round(
-      silhouetteUsable && poseOk
-        ? legLengthFromPhoto * 0.65 + expectedLegCm * 0.35
-        : expectedLegCm
-    );
-    if (legLength < expectedLegCm * 0.75 || legLength > expectedLegCm * 1.2) {
-      legLength = Math.round(expectedLegCm);
-    }
-
-    const shoulderMidY = (leftShoulder.y + rightShoulder.y) / 2;
-    const hipMidY = (leftHip.y + rightHip.y) / 2;
-    const torsoNorm = Math.abs(hipMidY - shoulderMidY);
-    const expectedTorsoProp = gender === 'female' ? 0.3 : 0.32;
-    const measuredTorsoProp =
-      bodyHeightNorm > 0.2 ? torsoNorm / bodyHeightNorm : expectedTorsoProp;
-    const torsoProp =
-      fullBodyInFrame && measuredTorsoProp >= 0.22 && measuredTorsoProp <= 0.4
-        ? measuredTorsoProp
-        : expectedTorsoProp;
-    const torsoLength = Math.round(
-      clamp(referenceHeightCm * torsoProp, referenceHeightCm * 0.2, referenceHeightCm * 0.42)
-    );
-
-    // 🔹 11. CONFIANÇA GLOBAL
-    const methodConfidence =
-      measurementMethod === 'silhouette_adjusted' ? 0.76 : 0.62;
-
-    const globalConfidence = Math.min(
-      tiltPenalty,
-      symmetryPenalty,
-      posturePenalty,
-      perspectivePenalty,
-      silhouetteUsable ? 1.0 : 0.45,
-      methodConfidence
-    );
-
+    const height = userHeight && userHeight > 0 ? userHeight : 170;
+    const weight = userWeight && userWeight > 0 ? userWeight : 70;
+    const estimate = estimateBody({
+      heightCm: height,
+      weightKg: weight,
+      gender: userGender === 'female' ? 'female' : 'male',
+      ageYears: extra?.ageYears,
+      bodyTypeIndex,
+      photo: landmarks?.length
+        ? {
+            landmarks,
+            imageWidth,
+            imageHeight,
+            mask: extra?.mask ?? null,
+          }
+        : null,
+      sidePhoto: extra?.side
+        ? {
+            landmarks: extra.side.landmarks,
+            imageWidth: extra.side.imageWidth,
+            imageHeight: extra.side.imageHeight,
+            mask: extra.side.mask ?? null,
+          }
+        : null,
+    });
+    const round1 = (value: number) => Math.round(value * 10) / 10;
     const measurements: BodyMeasurements = {
-      shoulder_width: Math.round(shoulderWidthCm),
-      chest: Math.round(chestCircumference),
-      waist: Math.round(waistCircumference),
-      hip: Math.round(hipCircumference),
-      height: Math.round(referenceHeightCm),
-      armLength,
-      legLength,
-      torsoLength,
-      measurement_method: measurementMethod,
+      shoulder_width: round1(estimate.measurements.shoulder.cm),
+      chest: round1(estimate.measurements.chest.cm),
+      waist: round1(estimate.measurements.waist.cm),
+      hip: round1(estimate.measurements.hip.cm),
+      height: Math.round(estimate.heightCm),
+      armLength: Math.round(estimate.measurements.sleeve.cm),
+      legLength: Math.round(estimate.measurements.inseam.cm),
+      torsoLength: Math.round(estimate.measurements.torso.cm),
+      measurement_method: estimate.method,
+      photo_used: estimate.photoUsed,
+      uncertainty_cm: {
+        chest: round1(estimate.measurements.chest.uncertaintyCm),
+        waist: round1(estimate.measurements.waist.uncertaintyCm),
+        hip: round1(estimate.measurements.hip.uncertaintyCm),
+        shoulder: round1(estimate.measurements.shoulder.uncertaintyCm),
+      },
+      quality_flags: estimate.quality.flags,
+      retake_message: estimate.quality.retakeMessage,
+      confidence: estimate.summaryConfidence,
     };
-
-    console.log(`✅ Medidas calculadas (método: ${measurementMethod}):`);
-    console.log('   • Largura ombros:', measurements.shoulder_width, 'cm');
-    console.log('   • Circunf. peito:', measurements.chest, 'cm');
-    console.log('   • Circunf. cintura:', measurements.waist, 'cm');
-    console.log('   • Circunf. quadril:', measurements.hip, 'cm');
-    console.log('   • Altura:', measurements.height, 'cm');
-    console.log('   • Comprimento braço:', measurements.armLength, 'cm');
-    console.log('   • Comprimento perna:', measurements.legLength, 'cm');
-    console.log('   • Comprimento tronco (ombro→quadril):', measurements.torsoLength, 'cm');
-    console.log('   • Confiança global:', (globalConfidence * 100).toFixed(0), '%');
-    console.log('   • Fatores aplicados:');
-    console.log('     - Inclinação:', (tiltPenalty * 100).toFixed(0), '%');
-    console.log('     - Simetria:', (symmetryPenalty * 100).toFixed(0), '%');
-    console.log('     - Postura:', (posturePenalty * 100).toFixed(0), '%');
-    console.log('     - Perspectiva:', (perspectivePenalty * 100).toFixed(0), '%');
-    console.log('     - Silhueta utilizável:', silhouetteUsable ? '100%' : '45%');
-
-    const endTime = performance.now();
-    console.log(`⏱️ Tempo de cálculo: ${(endTime - startTime).toFixed(2)}ms`);
-
+    console.log(`✅ Medidas (${estimate.method}), confiança ${(estimate.summaryConfidence * 100).toFixed(0)}%`);
+    console.log('   • Peito/cintura/quadril:', measurements.chest, measurements.waist, measurements.hip);
+    if (measurements.retake_message) console.log('   • Refazer foto:', measurements.retake_message);
     return measurements;
   };
 

@@ -1,0 +1,184 @@
+import { describe, expect, it } from 'vitest';
+import { ellipseCircumference } from './ellipse';
+import { estimateBody } from './engine';
+import { fuseInverseVariance } from './stats';
+import type { NormalizedLandmark, SegmentationMask } from './types';
+
+function frontalLandmarks(): NormalizedLandmark[] {
+  const points: NormalizedLandmark[] = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 0.95 }));
+  const set = (index: number, x: number, y: number) => {
+    points[index] = { x, y, z: 0, visibility: 0.95 };
+  };
+  set(0, 0.5, 0.08);
+  set(2, 0.47, 0.07);
+  set(5, 0.53, 0.07);
+  set(7, 0.44, 0.08);
+  set(8, 0.56, 0.08);
+  set(11, 0.36, 0.22);
+  set(12, 0.64, 0.22);
+  set(13, 0.3, 0.38);
+  set(14, 0.7, 0.38);
+  set(15, 0.28, 0.52);
+  set(16, 0.72, 0.52);
+  set(23, 0.4, 0.52);
+  set(24, 0.6, 0.52);
+  set(25, 0.42, 0.72);
+  set(26, 0.58, 0.72);
+  set(27, 0.42, 0.9);
+  set(28, 0.58, 0.9);
+  set(29, 0.4, 0.93);
+  set(30, 0.6, 0.93);
+  set(31, 0.4, 0.95);
+  set(32, 0.6, 0.95);
+  return points;
+}
+
+function solidMask(width: number, height: number, leftFrac: number, rightFrac: number, topFrac: number, bottomFrac: number): SegmentationMask {
+  const data = new Float32Array(width * height);
+  const left = Math.round(leftFrac * width);
+  const right = Math.round(rightFrac * width);
+  const top = Math.round(topFrac * height);
+  const bottom = Math.round(bottomFrac * height);
+  for (let y = top; y <= bottom; y += 1) {
+    for (let x = left; x <= right; x += 1) data[y * width + x] = 1;
+  }
+  return { width, height, data };
+}
+
+describe('prior from height and weight', () => {
+  it('keeps growing at high BMI instead of freezing near BMI 29', () => {
+    const lighter = estimateBody({ heightCm: 170, weightKg: 80, gender: 'male', ageYears: 35 });
+    const heavier = estimateBody({ heightCm: 170, weightKg: 130, gender: 'male', ageYears: 35 });
+    expect(heavier.bmi).toBeGreaterThan(40);
+    expect(heavier.measurements.waist.cm).toBeGreaterThan(lighter.measurements.waist.cm + 20);
+    expect(heavier.measurements.chest.cm).toBeGreaterThan(lighter.measurements.chest.cm + 15);
+    expect(lighter.method).toBe('imc_only');
+  });
+
+  it('gives a plausible chest for an average man and a wider uncertainty outside the sample', () => {
+    const typical = estimateBody({ heightCm: 178, weightKg: 80, gender: 'male', ageYears: 30 });
+    const veryLight = estimateBody({ heightCm: 178, weightKg: 52, gender: 'male', ageYears: 30 });
+    expect(typical.measurements.chest.cm).toBeGreaterThan(95);
+    expect(typical.measurements.chest.cm).toBeLessThan(115);
+    expect(veryLight.measurements.chest.uncertaintyCm).toBeGreaterThan(typical.measurements.chest.uncertaintyCm);
+  });
+});
+
+describe('photo widths', () => {
+  it('uses image width and height, so the same normalized span is not the same centimetre', () => {
+    const landmarks = frontalLandmarks();
+    const narrow = estimateBody({
+      heightCm: 180,
+      weightKg: 78,
+      gender: 'male',
+      ageYears: 30,
+      photo: {
+        landmarks,
+        imageWidth: 100,
+        imageHeight: 400,
+        mask: solidMask(100, 400, 0.3, 0.7, 0.12, 0.7),
+      },
+    });
+    const wide = estimateBody({
+      heightCm: 180,
+      weightKg: 78,
+      gender: 'male',
+      ageYears: 30,
+      photo: {
+        landmarks,
+        imageWidth: 400,
+        imageHeight: 400,
+        mask: solidMask(400, 400, 0.3, 0.7, 0.12, 0.7),
+      },
+    });
+    expect(narrow.photoUsed).toBe(true);
+    expect(wide.photoUsed).toBe(true);
+    expect(wide.measurements.chest.cm).toBeGreaterThan(narrow.measurements.chest.cm + 8);
+  });
+
+  it('keeps a photo that disagrees with the prior when the pose is usable', () => {
+    const landmarks = frontalLandmarks();
+    const prior = estimateBody({ heightCm: 180, weightKg: 70, gender: 'male', ageYears: 30 });
+    const photo = estimateBody({
+      heightCm: 180,
+      weightKg: 70,
+      gender: 'male',
+      ageYears: 30,
+      photo: {
+        landmarks,
+        imageWidth: 200,
+        imageHeight: 400,
+        mask: solidMask(200, 400, 0.22, 0.78, 0.12, 0.72),
+      },
+    });
+    expect(photo.method).toBe('photo+imc');
+    expect(photo.quality.accepted).toBe(true);
+    expect(Math.abs(photo.measurements.chest.cm - prior.measurements.chest.cm)).toBeGreaterThan(1);
+  });
+
+  it('rejects a cropped photo and explains how to retake it', () => {
+    const landmarks = frontalLandmarks();
+    landmarks[27] = { x: 0.42, y: 0.995, z: 0, visibility: 0.95 };
+    landmarks[28] = { x: 0.58, y: 0.995, z: 0, visibility: 0.95 };
+    const estimate = estimateBody({
+      heightCm: 180,
+      weightKg: 75,
+      gender: 'male',
+      photo: {
+        landmarks,
+        imageWidth: 200,
+        imageHeight: 400,
+        mask: solidMask(200, 400, 0.35, 0.65, 0.1, 0.6),
+      },
+    });
+    expect(estimate.photoUsed).toBe(false);
+    expect(estimate.method).toBe('imc_only');
+    expect(estimate.quality.flags).toContain('body_cut_off');
+    expect(estimate.quality.retakeMessage).toMatch(/cabeça e os dois pés/i);
+  });
+
+  it('rejects a silhouette that flares at the waist like loose clothing', () => {
+    const landmarks = frontalLandmarks();
+    const width = 200;
+    const height = 400;
+    const data = new Float32Array(width * height);
+    const paint = (y0: number, y1: number, x0: number, x1: number) => {
+      for (let y = y0; y <= y1; y += 1) {
+        for (let x = x0; x <= x1; x += 1) data[y * width + x] = 1;
+      }
+    };
+    paint(40, 150, 70, 130);
+    paint(155, 190, 20, 180);
+    paint(200, 340, 60, 140);
+    const estimate = estimateBody({
+      heightCm: 180,
+      weightKg: 75,
+      gender: 'male',
+      ageYears: 30,
+      photo: { landmarks, imageWidth: width, imageHeight: height, mask: { width, height, data } },
+    });
+    expect(estimate.photoUsed).toBe(false);
+    expect(estimate.quality.flags).toContain('loose_clothing');
+    expect(estimate.quality.retakeMessage).toMatch(/folgada/i);
+  });
+});
+
+describe('fusion', () => {
+  it('weights the more precise estimate and widens uncertainty when they disagree', () => {
+    const agreed = fuseInverseVariance({ cm: 90, uncertaintyCm: 4 }, { cm: 92, uncertaintyCm: 4 });
+    expect(agreed.cm).toBeCloseTo(91, 5);
+    expect(agreed.uncertaintyCm).toBeLessThan(4);
+
+    const precise = fuseInverseVariance({ cm: 90, uncertaintyCm: 8 }, { cm: 100, uncertaintyCm: 1 });
+    expect(precise.cm).toBeGreaterThan(98);
+
+    const conflict = fuseInverseVariance({ cm: 80, uncertaintyCm: 2 }, { cm: 110, uncertaintyCm: 2 });
+    expect(conflict.uncertaintyCm).toBeGreaterThan(10);
+  });
+});
+
+describe('ellipse circumference', () => {
+  it('matches a circle when width and depth are equal', () => {
+    expect(ellipseCircumference(40, 40)).toBeCloseTo(Math.PI * 40, 1);
+  });
+});

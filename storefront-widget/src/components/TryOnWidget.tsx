@@ -4,6 +4,8 @@ import { Upload, Camera, ArrowRight, ArrowLeft, Mail, AlertCircle, Info, Shoppin
 import { SizeCalculator, SizeCalculatorData } from './SizeCalculator';
 import { calculateIdealSize } from '../utils/sizeCalculation';
 import { resolveBodyLengthReference } from '../utils/bodyLengthReference';
+import { estimateBody } from '../measurement/engine';
+import { recommendSize, type SizeRecommendation } from '../measurement/recommend';
 import { supabase } from '../lib/supabase';
 import {
   resolveCollectionHandleWithSavedSizeChart,
@@ -264,6 +266,8 @@ export function TryOnWidget({
   const [recommendedSize, setRecommendedSize] = useState<string | null>(null);
   const [confidenceLevel, setConfidenceLevel] = useState<'high' | 'medium' | 'low' | null>(null);
   const [confidenceScore, setConfidenceScore] = useState<number | null>(null);
+  const [sizeRecommendation, setSizeRecommendation] = useState<SizeRecommendation | null>(null);
+  const [fitFeedbackSent, setFitFeedbackSent] = useState<string | null>(null);
   const [sizeChart, setSizeChart] = useState<SizeChartEntry[]>([]);
   const [measurementWeights, setMeasurementWeights] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(false);
@@ -402,6 +406,7 @@ export function TryOnWidget({
   const tryOnSubmitMetaRef = useRef<{ productName: string } | null>(null);
   /** Tamanho algorítmico enviado ao /tryon (payload.user_measurements.recommended_size) — fonte única para o 1.º validate-size no chat. */
   const tryOnAlgorithmSizeRef = useRef<string | null>(null);
+  const sizeRecommendationRef = useRef<SizeRecommendation | null>(null);
   /** Último output do try-on — foto da «pessoa» no próximo experimento encadeado (2.º, 3.º…). */
   const chainTryOnOutputUrlRef = useRef<string | null>(null);
   /** Variantes por produto após cada try-on concluído (bundle no botão de carrinho). */
@@ -683,20 +688,34 @@ export function TryOnWidget({
             };
           }
 
+          const poseMask = (poseResult as { segmentationMask?: { width: number; height: number; data: ArrayLike<number> } | null }).segmentationMask;
           const measurements = calculateBodyMeasurements(
             landmarks,
-            imgElement.width,
-            imgElement.height,
+            imgElement.naturalWidth || imgElement.width,
+            imgElement.naturalHeight || imgElement.height,
             sizeData?.height,
             sizeData?.weight,
             sizeData?.gender,
-            sizeData?.bodyTypeIndex
+            sizeData?.bodyTypeIndex,
+            {
+              ageYears: (sizeData as { ageYears?: number } | null)?.ageYears,
+              mask: poseMask ?? null,
+            }
           );
+
+          if (measurements.retake_message && !measurements.photo_used && !relaxPoseValidation) {
+            return {
+              sourceId: preparedImage.sourceId,
+              detectedLandmarks: landmarks,
+              detectedMeasurements: measurements as unknown as Record<string, unknown>,
+              validationMessage: measurements.retake_message,
+            };
+          }
 
           return {
             sourceId: preparedImage.sourceId,
             detectedLandmarks: landmarks,
-            detectedMeasurements: measurements,
+            detectedMeasurements: measurements as unknown as Record<string, unknown>,
             validationMessage: null,
           };
         }
@@ -1952,621 +1971,77 @@ export function TryOnWidget({
   //    → Detecta scores próximos e usa fit como desempate
   // ═══════════════════════════════════════════════════════════════════
 
-  const calculateRecommendedSize = (measurements: SizeCalculatorData | any, chart: SizeChartEntry[]): { size: string; measurements: any } | null => {
-    console.log('\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-    console.log('🎯 INICIANDO CÁLCULO DE RECOMENDAÇÃO DE TAMANHO');
-    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
-
-    if (!chart || chart.length === 0) {
-      console.warn('❌ ERRO: Nenhuma tabela de medidas disponível');
-      return null;
-    }
-
-    const {
-      height,
-      weight,
-      bodyTypeIndex,
-      fitIndex,
+  const calculateRecommendedSize = (measurements: SizeCalculatorData | any, chart: SizeChartEntry[]) => {
+    const height = Number(measurements?.height) || 0;
+    const weight = Number(measurements?.weight) || 0;
+    const gender = measurements?.gender === 'female' ? 'female' : 'male';
+    const photoUsed = Boolean(measurements?.photo_used) || measurements?.measurement_method === 'photo+imc';
+    const estimate = estimateBody({
+      heightCm: height > 0 ? height : 170,
+      weightKg: weight > 0 ? weight : 70,
       gender,
-      chest: realChest,
-      waist: realWaist,
-      hip: realHip,
-      shoulder: realShoulder,
-      legLength: realLegLength,
-      torsoLength: realTorsoLength
-    } = measurements;
-
-    console.log('━━━━ 🔹 BLOCO 1: CAPTURA MEDIAPIPE (já executado) ━━━━');
-    console.log('📊 Entrada de dados:');
-    console.log('   Altura:', height, 'cm');
-    console.log('   Peso:', weight, 'kg');
-    console.log('   Gênero:', gender);
-    console.log('   Body Type Index:', bodyTypeIndex);
-    console.log('   Fit Index:', fitIndex);
-    if (realChest || realWaist || realHip) {
-      console.log('   📸 Medidas MediaPipe recebidas:');
-      if (realChest) console.log('      Peito:', realChest.toFixed(1), 'cm');
-      if (realWaist) console.log('      Cintura:', realWaist.toFixed(1), 'cm');
-      if (realHip) console.log('      Quadril:', realHip.toFixed(1), 'cm');
-      if (realShoulder) console.log('      Ombro:', realShoulder.toFixed(1), 'cm');
-    }
-
-    // ⚠️ PERFIS CORPORAIS: CORREÇÕES SUTIS, NÃO TRANSFORMAÇÕES
-    // MediaPipe já forneceu as medidas base.
-    // Estes fatores fazem AJUSTES INCREMENTAIS LEVES (±3% a ±7%)
-    // NUNCA use fatores > 1.07 ou < 0.93
-    const bodyTypeProfiles = {
-      // MANEQUIM 1: Balanceado
-      mannequin1: {
-        chestFactor: 1.00,    // Sem ajuste
-        waistFactor: 1.00,    // Sem ajuste
-        hipFactor: 1.00,      // Sem ajuste
-        shoulderFactor: 1.00, // Sem ajuste
-        expectedBMI: 22,
-        description: 'Balanceado'
-      },
-      // MANEQUIM 2: Busto levemente mais desenvolvido
-      mannequin2: {
-        chestFactor: 1.04,    // +4% no busto
-        waistFactor: 1.00,    // Normal
-        hipFactor: 1.00,      // Normal
-        shoulderFactor: 1.03, // +3% nos ombros
-        expectedBMI: 23,
-        description: 'Busto desenvolvido'
-      },
-      // MANEQUIM 3: Tronco superior mais largo
-      mannequin3: {
-        chestFactor: 1.05,    // +5% no busto
-        waistFactor: 1.04,    // +4% na cintura
-        hipFactor: 1.02,      // +2% no quadril
-        shoulderFactor: 1.04, // +4% nos ombros
-        expectedBMI: 25,
-        description: 'Tronco superior largo'
-      },
-      // MANEQUIM 4: Busto mais desenvolvido
-      mannequin4: {
-        chestFactor: 1.06,    // +6% no busto
-        waistFactor: 1.02,    // +2% na cintura
-        hipFactor: 1.01,      // +1% no quadril
-        shoulderFactor: 1.05, // +5% nos ombros
-        expectedBMI: 26,
-        description: 'Busto bem desenvolvido'
-      },
-      // MANEQUIM 5: Corpo mais arredondado
-      mannequin5: {
-        chestFactor: 1.03,    // +3% no busto
-        waistFactor: 1.07,    // +7% na cintura
-        hipFactor: 1.06,      // +6% no quadril
-        shoulderFactor: 1.02, // +2% nos ombros
-        expectedBMI: 29,
-        description: 'Corpo arredondado'
-      }
-    };
-
-    const bodyTypeNames = ['mannequin1', 'mannequin2', 'mannequin3', 'mannequin4', 'mannequin5'] as const;
-
-    console.log('🔍 DEBUG bodyTypeIndex:', {
-      raw: bodyTypeIndex,
-      isNumber: typeof bodyTypeIndex === 'number',
-      value: bodyTypeIndex,
-      max: bodyTypeNames.length - 1
+      ageYears: typeof measurements?.ageYears === 'number' ? measurements.ageYears : null,
+      bodyTypeIndex: measurements?.bodyTypeIndex,
     });
-
-    // CRITICAL: Garantir que bodyTypeIndex esteja no intervalo válido
-    const safeBodyTypeIndex = Math.min(Math.max(0, bodyTypeIndex || 0), bodyTypeNames.length - 1);
-
-    if (safeBodyTypeIndex !== bodyTypeIndex) {
-      console.warn(`⚠️ bodyTypeIndex ajustado de ${bodyTypeIndex} para ${safeBodyTypeIndex}`);
-    }
-
-    const selectedBodyType = bodyTypeProfiles[bodyTypeNames[safeBodyTypeIndex]] || bodyTypeProfiles.mannequin1;
-
-    // ═══════════════════════════════════════════════════════════════════
-    // 🔹 BLOCO 2 — CONSTRUÇÃO DO MODELO CORPORAL
-    // ═══════════════════════════════════════════════════════════════════
-    // ⚠️ IMPORTANTE: O corpo é modelado UMA VEZ, SEM aplicar fit.
-    // O fit será aplicado apenas na DECISÃO final (BLOCO 4).
-    // ═══════════════════════════════════════════════════════════════════
-
-    console.log('\n━━━━ 🔹 BLOCO 2: CONSTRUÇÃO DO MODELO CORPORAL ━━━━');
-    console.log('🎭 Perfil do manequim selecionado:', selectedBodyType.description);
-    console.log('   - bodyTypeIndex usado:', safeBodyTypeIndex);
-
-    // Calcular IMC para ajuste fino de coerência
-    const heightInMeters = height / 100;
-    const bmi = weight / (heightInMeters * heightInMeters);
-    const bmiDifference = bmi - selectedBodyType.expectedBMI;
-    let bmiAdjustment = 1.00 + (bmiDifference * 0.012); // Ajuste LEVE: 1.2% por ponto de IMC
-    bmiAdjustment = Math.max(0.92, Math.min(1.08, bmiAdjustment));
-
-    console.log('⚖️ IMC calculado:', bmi.toFixed(1), '→ Esperado:', selectedBodyType.expectedBMI);
-    console.log('   Ajuste de coerência:', ((bmiAdjustment - 1) * 100).toFixed(1) + '%');
-
-    // Proporções antropométricas base por gênero
-    let baseChestRatio, baseWaistRatio, baseHipRatio;
-    if (gender === 'male') {
-      baseChestRatio = 0.52;
-      baseWaistRatio = 0.46;
-      baseHipRatio = 0.52;
-    } else {
-      baseChestRatio = 0.50;
-      baseWaistRatio = 0.40;
-      baseHipRatio = 0.55;
-    }
-
-    // Verificar se temos medidas REAIS do MediaPipe
-    const hasRealMeasurements = [realChest, realWaist, realHip].every((value) =>
-      typeof value === 'number' && Number.isFinite(value) && value > 0
-    );
-
-    let bodyChest, bodyWaist, bodyHip, bodyShoulder, bodyLengthReference;
-
-    if (hasRealMeasurements) {
-      const mpMethod = (measurements as { measurement_method?: string })?.measurement_method;
-      console.log('\n✅ MODO: Medidas do MediaPipe (pré-processamento)');
-      if (mpMethod) {
-        console.log('   • Método de circunferências:', mpMethod);
-      }
-      console.log('📸 Circunferências usadas no modelo corporal:');
-      console.log('   Peito:', realChest.toFixed(1), 'cm');
-      console.log('   Cintura:', realWaist.toFixed(1), 'cm');
-      console.log('   Quadril:', realHip.toFixed(1), 'cm');
-      console.log('   Ombro:', realShoulder ? realShoulder.toFixed(1) + ' cm' : 'não detectado');
-
-      // As medidas do MediaPipe já passaram por validação/normalização.
-      // Evitar aplicar perfil+IMC novamente para não introduzir viés (double correction).
-      bodyChest = realChest;
-      bodyWaist = realWaist;
-      bodyHip = realHip;
-      bodyShoulder = (typeof realShoulder === 'number' && Number.isFinite(realShoulder) && realShoulder > 0)
-        ? realShoulder
-        : (height * 0.25);
-
-      const lengthRef = resolveBodyLengthReference({
-        heightCm: height,
-        gender,
-        collectionType: localCollectionType || 'upper',
-        legLengthCm:
-          typeof realLegLength === 'number' && Number.isFinite(realLegLength) && realLegLength > 0
-            ? realLegLength
-            : undefined,
-        torsoLengthCm:
-          typeof realTorsoLength === 'number' && Number.isFinite(realTorsoLength) && realTorsoLength > 0
-            ? realTorsoLength
-            : undefined,
-      });
-      bodyLengthReference = lengthRef.valueCm;
-
-      console.log('\n✅ MODELO CORPORAL FINAL (sem fit):');
-      console.log('   Peito:', bodyChest.toFixed(1), 'cm');
-      console.log('   Cintura:', bodyWaist.toFixed(1), 'cm');
-      console.log('   Quadril:', bodyHip.toFixed(1), 'cm');
-      console.log('   Ombro:', bodyShoulder.toFixed(1), 'cm');
-      console.log(
-        '   Comprimento referência:',
-        bodyLengthReference.toFixed(1),
-        'cm',
-        `(coleção: ${localCollectionType || 'upper'}, fonte: ${lengthRef.source})`
-      );
-    } else {
-      console.log('\n📏 MODO: Estimativa por altura');
-
-      // Calcular medidas base
-      bodyChest = height * baseChestRatio * selectedBodyType.chestFactor * bmiAdjustment;
-      bodyWaist = height * baseWaistRatio * selectedBodyType.waistFactor * bmiAdjustment;
-      bodyHip = height * baseHipRatio * selectedBodyType.hipFactor * bmiAdjustment;
-      bodyShoulder = height * 0.25 * selectedBodyType.shoulderFactor;
-      const lengthRef = resolveBodyLengthReference({
-        heightCm: height,
-        gender,
-        collectionType: localCollectionType || 'upper',
-      });
-      bodyLengthReference = lengthRef.valueCm;
-
-      console.log('✅ MODELO CORPORAL FINAL (sem fit):');
-      console.log('   Peito:', bodyChest.toFixed(1), 'cm');
-      console.log('   Cintura:', bodyWaist.toFixed(1), 'cm');
-      console.log('   Quadril:', bodyHip.toFixed(1), 'cm');
-      console.log('   Ombro:', bodyShoulder.toFixed(1), 'cm');
-      console.log(
-        '   Comprimento referência:',
-        bodyLengthReference.toFixed(1),
-        'cm',
-        `(coleção: ${localCollectionType || 'upper'}, fonte: ${lengthRef.source})`
-      );
-    }
-
-    // Armazenar medidas do modelo corporal final para GPT
-    setFinalBodyMeasurements({
-      chest: Math.round(bodyChest * 10) / 10,
-      waist: Math.round(bodyWaist * 10) / 10,
-      hip: Math.round(bodyHip * 10) / 10
-    });
-
-    console.log('⚠️ Corpo modelado. Fit será aplicado na DECISÃO (BLOCO 4).\n');
-
-    // ═══════════════════════════════════════════════════════════════════
-    // 🔹 BLOCO 3 — CONFIGURAÇÃO DO PRODUTO
-    // ═══════════════════════════════════════════════════════════════════
-
-    console.log('\n━━━━ 🔹 BLOCO 3: CONFIGURAÇÃO DO PRODUTO ━━━━');
-    const hasWeights = measurementWeights && Object.keys(measurementWeights).length > 0;
-    console.log('📊 Pesos brutos:', hasWeights ? measurementWeights : 'Pesos iguais');
-    console.log('👔 Tabela de tamanhos:', chart.length, 'tamanhos disponíveis');
-
-    // ⚠️ NORMALIZAR PESOS: Garantir estabilidade matemática
-    // Pesos devem somar 1.0 para manter consistência entre produtos
-    let normalizedWeights: Record<string, number> = {};
-
-    if (hasWeights) {
-      const weightSum = Object.values(measurementWeights).reduce((sum, w) => sum + w, 0);
-
-      if (weightSum > 0) {
-        // Normalizar: cada peso dividido pela soma
-        Object.keys(measurementWeights).forEach(key => {
-          normalizedWeights[key] = measurementWeights[key] / weightSum;
-        });
-
-        console.log('✅ Pesos normalizados (soma = 1.0):');
-        Object.entries(normalizedWeights).forEach(([key, value]) => {
-          console.log(`   ${key}: ${value.toFixed(3)} (${(value * 100).toFixed(1)}%)`);
-        });
-      } else {
-        console.warn('⚠️ Soma de pesos = 0, usando pesos iguais');
-        normalizedWeights = {};
-      }
-    }
-
-    // ═══════════════════════════════════════════════════════════════════
-    // 🔹 BLOCO 3.1 — ELASTICIDADE DO TECIDO
-    // ═══════════════════════════════════════════════════════════════════
-    // Elasticidade define TOLERÂNCIA de erro aceitável, não modifica o corpo!
-
-    console.log('\n━━━━ 🔹 BLOCO 3.1: ELASTICIDADE DO TECIDO ━━━━');
-
-    // Mapeamento de elasticidade → tolerância em cm
-    const ELASTICITY_TOLERANCE: Record<string, number> = {
-      structured: 1.5,  // Tecidos rígidos (jeans, couro) - baixa tolerância
-      light: 2.5,       // Tecidos leves (algodão) - tolerância média
-      flexible: 4.0,    // Tecidos semi-elásticos (viscose, modal) - alta tolerância
-      high: 6.0         // Tecidos muito elásticos (malha, lycra) - tolerância muito alta
-    };
-
-    // Perfis avançados por medida (opcional - para refinamento futuro)
-    const ELASTICITY_PROFILE: Record<string, Record<string, number>> = {
-      structured: { chest: 1.5, waist: 1.5, hip: 1.5, shoulder: 1.0 },
-      light: { chest: 2.5, waist: 2.0, hip: 2.5, shoulder: 1.5 },
-      flexible: { chest: 4.0, waist: 3.5, hip: 4.0, shoulder: 2.5 },
-      high: { chest: 6.0, waist: 5.0, hip: 6.0, shoulder: 4.0 }
-    };
-
-    // Penalidade assimétrica: peça menor que corpo é PIOR que peça maior
-    // Calibração física realista: tecidos rígidos penalizam MUITO mais quando apertados
-    // Malhas toleram melhor porque se adaptam ao corpo
-    const ASYMMETRIC_PENALTY: Record<string, number> = {
-      structured: 1.7,  // +70% penalidade (jeans, couro - crítico quando aperta)
-      light: 1.4,       // +40% penalidade (algodão - desconforto moderado)
-      flexible: 1.2,    // +20% penalidade (viscose - adapta parcialmente)
-      high: 1.05        // +5% penalidade (malha, lycra - tecido compensa)
-    };
-
-    const elasticityLevel = localCollectionElasticity || 'light'; // fallback: light
-    const baseTolerance = ELASTICITY_TOLERANCE[elasticityLevel] || 2.5;
-    const toleranceProfile = ELASTICITY_PROFILE[elasticityLevel] || ELASTICITY_PROFILE['light'];
-    const asymmetricPenalty = ASYMMETRIC_PENALTY[elasticityLevel] || 1.3;
-
-    console.log('📦 Elasticidade selecionada:', elasticityLevel);
-    console.log('📏 Tolerância base:', baseTolerance, 'cm');
-    console.log('📐 Perfil de tolerância por medida:');
-    console.log('   Peito:', toleranceProfile.chest, 'cm');
-    console.log('   Cintura:', toleranceProfile.waist, 'cm');
-    console.log('   Quadril:', toleranceProfile.hip, 'cm');
-    console.log('   Ombro:', toleranceProfile.shoulder, 'cm');
-    console.log('⚖️ Penalidade assimétrica (peça < corpo):', `${asymmetricPenalty}x`);
-    console.log('⚠️ Elasticidade NÃO altera corpo, apenas tolerância de erro!\n');
-
-    // ═══════════════════════════════════════════════════════════════════
-    // 🔹 BLOCO 4 — CÁLCULO DE COMPATIBILIDADE
-    // ═══════════════════════════════════════════════════════════════════
-    // Aqui aplicamos FIT na DECISÃO, não no corpo!
-
-    console.log('\n━━━━ 🔹 BLOCO 4: CÁLCULO DE COMPATIBILIDADE ━━━━');
-
-    // Preferência de fit aplicada na COMPARAÇÃO
-    const fitFactors = [0.94, 1.00, 1.06]; // Justa, Na medida, Solta
-    const fitNames = ['Justa', 'Na medida', 'Solta'];
-
-    console.log('🔍 DEBUG fitIndex:', {
-      raw: fitIndex,
-      isNumber: typeof fitIndex === 'number',
-      value: fitIndex,
-      max: fitFactors.length - 1
-    });
-
-    // CRITICAL: Garantir que fitIndex esteja no intervalo válido
-    const safeFitIndex = Math.min(Math.max(0, fitIndex || 1), fitFactors.length - 1);
-
-    if (safeFitIndex !== fitIndex) {
-      console.warn(`⚠️ fitIndex ajustado de ${fitIndex} para ${safeFitIndex}`);
-    }
-
-    const fitMultiplier = fitFactors[safeFitIndex] || 1.00;
-
-    console.log('👔 Preferência de fit:', fitNames[safeFitIndex], `(${fitMultiplier})`);
-    console.log('   - fitIndex usado:', safeFitIndex);
-    console.log('⚠️ Fit aplicado na COMPARAÇÃO, não no corpo!\n');
-
-    // Array para armazenar todos os scores
-    const sizeScores: Array<{ size: string; score: number; details: string[] }> = [];
-
-    const parseMeasurementValue = (value: unknown): number => {
-      if (value === null || value === undefined) return 0;
-      if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
-      const normalized = String(value).trim().replace(',', '.').replace(/[^0-9.-]/g, '');
-      const parsed = Number.parseFloat(normalized);
-      return Number.isFinite(parsed) ? parsed : 0;
-    };
-
-    chart.forEach((sizeData, index) => {
-      const chest = parseMeasurementValue(sizeData.peito || sizeData.chest || sizeData.busto);
-      const waist = parseMeasurementValue(sizeData.cintura || sizeData.waist);
-      const hip = parseMeasurementValue(sizeData.quadril || sizeData.hip);
-      const shoulder = parseMeasurementValue(sizeData.ombro || sizeData.shoulder);
-      const length = parseMeasurementValue(sizeData.comprimento || sizeData.length);
-
-      // Medidas com 0 na tabela são ignoradas; pesos renormados só entre as ativas nesta linha.
-      type RowPart = { penaltySq: number; rawW: number; label: string };
-      const parts: RowPart[] = [];
-
-      const rawWFor = (key: string, fallback: number): number => {
-        if (!hasWeights) return 1.0;
-        const v = measurementWeights[key];
-        return v !== undefined && v !== null ? v : fallback;
+    if (photoUsed && Number(measurements?.chest) > 0 && Number(measurements?.waist) > 0 && Number(measurements?.hip) > 0) {
+      const uncertainty = measurements.uncertainty_cm || {};
+      estimate.method = 'photo+imc';
+      estimate.photoUsed = true;
+      estimate.quality = {
+        accepted: true,
+        flags: Array.isArray(measurements.quality_flags) ? measurements.quality_flags : [],
+        retakeMessage: null,
       };
-
-      if (chest > 0) {
-        const rw = rawWFor('Peito', rawWFor('Busto', 1.0));
-        const bodyMeasurement = bodyChest * fitMultiplier;
-        const rawDiff = Math.abs(bodyMeasurement - chest);
-        const tolerance = toleranceProfile.chest;
-        let normalizedError = rawDiff / tolerance;
-        const isGarmentTooSmall = bodyMeasurement > chest;
-        if (isGarmentTooSmall) normalizedError *= asymmetricPenalty;
-        parts.push({
-          penaltySq: Math.pow(normalizedError, 2),
-          rawW: rw,
-          label: `peito (corpo: ${bodyMeasurement.toFixed(1)}, peça: ${chest}, erro: ${rawDiff.toFixed(1)}cm, tolerância: ${tolerance}cm${isGarmentTooSmall ? ` [APERTADO ×${asymmetricPenalty}]` : ''})`,
-        });
-      }
-
-      if (waist > 0) {
-        const rw = rawWFor('Cintura', 1.0);
-        const bodyMeasurement = bodyWaist * fitMultiplier;
-        const rawDiff = Math.abs(bodyMeasurement - waist);
-        const tolerance = toleranceProfile.waist;
-        let normalizedError = rawDiff / tolerance;
-        const isGarmentTooSmall = bodyMeasurement > waist;
-        if (isGarmentTooSmall) normalizedError *= asymmetricPenalty;
-        parts.push({
-          penaltySq: Math.pow(normalizedError, 2),
-          rawW: rw,
-          label: `cintura (corpo: ${bodyMeasurement.toFixed(1)}, peça: ${waist}, erro: ${rawDiff.toFixed(1)}cm, tolerância: ${tolerance}cm${isGarmentTooSmall ? ` [APERTADO ×${asymmetricPenalty}]` : ''})`,
-        });
-      }
-
-      if (hip > 0) {
-        const rw = rawWFor('Quadril', 1.0);
-        const bodyMeasurement = bodyHip * fitMultiplier;
-        const rawDiff = Math.abs(bodyMeasurement - hip);
-        const tolerance = toleranceProfile.hip;
-        let normalizedError = rawDiff / tolerance;
-        const isGarmentTooSmall = bodyMeasurement > hip;
-        if (isGarmentTooSmall) normalizedError *= asymmetricPenalty;
-        parts.push({
-          penaltySq: Math.pow(normalizedError, 2),
-          rawW: rw,
-          label: `quadril (corpo: ${bodyMeasurement.toFixed(1)}, peça: ${hip}, erro: ${rawDiff.toFixed(1)}cm, tolerância: ${tolerance}cm${isGarmentTooSmall ? ` [APERTADO ×${asymmetricPenalty}]` : ''})`,
-        });
-      }
-
-      if (shoulder > 0) {
-        const rw = rawWFor('Ombro', 1.0);
-        const bodyMeasurement = bodyShoulder * fitMultiplier;
-        const rawDiff = Math.abs(bodyMeasurement - shoulder);
-        const tolerance = toleranceProfile.shoulder;
-        let normalizedError = rawDiff / tolerance;
-        const isGarmentTooSmall = bodyMeasurement > shoulder;
-        if (isGarmentTooSmall) normalizedError *= asymmetricPenalty;
-        parts.push({
-          penaltySq: Math.pow(normalizedError, 2),
-          rawW: rw,
-          label: `ombro (corpo: ${bodyMeasurement.toFixed(1)}, peça: ${shoulder}, erro: ${rawDiff.toFixed(1)}cm, tolerância: ${tolerance}cm${isGarmentTooSmall ? ` [APERTADO ×${asymmetricPenalty}]` : ''})`,
-        });
-      }
-
-      if (length > 0 && bodyLengthReference > 0) {
-        const rw = hasWeights
-          ? rawWFor('Comprimento', rawWFor('Length', 0.9))
-          : 0.9;
-        const bodyMeasurement = bodyLengthReference * fitMultiplier;
-        const rawDiff = Math.abs(bodyMeasurement - length);
-        const tolerance = toleranceProfile.length || (baseTolerance + 1.5);
-        let normalizedError = rawDiff / tolerance;
-        const isGarmentTooShort = bodyMeasurement > length;
-        if (isGarmentTooShort) {
-          normalizedError *= Math.max(1.0, asymmetricPenalty - 0.25);
-        }
-        const penaltyMultiplier = Math.max(1.0, asymmetricPenalty - 0.25);
-        parts.push({
-          penaltySq: Math.pow(normalizedError, 2),
-          rawW: rw,
-          label: `comprimento (${localCollectionType || 'upper'} corpo: ${bodyMeasurement.toFixed(1)}, peça: ${length}, erro: ${rawDiff.toFixed(1)}cm, tolerância: ${tolerance}cm${isGarmentTooShort ? ` [CURTO ×${penaltyMultiplier.toFixed(2)}]` : ''})`,
-        });
-      }
-
-      if (parts.length === 0) {
-        console.warn(`   ${index + 1}. ⚠️ Tamanho ${sizeData.size}: sem medidas válidas`);
-        return;
-      }
-
-      const sumRawW = parts.reduce((s, p) => s + p.rawW, 0);
-      const weightedDifferences = parts.map((p) => {
-        const w =
-          hasWeights && sumRawW > 0
-            ? p.rawW / sumRawW
-            : 1 / parts.length;
-        return p.penaltySq * w;
-      });
-
-      const measurementsUsed = parts.map((p, i) => {
-        const w =
-          hasWeights && sumRawW > 0
-            ? parts[i].rawW / sumRawW
-            : 1 / parts.length;
-        return `${p.label}, peso: ${w.toFixed(3)}`;
-      });
-
-      const score = Math.sqrt(weightedDifferences.reduce((sum, diff) => sum + diff, 0));
-      sizeScores.push({ size: sizeData.size, score, details: measurementsUsed });
-
-      console.log(`   ${index + 1}. Tamanho ${sizeData.size}:`);
-      console.log(`      Score: ${score.toFixed(2)}`);
-      measurementsUsed.forEach(detail => console.log(`      ${detail}`));
+      const take = (key: 'chest' | 'waist' | 'hip' | 'shoulder', value: number) => {
+        if (!(value > 0)) return;
+        estimate.measurements[key] = {
+          cm: value,
+          uncertaintyCm: Number(uncertainty[key]) > 0 ? Number(uncertainty[key]) : estimate.measurements[key].uncertaintyCm,
+        };
+      };
+      take('chest', Number(measurements.chest));
+      take('waist', Number(measurements.waist));
+      take('hip', Number(measurements.hip));
+      take('shoulder', Number(measurements.shoulder ?? measurements.shoulder_width));
+    }
+    const lengthRef = resolveBodyLengthReference({
+      heightCm: height > 0 ? height : estimate.heightCm,
+      gender,
+      collectionType: localCollectionType || 'upper',
+      legLengthCm: Number(measurements?.legLength) > 0 ? Number(measurements.legLength) : undefined,
+      torsoLengthCm: Number(measurements?.torsoLength) > 0 ? Number(measurements.torsoLength) : undefined,
     });
-
-    // ═══════════════════════════════════════════════════════════════════
-    // 🔹 BLOCO 5 — ZONA LIMÍTROFE (DESEMPATE)
-    // ═══════════════════════════════════════════════════════════════════
-
-    console.log('\n━━━━ 🔹 BLOCO 5: ZONA LIMÍTROFE ━━━━');
-
-    if (sizeScores.length === 0) {
-      console.log('❌ Nenhum tamanho válido encontrado');
-      return null;
-    }
-
-    // Ordenar por score (menor = melhor) — sempre escolher o tamanho com menor soma de pesos
-    sizeScores.sort((a, b) => a.score - b.score);
-
-    const bestMatch = sizeScores[0];
-    const secondBest = sizeScores[1];
-
-    console.log('🥇 Melhor match:', bestMatch.size, '(score:', bestMatch.score.toFixed(2) + ')');
-    if (secondBest) {
-      console.log('🥈 Segundo melhor:', secondBest.size, '(score:', secondBest.score.toFixed(2) + ')');
-    }
-
-    // ═══════════════════════════════════════════════════════════════════
-    // 🔹 BLOCO 6 — CONFIANÇA DA RECOMENDAÇÃO (ENRIQUECIDA)
-    // ═══════════════════════════════════════════════════════════════════
-
-    console.log('\n━━━━ 🔹 BLOCO 6: CONFIANÇA DA RECOMENDAÇÃO (ENRIQUECIDA) ━━━━');
-
-    // FATOR 1: Score absoluto (base)
-    let baseConfidence = 0;
-    if (bestMatch.score < 1.0) {
-      baseConfidence = 100;
-    } else if (bestMatch.score < 2.0) {
-      baseConfidence = 70;
-    } else if (bestMatch.score < 3.0) {
-      baseConfidence = 40;
-    } else {
-      baseConfidence = 20;
-    }
-
-    console.log('📊 Score do melhor match:', bestMatch.score.toFixed(2));
-    console.log('   → Confiança base:', baseConfidence + '%');
-
-    // FATOR 2: Dominância (distância para segundo melhor)
-    // Quanto maior a diferença, mais confiança
-    let dominanceBonus = 0;
-    if (secondBest) {
-      const scoreDiff = secondBest.score - bestMatch.score;
-      const scoreFloor = Math.max(bestMatch.score, 0.5);
-      const dominance = scoreDiff / scoreFloor;
-
-      console.log('🥈 Segundo melhor score:', secondBest.score.toFixed(2));
-      console.log('   → Diferença:', scoreDiff.toFixed(2));
-      console.log('   → Dominância relativa:', (dominance * 100).toFixed(1) + '%');
-
-      // Dominância forte (>30%) = +20 pontos
-      // Dominância moderada (15-30%) = +10 pontos
-      // Dominância fraca (<15%) = 0 pontos
-      if (dominance > 0.30) {
-        dominanceBonus = 20;
-        console.log('   → Dominância FORTE: +20 pontos');
-      } else if (dominance > 0.15) {
-        dominanceBonus = 10;
-        console.log('   → Dominância MODERADA: +10 pontos');
-      } else {
-        dominanceBonus = 0;
-        console.log('   → Dominância FRACA: sem bônus');
-      }
-    } else {
-      // Apenas 1 tamanho disponível = baixa confiança
-      dominanceBonus = -20;
-      console.log('   → Apenas 1 tamanho disponível: -20 pontos');
-    }
-
-    // FATOR 3: Elasticidade (contexto do tecido)
-    // Tecidos mais elásticos permitem maior margem de erro
-    let elasticityBonus = 0;
-    const ELASTICITY_CONFIDENCE_BONUS: Record<string, number> = {
-      structured: -10,  // Tecido rígido = menos tolerância = reduz confiança
-      light: 0,         // Tecido normal = neutro
-      flexible: 5,      // Semi-elástico = pequeno bônus
-      high: 10          // Muito elástico = bom bônus (compensa imperfeições)
-    };
-    elasticityBonus = ELASTICITY_CONFIDENCE_BONUS[elasticityLevel] || 0;
-    console.log('🧵 Elasticidade:', elasticityLevel);
-    console.log('   → Ajuste de confiança:', (elasticityBonus >= 0 ? '+' : '') + elasticityBonus + ' pontos');
-
-    // CONFIANÇA FINAL (0-100)
-    const finalConfidence = Math.max(0, Math.min(100, baseConfidence + dominanceBonus + elasticityBonus));
-
-    console.log('\n🎯 CONFIANÇA FINAL:', finalConfidence + '%');
-    console.log('   Base:', baseConfidence + '%');
-    console.log('   Dominância:', (dominanceBonus >= 0 ? '+' : '') + dominanceBonus + '%');
-    console.log('   Elasticidade:', (elasticityBonus >= 0 ? '+' : '') + elasticityBonus + '%');
-
-    // Classificação em 3 níveis
-    let confidence: 'high' | 'medium' | 'low';
-    let confidenceMessage: string;
-    let confidenceEmoji: string;
-
-    if (finalConfidence >= 75) {
-      confidence = 'high';
-      confidenceEmoji = '🟢';
-      confidenceMessage = 'Alta compatibilidade com seu corpo';
-    } else if (finalConfidence >= 50) {
-      confidence = 'medium';
-      confidenceEmoji = '🟡';
-      confidenceMessage = 'Boa compatibilidade com seu corpo';
-    } else {
-      confidence = 'low';
-      confidenceEmoji = '🟠';
-      confidenceMessage = 'Compatibilidade aceitável - pode haver pequenos ajustes';
-    }
-
-    console.log(confidenceEmoji, 'Classificação:', confidence.toUpperCase());
-    console.log('💬 Mensagem:', confidenceMessage);
-
-    // Armazenar confiança nos estados
-    setConfidenceLevel(confidence);
-    setConfidenceScore(bestMatch.score);
-
-    console.log('\n✅ RECOMENDAÇÃO FINAL:', bestMatch.size);
-    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
-
-    // Retornar no mesmo formato que calculateIdealSize para consistência
+    const recommendation = recommendSize({
+      estimate,
+      chart,
+      fitIndex: measurements?.fitIndex,
+      elasticity: localCollectionElasticity,
+      weights: measurementWeights,
+      length: { cm: lengthRef.valueCm, uncertaintyCm: Math.max(3, lengthRef.valueCm * 0.08) },
+      locale: currentLanguage,
+      photoAttemptFailed: Boolean(measurements?.retake_message) && !photoUsed,
+    });
+    setFinalBodyMeasurements({
+      chest: Math.round(estimate.measurements.chest.cm * 10) / 10,
+      waist: Math.round(estimate.measurements.waist.cm * 10) / 10,
+      hip: Math.round(estimate.measurements.hip.cm * 10) / 10,
+    });
+    setConfidenceLevel(recommendation.mode === 'single' ? 'high' : recommendation.mode === 'between' ? 'medium' : 'low');
+    setConfidenceScore(recommendation.probabilities[0]?.probability ?? 0);
+    sizeRecommendationRef.current = recommendation;
+    setSizeRecommendation(recommendation);
+    const chosen = recommendation.mode === 'single' ? recommendation.primarySize : null;
+    tryOnAlgorithmSizeRef.current = chosen;
+    console.log('✅ Recomendação:', recommendation.mode, recommendation.fullText);
     return {
-      size: bestMatch.size,
+      size: chosen,
       measurements: {
-        chest: bodyChest,
-        waist: bodyWaist,
-        hip: bodyHip,
-        shoulder: bodyShoulder
-      }
+        chest: estimate.measurements.chest.cm,
+        waist: estimate.measurements.waist.cm,
+        hip: estimate.measurements.hip.cm,
+        shoulder: estimate.measurements.shoulder.cm,
+      },
+      recommendation,
     };
   };
 
@@ -2663,8 +2138,8 @@ export function TryOnWidget({
         formOnlySizingAfterChartRef.current = false;
         skipFormOnlySizingPayloadRef.current = null;
         if (!payload?.gender) return;
-        const sizeResult = chartRows.length > 0 ? calculateRecommendedSize(payload, chartRows) : null;
-        const size = sizeResult?.size ?? 'M';
+        const sizeResult = calculateRecommendedSize(payload, chartRows);
+        const size = sizeResult?.size ?? null;
         tryOnAlgorithmSizeRef.current = size;
         setRecommendedSize(size);
         setCalculatedSize(size);
@@ -3213,30 +2688,30 @@ const handleSubmit = async (
       }
     }
 
-    const hasDetectedBodyMeasurements =
-      detectedMeasurements &&
-      typeof detectedMeasurements === 'object' &&
-      Number.isFinite(Number(detectedMeasurements.chest)) &&
-      Number(detectedMeasurements.chest) > 0 &&
-      Number.isFinite(Number(detectedMeasurements.waist)) &&
-      Number(detectedMeasurements.waist) > 0 &&
-      Number.isFinite(Number(detectedMeasurements.hip)) &&
-      Number(detectedMeasurements.hip) > 0;
+    const detectedRecord = (detectedMeasurements ?? null) as Record<string, unknown> | null;
+    const hasDetectedBodyMeasurements = Boolean(
+      detectedRecord &&
+      Number(detectedRecord.chest) > 0 &&
+      Number(detectedRecord.waist) > 0 &&
+      Number(detectedRecord.hip) > 0
+    );
 
-    const measurementsForProvisionalCalc = hasDetectedBodyMeasurements
+    const measurementsForProvisionalCalc = detectedRecord && hasDetectedBodyMeasurements
       ? {
           ...sizeData,
-          chest: Number(detectedMeasurements.chest),
-          waist: Number(detectedMeasurements.waist),
-          hip: Number(detectedMeasurements.hip),
-          shoulder: Number(
-            detectedMeasurements.shoulder_width ??
-            detectedMeasurements.shoulderWidth ??
-            0
-          ) || undefined,
-          legLength: Number(detectedMeasurements.legLength ?? 0) || undefined,
-          torsoLength: Number(detectedMeasurements.torsoLength ?? 0) || undefined,
-          measurement_method: detectedMeasurements.measurement_method,
+          chest: Number(detectedRecord.chest),
+          waist: Number(detectedRecord.waist),
+          hip: Number(detectedRecord.hip),
+          shoulder: Number(detectedRecord.shoulder_width ?? detectedRecord.shoulderWidth ?? 0) || undefined,
+          legLength: Number(detectedRecord.legLength ?? 0) || undefined,
+          torsoLength: Number(detectedRecord.torsoLength ?? 0) || undefined,
+          measurement_method: detectedRecord.measurement_method,
+          photo_used: detectedRecord.photo_used,
+          uncertainty_cm: detectedRecord.uncertainty_cm,
+          quality_flags: detectedRecord.quality_flags,
+          retake_message: detectedRecord.retake_message,
+          confidence: detectedRecord.confidence,
+          ageYears: (sizeData as { ageYears?: number } | null)?.ageYears,
         }
       : ((sizeData as any) || {});
 
@@ -3249,18 +2724,13 @@ const handleSubmit = async (
       });
     }
 
-    const provisionalSize =
-      recommendedSize ||
-      calculatedSize ||
-      (sizeChart.length > 0 ? calculateRecommendedSize(measurementsForProvisionalCalc as any, sizeChart)?.size : null) ||
-      'M';
+    const provisionalResult = calculateRecommendedSize(measurementsForProvisionalCalc as any, sizeChart);
+    const provisionalSize = provisionalResult?.size ?? null;
 
-    tryOnAlgorithmSizeRef.current = String(provisionalSize || 'M').trim() || 'M';
+    tryOnAlgorithmSizeRef.current = provisionalSize;
 
-    if (!recommendedSize && !calculatedSize && provisionalSize) {
-      setRecommendedSize(provisionalSize);
-      setCalculatedSize(provisionalSize);
-    }
+    setRecommendedSize(provisionalSize);
+    setCalculatedSize(provisionalSize);
 
     const uploadedModelImageUrl = await modelImageUploadPromise;
     if (uploadedModelImageUrl) {
@@ -3288,6 +2758,10 @@ const handleSubmit = async (
           user_measurements: {
             measurement_type: 'garment',
             recommended_size: provisionalSize,
+            measurement_method: (measurementsForProvisionalCalc as { photo_used?: boolean }).photo_used ? 'photo+imc' : 'imc_only',
+            recommendation_mode: provisionalResult?.recommendation.mode ?? null,
+            recommendation_probability: provisionalResult?.recommendation.probabilities[0]?.probability ?? null,
+            fit_breakdown: provisionalResult?.recommendation.breakdown ?? null,
             gender: sizeData?.gender || 'unisex',
             height: sizeData?.height ?? null,
             weight: sizeData?.weight ?? null,
@@ -3353,7 +2827,14 @@ const handleSubmit = async (
         weight: sizeData.weight,
         body_type_index: sizeData.bodyTypeIndex || 0,
         fit_preference_index: sizeData.fitIndex || 0,
-        recommended_size: provisionalSize
+        recommended_size: provisionalSize,
+        measurement_method: (measurementsForProvisionalCalc as { photo_used?: boolean }).photo_used ? 'photo+imc' : 'imc_only',
+        recommendation_mode: provisionalResult?.recommendation.mode ?? null,
+        recommendation_probability: provisionalResult?.recommendation.probabilities[0]?.probability ?? null,
+        uncertainty_cm: (measurementsForProvisionalCalc as { uncertainty_cm?: unknown }).uncertainty_cm ?? null,
+        photo_used: Boolean((measurementsForProvisionalCalc as { photo_used?: boolean }).photo_used),
+        age_years: (sizeData as { ageYears?: number } | null)?.ageYears ?? null,
+        fit_breakdown: provisionalResult?.recommendation.breakdown ?? null,
       },
       // 🎯 NOVOS CAMPOS: Landmarks e medidas detectadas pelo MediaPipe no frontend
       pose_landmarks: detectedLandmarks,
@@ -3520,8 +3001,7 @@ const handleSubmit = async (
             String(sizeResult.size || '').trim() || tryOnAlgorithmSizeRef.current;
           setRecommendedSize(sizeResult.size);
           setCalculatedSize(sizeResult.size);
-          console.log('✅ TAMANHO CALCULADO COM SUCESSO:', sizeResult.size);
-          console.log('   Match score:', sizeResult.matchScore?.toFixed(1) + '%');
+          console.log('✅ TAMANHO CALCULADO COM SUCESSO:', sizeResult.size, sizeResult.recommendation?.mode);
         } else {
           console.log('❌ ERRO: calculateRecommendedSize retornou null');
         }
@@ -3677,7 +3157,7 @@ const handleSubmit = async (
                 tryOnAlgorithmSizeRef.current ||
                   calculatedSizeRef.current ||
                   recommendedSizeRef.current ||
-                  'M',
+                  '',
               ).trim() || 'M';
 
             if (jobCtx) {
@@ -3796,8 +3276,8 @@ const handleSubmit = async (
                   const torso = computeTorsoCmForValidate(sizeData, finalBodyMeasurements);
                   const algoSz =
                     String(
-                      tryOnAlgorithmSizeRef.current || calculatedSize || recommendedSize || 'M',
-                    ).trim() || 'M';
+                      tryOnAlgorithmSizeRef.current || calculatedSize || recommendedSize || '',
+                    ).trim();
 
                   const captionPayload = {
                     altura_cm: sizeData.height,
@@ -3812,6 +3292,10 @@ const handleSubmit = async (
                     elasticidade: localCollectionElasticity || 'light_flex',
                     categoria: localCollectionType || 'upper',
                     tamanho_calculado_algoritmo: algoSz,
+                    recommendation_mode: sizeRecommendationRef.current?.mode,
+                    recommendation_text: sizeRecommendationRef.current?.fullText,
+                    fit_breakdown: sizeRecommendationRef.current?.breakdown,
+                    recommendation_confidence: sizeRecommendationRef.current?.probabilities[0]?.probability,
                     intencao_usuario: 'legenda_tryon_secundario',
                     skip_user_message_validation: true,
                     session_id: analyticsSessionId || sessionId,
@@ -3910,6 +3394,9 @@ const handleSubmit = async (
     setSizeData(null);
     setCalculatedSize(null);
     setRecommendedSize(null);
+    setSizeRecommendation(null);
+    sizeRecommendationRef.current = null;
+    setFitFeedbackSent(null);
     setFinalBodyMeasurements(null);
     setResult(null);
     anchorPdpGarmentDisplayRef.current = null;
@@ -4174,8 +3661,7 @@ const handleSubmit = async (
         (product.images?.length ? product.images[0] : product.image_url) || product.image_url || '';
 
       const algoSize =
-        String(tryOnAlgorithmSizeRef.current || calculatedSize || recommendedSize || 'M').trim() ||
-        'M';
+        String(tryOnAlgorithmSizeRef.current || calculatedSize || recommendedSize || '').trim();
       const variantId = resolveWidgetCartVariantId({
         catalog,
         selectedVariantOptions: variantOptions,
@@ -4576,7 +4062,12 @@ const handleSubmit = async (
         elasticidade: localCollectionElasticity || 'light_flex',
         categoria: localCollectionType || 'upper',
         tamanho_calculado_algoritmo:
-          String(tryOnAlgorithmSizeRef.current || calculatedSize || recommendedSize || 'M').trim() || 'M',
+          String(tryOnAlgorithmSizeRef.current || '').trim(),
+        recommendation_mode: sizeRecommendationRef.current?.mode || undefined,
+        tamanho_alternativo: sizeRecommendationRef.current?.alternateSize || undefined,
+        fit_breakdown: sizeRecommendationRef.current?.breakdown || undefined,
+        recommendation_text: sizeRecommendationRef.current?.fullText || undefined,
+        recommendation_confidence: sizeRecommendationRef.current?.probabilities[0]?.probability,
         intencao_usuario: intencaoForPayload,
         custom_message: customMessageForPayload,
         session_id: analyticsSessionId || sessionId,
@@ -4634,7 +4125,7 @@ const handleSubmit = async (
       };
 
       console.log('🤖 [GPT PAYLOAD] Catálogo enviado para validate-size:');
-      console.log('   • tamanho_calculado_algoritmo (payload):', tryOnAlgorithmSizeRef.current || calculatedSize || recommendedSize || '(fallback M)');
+      console.log('   • tamanho_calculado_algoritmo (payload):', tryOnAlgorithmSizeRef.current || sizeRecommendationRef.current?.headline || '');
       console.log('   • available_sizes:', payload.available_sizes?.length || 0, payload.available_sizes);
       console.log('   • available_colors:', payload.available_colors?.length || 0, payload.available_colors);
       console.log('   • variant_catalog:', payload.variant_catalog?.length || 0);
@@ -4880,6 +4371,26 @@ const handleSubmit = async (
     }
   };
 
+  const submitFitFeedback = async (fitResult: 'small' | 'good' | 'large') => {
+    setFitFeedbackSent(fitResult);
+    try {
+      await fetch(getSupabaseFunctionUrl('fit-feedback'), {
+        method: 'POST',
+        headers: getSupabaseFunctionHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          shop_domain: effectiveShopDomain || null,
+          tryon_session_id: analyticsSessionId || null,
+          recommended_size: sizeRecommendationRef.current?.primarySize || null,
+          alternate_size: sizeRecommendationRef.current?.alternateSize || null,
+          recommendation_mode: sizeRecommendationRef.current?.mode || null,
+          fit_result: fitResult,
+        }),
+      });
+    } catch (feedbackError) {
+      console.warn('Não foi possível guardar o retorno de caimento', feedbackError);
+    }
+  };
+
   const handleAddToCart = () => {
     if (isAddingToCart) return;
 
@@ -4889,7 +4400,10 @@ const handleSubmit = async (
     const requestId = `cart_${sessionId}_${Date.now()}`;
     const sizeOptionName =
       Object.keys(selectedVariantOptions).find((optionName) => detectOptionKind(optionName) === 'size') || 'Tamanho';
-    const baseRecommendedSize = normalizeOptionValue(calculatedSize || recommendedSize);
+    const confidentSize = sizeRecommendationRef.current?.highConfidence
+      ? sizeRecommendationRef.current.primarySize || ''
+      : '';
+    const baseRecommendedSize = normalizeOptionValue(confidentSize);
     const recommendedToken = normalizeSizeToken(baseRecommendedSize);
     const catalogSizes = productCatalog.sizes || [];
     const matchedCatalogSize = catalogSizes.find((sizeLabel) => normalizeSizeToken(sizeLabel) === recommendedToken)
@@ -4909,14 +4423,17 @@ const handleSubmit = async (
       Boolean(recommendedCartSize) &&
       normalizeSizeToken(recommendedCartSize) !== normalizeSizeToken(currentSelectedSize);
 
-    if (recommendedCartSize) {
+    if (confidentSize && recommendedCartSize) {
       selectedOptions[sizeOptionName] = recommendedCartSize;
+      const chosenNote = currentLanguage === 'es'
+        ? `Talla elegida: ${recommendedCartSize}`
+        : currentLanguage === 'en'
+          ? `Selected size: ${recommendedCartSize}`
+          : `Tamanho escolhido: ${recommendedCartSize}`;
+      setAddToCartFeedback(chosenNote);
     }
 
-    const algoForBundle =
-      String(
-        tryOnAlgorithmSizeRef.current || calculatedSize || recommendedSize || recommendedCartSize || 'M',
-      ).trim() || 'M';
+    const algoForBundle = String(confidentSize || currentSelectedSize || '').trim();
 
     const primaryVariantIdResolved = resolveWidgetCartVariantId({
       catalog: productCatalog,
@@ -5391,6 +4908,30 @@ const handleSubmit = async (
               embed ? 'p-4 md:px-3 md:pb-2 md:pt-12' : 'p-4'
             }`}
           >
+            {sizeRecommendation?.fullText && (
+              <div className="rounded-2xl border border-gray-200 bg-white px-4 py-3 text-sm leading-relaxed text-gray-800 shadow-sm">
+                <p>{sizeRecommendation.fullText}</p>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <span className="w-full text-xs text-gray-500">{t('fitFeedbackPrompt')}</span>
+                  {([
+                    ['small', 'fitFeedbackSmall'],
+                    ['good', 'fitFeedbackGood'],
+                    ['large', 'fitFeedbackLarge'],
+                  ] as const).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      disabled={fitFeedbackSent !== null}
+                      onClick={() => { void submitFitFeedback(value); }}
+                      className="rounded-full border border-gray-300 px-3 py-1 text-xs text-gray-700 disabled:opacity-60"
+                    >
+                      {t(label)}
+                    </button>
+                  ))}
+                  {fitFeedbackSent && <span className="text-xs text-gray-500">{t('fitFeedbackThanks')}</span>}
+                </div>
+              </div>
+            )}
             <AnimatePresence initial={false}>
             {chatMessages.map((message, index) => {
               if (

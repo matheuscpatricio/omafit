@@ -1,23 +1,19 @@
 /*
   Fotos de quem prova a roupa ficam 48 horas.
 
-  - Apaga objetos em tryon-images/tryon-models e tryon-images/self-hosted-results
-    com mais de 48 horas. tryon-garments guarda cópia da foto do produto, não da pessoa.
-  - Limpa as URLs guardadas na sessão.
-  - Tira a leitura anônima de tryon-models e tryon-garments e a leitura autenticada
-    do bucket inteiro. Quem está logado na loja continua lendo as imagens das
-    próprias sessões. O widget recebe URL assinada de 30 minutos pela função
-    tryon-upload-url.
+  Este SQL não apaga o arquivo. Apagar a linha em storage.objects deixa o
+  arquivo no storage. A função cleanup-tryon-photos é que remove os arquivos
+  pela Storage API e, em seguida, chama cleanup_expired_tryon_photos() para
+  limpar as URLs da sessão. Agende essa função a cada hora. Não basta o cron
+  só deste SQL.
 
-  Agendar, no SQL editor, se pg_cron estiver habilitado:
+  Pastas e buckets da pessoa: tryon-images/tryon-models,
+  tryon-images/self-hosted-results e o bucket self-hosted-results.
+  tryon-garments é cópia da foto do produto e não entra nessa limpeza.
 
-    select cron.schedule(
-      'cleanup-tryon-photos',
-      '15 * * * *',
-      $$select public.cleanup_expired_tryon_photos();$$
-    );
-
-  Sem pg_cron, agendar a função cleanup-tryon-photos a cada hora no painel.
+  tryon-images e self-hosted-results ficam privados. Leitura pública ignora
+  RLS. O widget recebe URL assinada de 30 minutos. Quem administra a loja lê
+  as imagens das próprias sessões.
 */
 
 CREATE OR REPLACE FUNCTION public.cleanup_expired_tryon_photos()
@@ -29,12 +25,6 @@ AS $$
 DECLARE
   removed integer := 0;
 BEGIN
-  DELETE FROM storage.objects
-  WHERE bucket_id = 'tryon-images'
-    AND split_part(name, '/', 1) IN ('tryon-models', 'self-hosted-results')
-    AND created_at < now() - interval '48 hours';
-  GET DIAGNOSTICS removed = ROW_COUNT;
-
   UPDATE public.tryon_sessions
   SET
     model_image = '',
@@ -45,6 +35,7 @@ BEGIN
       OR coalesce(result_image, '') LIKE '%self-hosted-results/%'
       OR coalesce(result_image, '') LIKE '%tryon-models/%'
     );
+  GET DIAGNOSTICS removed = ROW_COUNT;
 
   RETURN removed;
 END;
@@ -52,6 +43,11 @@ $$;
 
 REVOKE ALL ON FUNCTION public.cleanup_expired_tryon_photos() FROM public;
 GRANT EXECUTE ON FUNCTION public.cleanup_expired_tryon_photos() TO service_role;
+
+UPDATE storage.buckets
+SET public = false
+WHERE id IN ('tryon-images', 'self-hosted-results')
+   OR name IN ('tryon-images', 'self-hosted-results');
 
 DROP POLICY IF EXISTS "Anon read tryon input folders only" ON storage.objects;
 DROP POLICY IF EXISTS "Authenticated read all tryon-images" ON storage.objects;

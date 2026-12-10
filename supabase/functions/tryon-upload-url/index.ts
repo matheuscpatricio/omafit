@@ -34,6 +34,22 @@ Deno.serve(async (req: Request) => {
       if (!/^tryon-(models|garments)\/[A-Za-z0-9._-]+$/.test(body.path)) {
         throw new Error('Invalid path');
       }
+      if (body.path.startsWith('tryon-models/')) {
+        const { data: attached, error: attachedError } = await supabaseClient
+          .from('tryon_sessions')
+          .select('id')
+          .or(`model_image.ilike.%${body.path}%,result_image.ilike.%${body.path}%`)
+          .limit(1);
+        if (attachedError) {
+          throw new Error(attachedError.message);
+        }
+        if (attached && attached.length > 0) {
+          return new Response(JSON.stringify({ error: 'Photo path is already attached to a session' }), {
+            status: 403,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          });
+        }
+      }
       const { data: signedRead, error: signError } = await supabaseClient.storage
         .from('tryon-images')
         .createSignedUrl(body.path, 1800);

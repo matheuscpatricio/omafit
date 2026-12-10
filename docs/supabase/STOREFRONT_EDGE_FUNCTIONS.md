@@ -56,7 +56,7 @@ supabase functions deploy fit-feedback
 supabase functions deploy cleanup-tryon-photos
 ```
 
-`cleanup-tryon-photos` só chama `public.cleanup_expired_tryon_photos()`. Agende a função, ou o `pg_cron` descrito em `docs/photo-retention.md`, depois do SQL. Não publique isso como rota aberta do provador.
+`cleanup-tryon-photos` apaga os arquivos pela Storage API e depois chama `public.cleanup_expired_tryon_photos()` para limpar as URLs. Agende a função, como em `docs/photo-retention.md`, depois do SQL. Não publique isso como rota aberta do provador. O SQL deixa `tryon-images` e `self-hosted-results` privados.
 
 Faça isso antes do próximo deploy da Railway que passa a recusar `/api/billing/usage` sem o segredo. A imagem continua a ser gerada se a cobrança falhar; o que para é o registro do uso.
 

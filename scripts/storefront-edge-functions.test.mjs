@@ -50,6 +50,15 @@ assert.match(fn("validate-footwear-chat", "index.ts"), /recommendation_mode/);
 assert.equal(fn("validate-footwear-chat", "index.ts").includes("recommended_size: 'BR 39'"), false);
 assert.match(fn("fit-feedback", "index.ts"), /fit_result must be small, good or large/);
 assert.match(fn("cleanup-tryon-photos", "index.ts"), /cleanup_expired_tryon_photos/);
+assert.match(fn("cleanup-tryon-photos", "index.ts"), /\.remove\(/);
+assert.match(fn("cleanup-tryon-photos", "index.ts"), /self-hosted-results/);
+assert.match(fn("tryon-upload-url", "index.ts"), /already attached to a session/);
+const retentionSql = fs.readFileSync(
+  path.join(root, "supabase/migrations/20261208130000_tryon_photo_retention_48h.sql"),
+  "utf8",
+);
+assert.match(retentionSql, /SET public = false/);
+assert.equal(retentionSql.includes("DELETE FROM storage.objects"), false);
 
 const doc = fs.readFileSync(path.join(root, "docs/supabase/STOREFRONT_EDGE_FUNCTIONS.md"), "utf8");
 assert.match(doc, /shopper-profile/);

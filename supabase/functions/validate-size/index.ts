@@ -198,6 +198,12 @@ interface ValidateSizeRequest {
   skip_user_message_validation?: boolean;
   /** Peça principal da PDP (nome) quando o pedido é legenda do 2.º try-on no chat. */
   anchor_product_name?: string;
+  /** single | between | none | no_chart — o texto determinístico manda no tamanho. */
+  recommendation_mode?: 'single' | 'between' | 'none' | 'no_chart' | string;
+  tamanho_alternativo?: string;
+  fit_breakdown?: string;
+  recommendation_text?: string;
+  recommendation_confidence?: number;
 }
 
 interface GPTResponse {
@@ -892,12 +898,58 @@ function explanationMentionsSize(text: string, sizeLabel: string): boolean {
 }
 
 /** @param options.stylistMode — consultor outfit: na 1.ª resposta (interaction_count 0), prefixo com produto + tamanho no início */
+function stripSingleSizeClaims(text: string): string {
+  return String(text || '')
+    .replace(/\bseu tamanho ideal\s+(?:é|para)\s+[^.!?\n]+[.!?]?/giu, '')
+    .replace(/\btu talla ideal\s+(?:es|para)\s+[^.!?\n]+[.!?]?/giu, '')
+    .replace(/\byour ideal size\s+(?:is|for)\s+[^.!?\n]+[.!?]?/giu, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function withAuthoritativeRecommendation(
+  gptResponse: GPTResponse,
+  data: ValidateSizeRequest
+): GPTResponse | null {
+  const mode = String(data.recommendation_mode || '').trim();
+  const authoritative = String(data.recommendation_text || data.fit_breakdown || '').trim();
+  if (!mode || !authoritative) return null;
+  const confidence = typeof data.recommendation_confidence === 'number'
+    ? data.recommendation_confidence
+    : gptResponse.confianca;
+  const tamanho = String(data.tamanho_calculado_algoritmo || '').trim();
+  if ((data.interaction_count ?? 0) === 0 && mode !== 'single') {
+    return {
+      ...gptResponse,
+      tamanho_final: tamanho,
+      explicacao: authoritative,
+      confianca: confidence,
+    };
+  }
+  const body = mode === 'single' ? stripSingleSizeClaims(gptResponse.explicacao) : stripSingleSizeClaims(gptResponse.explicacao);
+  const already = body.includes(authoritative.slice(0, Math.min(40, authoritative.length)));
+  return {
+    ...gptResponse,
+    tamanho_final: tamanho || gptResponse.tamanho_final,
+    explicacao: already ? body : `${authoritative} ${body}`.trim(),
+    confianca: confidence,
+  };
+}
+
 function enforceSizeFirstMessage(
   gptResponse: GPTResponse,
   data: ValidateSizeRequest,
   options?: { stylistMode?: boolean }
 ): GPTResponse {
-  const size = normalizeSizeLabel(gptResponse.tamanho_final || data.tamanho_calculado_algoritmo || 'M');
+  const authoritative = withAuthoritativeRecommendation(gptResponse, data);
+  if (
+    authoritative &&
+    data.intencao_usuario !== 'legenda_tryon_secundario' &&
+    (data.interaction_count ?? 0) === 0
+  ) {
+    return authoritative;
+  }
+  const size = normalizeSizeLabel(gptResponse.tamanho_final || data.tamanho_calculado_algoritmo || (data.recommendation_mode ? '' : 'M'));
   const language = data.language === 'es' || data.language === 'en' ? data.language : 'pt';
   const firstConsultantTurn = (data.interaction_count ?? 0) === 0;
   const secondaryTryOnCaption = data.intencao_usuario === 'legenda_tryon_secundario';
@@ -1012,6 +1064,7 @@ function enforceSizeFirstMessage(
       cleanedBody = body.trim() || withoutCatalog.trim() || rawExplicacao.trim();
     }
   } else if (
+    !data.recommendation_mode &&
     !secondaryTryOnCaption &&
     firstConsultantTurn &&
     !explanationMentionsSize(cleanedBody, size)
@@ -1019,10 +1072,14 @@ function enforceSizeFirstMessage(
     cleanedBody = `${buildSizeFirstSentence(language, size)} ${cleanedBody}`.trim();
   }
 
+  const followedUp = authoritative && (data.interaction_count ?? 0) > 0
+    ? authoritative
+    : null;
   return {
     ...gptResponse,
     tamanho_final: size,
-    explicacao: cleanedBody || gptResponse.explicacao,
+    explicacao: followedUp?.explicacao || cleanedBody || gptResponse.explicacao,
+    confianca: followedUp?.confianca ?? gptResponse.confianca,
   };
 }
 
@@ -1101,7 +1158,8 @@ REGRAS DE COMUNICAÇÃO:
 - Transmita confiança mas sem arrogância
 - Foque em como a peça vai valorizar o cliente
 - Use o CONTEXTO DE GÉNERO do prompt para combinações de roupa (não chame o cliente de "homem/mulher" sem necessidade, mas respeite o perfil nas sugestões de peças)
-- Nunca use linguagem vaga como "talvez" ou "pode ser"
+- Se recommendation_mode for single, pode afirmar "seu tamanho é X". Se for between, diga "entre X e Y" e não chame um único tamanho de ideal. Se for none ou no_chart, não invente tamanho.
+- O texto recommendation_text e o fit_breakdown são definitivos: não contradiga o caimento por região. "pode ficar" é permitido quando esse texto já diz isso. Fora isso, não use "talvez" ou "pode ser".
 - Responda SEMPRE em português com naturalidade
 
 REGRA CRÍTICA SOBRE AJUSTE DE TAMANHO:
@@ -1145,7 +1203,8 @@ REGLAS DE COMUNICACIÓN:
 - Transmite confianza pero sin arrogancia
 - Enfócate en cómo la prenda va a realzar al cliente
 - Usa el CONTEXTO DE GÉNERO del prompt para combinaciones (no llames al cliente "hombre/mujer" sin necesidad, pero respeta el perfil al sugerir prendas)
-- Nunca uses lenguaje vago como "tal vez" o "puede ser"
+- Si recommendation_mode es single, puedes afirmar "tu talla es X". Si es between, di "entre X y Y" y no llames ideal a una sola talla. Si es none o no_chart, no inventes talla.
+- recommendation_text y fit_breakdown son definitivos: no contradigas el ajuste por zona. "puede quedar" está permitido cuando ese texto ya lo dice. Fuera de eso, no uses "tal vez" ni "puede ser".
 - Responde SIEMPRE en español con naturalidad
 
 REGLA CRÍTICA SOBRE AJUSTE DE TALLA:
@@ -1189,7 +1248,8 @@ COMMUNICATION RULES:
 - Convey confidence without arrogance
 - Focus on how the piece will enhance the client
 - Use GENDER CONTEXT from the prompt for outfit pairing (avoid labeling the shopper "man/woman" unnecessarily, but respect profile in garment suggestions)
-- Never use vague language like "maybe" or "might be"
+- If recommendation_mode is single, you may say "your size is X". If it is between, say "between X and Y" and do not call one size ideal. If it is none or no_chart, do not invent a size.
+- recommendation_text and fit_breakdown are final: do not contradict the per-area fit. "may feel" is allowed only when that text already says it. Otherwise do not use "maybe" or "might be".
 - Always respond in English with naturalness
 
 CRITICAL RULE ABOUT SIZE ADJUSTMENT:
@@ -2545,7 +2605,7 @@ Deno.serve(async (req: Request) => {
 
     // Mantemos contador apenas para telemetria/UX, sem bloquear respostas.
     const interactionCount = data.interaction_count || 0;
-    if (!data.tamanho_calculado_algoritmo) {
+    if (!data.tamanho_calculado_algoritmo && !data.recommendation_mode) {
       data.tamanho_calculado_algoritmo = 'M';
     }
 

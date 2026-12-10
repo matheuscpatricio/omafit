@@ -351,7 +351,9 @@ export async function extractBodyMeasurements(
         bodyHeight: userHeight, // usar altura real do usuário
         armLength: frontendMeasurements.armLength || Math.round(userHeight * 0.38),
         legLength: frontendMeasurements.legLength || Math.round(userHeight * 0.47),
-        confidence: frontendMeasurements.confidence || 0.8,
+        confidence: Number.isFinite(Number(frontendMeasurements.confidence))
+          ? Number(frontendMeasurements.confidence)
+          : null,
         userInput: {
           gender: userGender || 'male',
           height: userHeight,

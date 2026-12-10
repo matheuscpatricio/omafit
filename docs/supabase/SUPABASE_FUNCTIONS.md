@@ -104,7 +104,7 @@ A função usa o bucket `tryon-images` no Supabase Storage com:
 - Pasta `tryon-models/` - Imagens de modelos
 - Pasta `tryon-garments/` - Imagens de roupas
 
-Configure o bucket com políticas públicas de leitura.
+O bucket fica privado. O provador lê a foto por URL assinada de 30 minutos. Não ligue leitura pública nesse bucket.
 
 ### Dependências
 

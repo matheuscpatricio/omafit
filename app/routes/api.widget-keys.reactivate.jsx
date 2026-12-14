@@ -36,12 +36,10 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 12000) {
 
 export const action = async ({ request }) => {
   try {
-    await authenticate.admin(request);
-
-    const body = await request.json().catch(() => ({}));
-    const shopDomain = String(body?.shop || "").trim();
+    const { session } = await authenticate.admin(request);
+    const shopDomain = String(session?.shop || "").trim().toLowerCase();
     if (!shopDomain) {
-      return Response.json({ success: false, error: "shop is required" }, { status: 400 });
+      return Response.json({ success: false, error: "shop is required" }, { status: 401 });
     }
 
     const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "";
@@ -145,6 +143,7 @@ export const action = async ({ request }) => {
       publicId: updated?.[0]?.public_id || row.public_id || null,
     });
   } catch (err) {
+    if (err instanceof Response) throw err;
     console.error("[api.widget-keys.reactivate] Error:", err);
     if (err?.name === "AbortError") {
       return Response.json({ success: false, error: "Supabase request timed out" }, { status: 504 });

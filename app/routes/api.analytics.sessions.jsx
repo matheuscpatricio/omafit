@@ -2,8 +2,9 @@
  * GET /api/analytics/sessions
  * Prioriza dados de user_measurements (join com tryon_sessions) e
  * usa session_analytics apenas como fallback.
- * Query: shop_domain, user_id (opcional), since (ISO date opcional).
+ * A loja é a da sessão Shopify. since (ISO date) é opcional.
  */
+import { postgrestIdList } from "../admin-shop-scope.server.js";
 import { authenticate } from "../shopify.server";
 import { ensureShopHasActiveBilling } from "../billing-access.server";
 
@@ -20,15 +21,15 @@ export async function loader({ request }) {
       return Response.json({ error: "billing_inactive" }, { status: 402 });
     }
     const url = new URL(request.url);
-    const shopDomain = url.searchParams.get("shop_domain");
-    let userId = url.searchParams.get("user_id");
+    const shopDomain = String(session.shop || "").trim().toLowerCase();
+    let userId = null;
     const since = url.searchParams.get("since");
     const debug = url.searchParams.get("debug") === "1" || url.searchParams.get("debug") === "true";
 
     if (!shopDomain) {
       return Response.json(
-        { error: "shop_domain is required" },
-        { status: 400 }
+        { error: "shop is required" },
+        { status: 401 }
       );
     }
     if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) {
@@ -53,7 +54,7 @@ export async function loader({ request }) {
       return await response.json();
     }
 
-    // Escopo por loja: se user_id não vier da UI, resolve via shopify_shops.
+    // user_id sai da linha desta loja. O query string não escolhe loja nem usuário.
     if (!userId) {
       try {
         const shopRows = await fetchSupabaseJson(
@@ -135,80 +136,8 @@ export async function loader({ request }) {
     }
 
     const norm = (v) => (v != null ? String(v).toLowerCase() : "");
-    const debugInfo = debug ? { step: "", measurementsFirst: 0, tryonSessionsById: 0, sessionIdsForShop: 0 } : null;
+    const debugInfo = debug ? { step: "session_shop" } : null;
     const withDebug = (payload) => (debug && debugInfo ? { ...payload, debug: debugInfo } : payload);
-
-    // 0) FLUXO INVERTIDO: user_measurements primeiro, depois tryon_sessions (quando tryon_sessions não retorna por shop/user)
-    let measurementsFirst = [];
-    try {
-      const umUrl = `${SUPABASE_URL}/rest/v1/user_measurements?select=*&order=updated_at.desc&limit=500`;
-      measurementsFirst = await fetchSupabaseJson(umUrl);
-    } catch (_e) {
-      try {
-        const umUrl = `${SUPABASE_URL}/rest/v1/user_measurements?select=*&limit=500`;
-        measurementsFirst = await fetchSupabaseJson(umUrl);
-      } catch (_e2) {
-        measurementsFirst = [];
-      }
-    }
-    if (userId && Array.isArray(measurementsFirst) && measurementsFirst.length > 0) {
-      const sessionIdsFromUm = [...new Set(measurementsFirst.map((m) => m?.tryon_session_id ?? m?.tryonSessionId).filter(Boolean))];
-      if (sessionIdsFromUm.length > 0) {
-        let sessionsById = [];
-        for (let i = 0; i < sessionIdsFromUm.length; i += 100) {
-          const chunk = sessionIdsFromUm.slice(i, i + 100);
-          const inVal = chunk.map((id) => String(id)).join(",");
-          const tsUrl = `${SUPABASE_URL}/rest/v1/tryon_sessions?id=in.(${inVal})&select=id,user_id,session_start_time,session_end_time,created_at,updated_at`;
-          try {
-            const rows = await fetchSupabaseJson(tsUrl);
-            if (Array.isArray(rows)) sessionsById = sessionsById.concat(rows);
-          } catch (_err) {
-            break;
-          }
-        }
-        const sessionIdsForShop = new Set();
-        sessionsById.forEach((row) => {
-          const matchUser = userId && row.user_id && norm(row.user_id) === norm(userId);
-          if (matchUser) sessionIdsForShop.add(norm(row.id));
-        });
-        const bySessionId = new Map();
-        measurementsFirst.forEach((m) => {
-          const sid = norm(m?.tryon_session_id);
-          if (!sid || !sessionIdsForShop.has(sid)) return;
-          if (!bySessionId.has(sid)) bySessionId.set(sid, []);
-          bySessionId.get(sid).push(m);
-        });
-        const combined = [];
-        sessionsById.forEach((sessionRow) => {
-          const sid = norm(sessionRow?.id);
-          if (!sessionIdsForShop.has(sid)) return;
-          const list = bySessionId.get(sid) || [];
-          if (list.length === 0) return;
-          const measurement = list[list.length - 1];
-          combined.push({
-            ...sessionRow,
-            ...measurement,
-            created_at:
-              sessionRow?.session_start_time ||
-              sessionRow?.created_at ||
-              measurement?.created_at ||
-              measurement?.updated_at ||
-              null,
-            user_measurements: JSON.stringify(measurement),
-          });
-        });
-        if (combined.length > 0) {
-          if (debugInfo) {
-            debugInfo.step = "user_measurements_first";
-            debugInfo.measurementsFirst = measurementsFirst.length;
-            debugInfo.tryonSessionsById = sessionsById.length;
-            debugInfo.sessionIdsForShop = sessionIdsForShop.size;
-          }
-          const enriched = await enrichCollectionHandlesFromShopify(combined);
-          return Response.json(withDebug({ sessions: enriched, source: "user_measurements" }));
-        }
-      }
-    }
 
     // 1) tryon_sessions + user_measurements (escopado por user_id quando disponível)
     const selectTryon = "select=id,user_id,session_start_time,session_end_time,created_at,updated_at";
@@ -268,8 +197,9 @@ export async function loader({ request }) {
         // Quebra em lotes para evitar URL grande demais.
         const measurements = [];
         for (let i = 0; i < tryonIds.length; i += 100) {
-          const chunk = tryonIds.slice(i, i + 100);
-          const inList = chunk.map((id) => String(id)).join(",");
+          const chunk = postgrestIdList(tryonIds.slice(i, i + 100));
+          if (chunk.length === 0) continue;
+          const inList = chunk.join(",");
           const measurementsUrl =
             `${SUPABASE_URL}/rest/v1/user_measurements?tryon_session_id=in.(${inList})&select=*`;
           try {
@@ -340,20 +270,24 @@ export async function loader({ request }) {
         const text = await response.text().catch(() => "");
         console.error("[api.analytics.sessions] Supabase fallback error:", response.status, text);
         return Response.json(
-          { error: "Failed to fetch sessions", details: text },
-          { status: response.status }
+          { error: "Failed to fetch sessions" },
+          { status: response.status >= 400 && response.status < 500 ? response.status : 502 }
         );
       }
       let data = await response.json();
       if (!Array.isArray(data)) data = [];
+      data = data.filter(
+        (row) => String(row?.shop_domain || "").trim().toLowerCase() === shopDomain,
+      );
 
       const getTryonSessionId = (row) => row?.tryon_session_id ?? row?.tryonSessionId ?? null;
       let umBySession = new Map();
       const tryonIds = data.map((row) => getTryonSessionId(row)).filter(Boolean);
       if (tryonIds.length > 0) {
         for (let i = 0; i < tryonIds.length; i += 100) {
-          const chunk = tryonIds.slice(i, i + 100);
-          const inList = chunk.map((id) => String(id)).join(",");
+          const chunk = postgrestIdList(tryonIds.slice(i, i + 100));
+          if (chunk.length === 0) continue;
+          const inList = chunk.join(",");
           try {
             const umUrl = `${SUPABASE_URL}/rest/v1/user_measurements?tryon_session_id=in.(${inList})&select=*&order=updated_at.desc`;
             const rows = await fetchSupabaseJson(umUrl);
@@ -396,11 +330,11 @@ export async function loader({ request }) {
           let lastResortSessions = await fetchSupabaseJson(byUserUrl);
           if (!Array.isArray(lastResortSessions)) lastResortSessions = [];
           if (Array.isArray(lastResortSessions) && lastResortSessions.length > 0) {
-            const ids = lastResortSessions.map((r) => r?.id).filter(Boolean).slice(0, 500);
+            const ids = postgrestIdList(lastResortSessions.map((r) => r?.id).filter(Boolean)).slice(0, 500);
             const umMap = new Map();
             for (let i = 0; i < ids.length; i += 100) {
               const chunk = ids.slice(i, i + 100);
-              const inList = chunk.map((id) => String(id)).join(",");
+              const inList = chunk.join(",");
               try {
                 const umRows = await fetchSupabaseJson(`${SUPABASE_URL}/rest/v1/user_measurements?tryon_session_id=in.(${inList})&select=*&order=updated_at.desc`);
                 if (Array.isArray(umRows)) {
@@ -441,14 +375,15 @@ export async function loader({ request }) {
     } catch (fallbackErr) {
       console.error("[api.analytics.sessions] fallback failed:", fallbackErr);
       return Response.json(
-        { error: fallbackErr?.message || "Failed to fetch sessions" },
+        { error: "Failed to fetch sessions" },
         { status: 500 }
       );
     }
   } catch (err) {
+    if (err instanceof Response) throw err;
     console.error("[api.analytics.sessions]", err);
     return Response.json(
-      { error: err.message || "Server error" },
+      { error: "Server error" },
       { status: 500 }
     );
   }

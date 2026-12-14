@@ -22,7 +22,7 @@ export async function reactivateShop(shopDomain) {
       headers: {
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify({ shop: shopDomain })
+      body: JSON.stringify({})
     });
 
     const data = await response.json().catch(() => ({}));

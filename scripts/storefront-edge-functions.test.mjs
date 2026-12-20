@@ -65,4 +65,9 @@ assert.match(doc, /shopper-profile/);
 assert.match(doc, /BILLING_INTERNAL_SECRET/);
 assert.match(doc, /OMAFIT_EDGE_SECRET/);
 
+assert.match(fn("cleanup-tryon-photos", "index.ts"), /CLEANUP_CRON_SECRET/);
+assert.match(fn("cleanup-tryon-photos", "index.ts"), /timingSafeEqual/);
+assert.match(fn("fit-feedback", "index.ts"), /Unknown or inactive shop/);
+assert.match(fn("fit-feedback", "index.ts"), /Session does not belong to shop/);
+
 console.log("storefront edge functions ok");

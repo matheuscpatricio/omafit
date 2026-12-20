@@ -3,12 +3,42 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 
 /**
  * Apaga os arquivos de provador com mais de 48 horas pela Storage API
- * e depois limpa as URLs nas sessões. Agendar a cada hora.
+ * e depois limpa as URLs nas sessões. Agendar a cada hora com segredo.
  * Ver docs/photo-retention.md.
  */
 const RETENTION_MS = 48 * 60 * 60 * 1000;
 const PAGE = 1000;
 const REMOVE_BATCH = 100;
+
+function timingSafeEqual(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const ab = enc.encode(a);
+  const bb = enc.encode(b);
+  if (ab.length !== bb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < ab.length; i++) {
+    diff |= ab[i] ^ bb[i];
+  }
+  return diff === 0;
+}
+
+function getExpectedSecret(): string {
+  return (
+    Deno.env.get('CLEANUP_CRON_SECRET') ||
+    Deno.env.get('OMAFIT_EDGE_SECRET') ||
+    ''
+  ).trim();
+}
+
+function extractProvidedSecret(req: Request): string {
+  const headerSecret = (req.headers.get('x-cron-secret') || '').trim();
+  if (headerSecret) return headerSecret;
+  const auth = (req.headers.get('authorization') || '').trim();
+  if (auth.toLowerCase().startsWith('bearer ')) {
+    return auth.slice(7).trim();
+  }
+  return '';
+}
 
 function isShopperPhoto(bucketId: string, name: string): boolean {
   if (!name || name.endsWith('/')) return false;
@@ -19,8 +49,27 @@ function isShopperPhoto(bucketId: string, name: string): boolean {
 }
 
 Deno.serve(async (req: Request) => {
-  if (req.method !== 'POST' && req.method !== 'GET') {
-    return new Response(JSON.stringify({ error: 'Method not allowed' }), { status: 405 });
+  if (req.method !== 'POST') {
+    return new Response(JSON.stringify({ error: 'Method not allowed' }), {
+      status: 405,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
+  const expectedSecret = getExpectedSecret();
+  if (!expectedSecret) {
+    return new Response(JSON.stringify({ error: 'Cleanup secret not configured' }), {
+      status: 503,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
+  const providedSecret = extractProvidedSecret(req);
+  if (!providedSecret || !timingSafeEqual(providedSecret, expectedSecret)) {
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+      status: 401,
+      headers: { 'Content-Type': 'application/json' },
+    });
   }
 
   const supabase = createClient(

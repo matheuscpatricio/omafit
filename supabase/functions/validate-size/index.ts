@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { bindRequestToActiveWidget } from "../_shared/widget-binding.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -129,6 +130,7 @@ interface ValidateSizeRequest {
   interaction_count?: number;
   shop_name?: string;
   shop_domain?: string;
+  public_id?: string;
   language?: string;
   custom_message?: string;
   product_name?: string;
@@ -2581,6 +2583,22 @@ Deno.serve(async (req: Request) => {
   try {
     let data: ValidateSizeRequest = normalizeRequestDisplayFields(await req.json());
     requestData = data;
+
+    const widgetBinding = await bindRequestToActiveWidget({
+      publicId: data.public_id,
+      shopDomain: data.shop_domain,
+      supabaseUrl: SUPABASE_URL,
+      serviceKey: SUPABASE_SERVICE_ROLE_KEY,
+    });
+    if (!widgetBinding.ok) {
+      return new Response(JSON.stringify({ error: "Invalid widget" }), {
+        status: 403,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    if (widgetBinding.shopDomain) {
+      data.shop_domain = widgetBinding.shopDomain;
+    }
 
     console.log('📦 DADOS RECEBIDOS EM VALIDATE-SIZE:');
     console.log('   • shop_name:', data.shop_name || 'não fornecido');

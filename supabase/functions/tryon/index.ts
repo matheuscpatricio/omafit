@@ -8,6 +8,7 @@ import {
 } from '../_shared/tryon-provider.ts';
 import type { TryOnCategory } from '../_shared/tryon-provider.ts';
 import { reportShopifyTryOnUsage } from '../_shared/report-shopify-usage.ts';
+import { isAllowedTryOnImageUrl } from '../_shared/image-fetch-allowlist.ts';
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -214,52 +215,6 @@ Deno.serve(async (req: Request) => {
     let modelImageUrl = model_image;
     let garmentImageUrl = garment_image;
 
-    if (modelImageFile) {
-      console.log('📤 Uploading binary model image to storage...');
-      const mimeType = modelImageFile.type || 'image/jpeg';
-      modelImageUrl = await uploadTryOnImage(
-        supabaseClient,
-        modelImageFile,
-        mimeType,
-        'tryon-models',
-      );
-      console.log('✅ Model image uploaded:', modelImageUrl);
-    } else if (model_image.startsWith('data:')) {
-      console.log('📤 Uploading base64 model image to storage...');
-
-      const base64Data = model_image.split(',')[1];
-      const mimeType = model_image.match(/data:([^;]+);/)?.[1] || 'image/jpeg';
-      const imageBuffer = Uint8Array.from(atob(base64Data), c => c.charCodeAt(0));
-      modelImageUrl = await uploadTryOnImage(
-        supabaseClient,
-        imageBuffer,
-        mimeType,
-        'tryon-models',
-      );
-      console.log('✅ Model image uploaded:', modelImageUrl);
-    }
-
-    if (garment_image.startsWith('data:')) {
-      console.log('📤 Uploading base64 garment image to storage...');
-
-      const base64Data = garment_image.split(',')[1];
-      const mimeType = garment_image.match(/data:([^;]+);/)?.[1] || 'image/jpeg';
-      const imageBuffer = Uint8Array.from(atob(base64Data), c => c.charCodeAt(0));
-      garmentImageUrl = await uploadTryOnImage(
-        supabaseClient,
-        imageBuffer,
-        mimeType,
-        'tryon-garments',
-      );
-      console.log('✅ Garment image uploaded:', garmentImageUrl);
-    }
-
-    const optimizedGarmentImageUrl = optimizeTryOnInputUrl(garmentImageUrl);
-    if (optimizedGarmentImageUrl !== garmentImageUrl) {
-      console.log('🪄 Garment image URL optimized for faster self-hosted download');
-      garmentImageUrl = optimizedGarmentImageUrl;
-    }
-
     console.log('🔍 Buscando widget com public_id:', public_id);
 
     const { data: widgetKeyData, error: widgetKeyError } = await supabaseClient
@@ -276,13 +231,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (!widgetKeyData) {
-      console.error('❌ Widget não encontrado. public_id:', public_id);
-      // Listar todos os widgets para debug
-      const { data: allWidgets } = await supabaseClient
-        .from('widget_keys')
-        .select('public_id, status')
-        .limit(5);
-      console.log('📋 Widgets disponíveis:', allWidgets);
+      console.error('❌ Widget não encontrado');
       throw new Error('Invalid widget. Please check your widget code or generate a new one from your Omafit dashboard.');
     }
 
@@ -342,10 +291,12 @@ Deno.serve(async (req: Request) => {
 
     // Bloqueio por configuração da loja (self-hosted try-on generation).
     // Por regra padrão: tryon_enabled=true (ou coluna ausente) => permite.
+    const configShopDomain = widgetKeyShopDomain || resolvedShopDomain;
+
     const { data: widgetConfig, error: widgetConfigError } = await supabaseClient
       .from('widget_configurations')
       .select('tryon_enabled')
-      .eq('shop_domain', resolvedShopDomain)
+      .eq('shop_domain', configShopDomain)
       .order('updated_at', { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -370,6 +321,52 @@ Deno.serve(async (req: Request) => {
           },
         },
       );
+    }
+
+    if (modelImageFile) {
+      console.log('📤 Uploading binary model image to storage...');
+      const mimeType = modelImageFile.type || 'image/jpeg';
+      modelImageUrl = await uploadTryOnImage(
+        supabaseClient,
+        modelImageFile,
+        mimeType,
+        'tryon-models',
+      );
+      console.log('✅ Model image uploaded:', modelImageUrl);
+    } else if (model_image.startsWith('data:')) {
+      console.log('📤 Uploading base64 model image to storage...');
+
+      const base64Data = model_image.split(',')[1];
+      const mimeType = model_image.match(/data:([^;]+);/)?.[1] || 'image/jpeg';
+      const imageBuffer = Uint8Array.from(atob(base64Data), c => c.charCodeAt(0));
+      modelImageUrl = await uploadTryOnImage(
+        supabaseClient,
+        imageBuffer,
+        mimeType,
+        'tryon-models',
+      );
+      console.log('✅ Model image uploaded:', modelImageUrl);
+    }
+
+    if (garment_image.startsWith('data:')) {
+      console.log('📤 Uploading base64 garment image to storage...');
+
+      const base64Data = garment_image.split(',')[1];
+      const mimeType = garment_image.match(/data:([^;]+);/)?.[1] || 'image/jpeg';
+      const imageBuffer = Uint8Array.from(atob(base64Data), c => c.charCodeAt(0));
+      garmentImageUrl = await uploadTryOnImage(
+        supabaseClient,
+        imageBuffer,
+        mimeType,
+        'tryon-garments',
+      );
+      console.log('✅ Garment image uploaded:', garmentImageUrl);
+    }
+
+    const optimizedGarmentImageUrl = optimizeTryOnInputUrl(garmentImageUrl);
+    if (optimizedGarmentImageUrl !== garmentImageUrl) {
+      console.log('🪄 Garment image URL optimized for faster self-hosted download');
+      garmentImageUrl = optimizedGarmentImageUrl;
     }
 
     const tryOnProvider = resolveTryOnProvider();
@@ -529,6 +526,10 @@ Deno.serve(async (req: Request) => {
     }
 
     console.log('✅ Sessão criada com sucesso. ID:', session.id);
+
+    if (!isAllowedTryOnImageUrl(modelImageUrl) || !isAllowedTryOnImageUrl(garmentImageUrl)) {
+      throw new Error('Image URL is not allowed');
+    }
 
     console.log('🚀 Submitting try-on job with provider:', {
       provider: tryOnProvider,

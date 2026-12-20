@@ -1,6 +1,8 @@
 // MediaPipe Pose Landmarker - Adaptado para Deno Edge Function
 // Baseado no código oficial: https://developers.google.com/mediapipe/solutions/vision/pose_landmarker
 
+import { isAllowedTryOnImageUrl } from '../_shared/image-fetch-allowlist.ts';
+
 interface PoseLandmark {
   x: number;
   y: number;
@@ -375,7 +377,11 @@ export async function extractBodyMeasurements(
     } else {
       console.log('⏳ Landmarks não fornecidos pelo frontend, detectando no backend...');
 
-      // Baixar a imagem
+      if (!isAllowedTryOnImageUrl(imageUrl)) {
+        console.warn('⚠️ URL de imagem fora da lista permitida. Medição no servidor ignorada.');
+        return null;
+      }
+
       const imageResponse = await fetch(imageUrl);
       if (!imageResponse.ok) {
         throw new Error(`Failed to fetch image: ${imageResponse.status}`);

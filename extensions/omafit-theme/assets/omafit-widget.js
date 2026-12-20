@@ -1938,7 +1938,7 @@
     var enabled = false;
     try {
       var statusRes = await fetch(
-        OMAFIT_APP_ORIGIN + '/api/widget/email-capture?shop_domain=' + encodeURIComponent(shop),
+        '/apps/omafit/api/widget/email-capture?shop_domain=' + encodeURIComponent(shop),
         { method: 'GET', credentials: 'omit', mode: 'cors' }
       );
       var statusJson = await statusRes.json();
@@ -2030,7 +2030,7 @@
       submit.disabled = true;
       feedback.textContent = '';
       try {
-        var response = await fetch(OMAFIT_APP_ORIGIN + '/api/widget/email-capture', {
+        var response = await fetch('/apps/omafit/api/widget/email-capture', {
           method: 'POST',
           credentials: 'omit',
           mode: 'cors',
@@ -4123,6 +4123,7 @@
       'window.__OMAFIT_SEARCH__=' + jsonForInlineScript(search) + ';' +
       'window.__OMAFIT_PATH__=' + jsonForInlineScript(widgetPath || '/widget') + ';' +
       'window.__OMAFIT_AR_MODULE_URL__=' + jsonForInlineScript(arUrl) + ';' +
+      'window.__OMAFIT_WIDGET_API_BASE__=' + jsonForInlineScript('/apps/omafit') + ';' +
       '</script><script type="module" src="' + String(jsUrl).replace(/"/g, '') + '"></script></body></html>'
     );
   }

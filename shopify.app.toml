@@ -40,6 +40,13 @@ use_legacy_install_flow = false
 [auth]
 redirect_urls = [ ]
 
+# A vitrine chama /apps/omafit/... na própria loja. A Shopify assina o pedido
+# e encaminha para este app. O JavaScript do tema não leva segredo.
+[app_proxy]
+url = "https://omafit-production.up.railway.app/apps/omafit"
+subpath = "omafit"
+prefix = "apps"
+
 # Configuração pequena da vitrine (cor, texto, coleções). O tema lê isto
 # para mostrar o botão sem uma ida ao banco. O app grava o valor ao abrir
 # ou salvar o widget.

@@ -8,6 +8,7 @@ import {
   applyForcedGenderToMeasurements,
   deleteShopperProfile,
   fetchShopperProfile,
+  hasRequiredShopperProfilePayload,
   hasActiveMarketingWhatsappConsent,
   hasActiveShopperConsent,
   isValidShopperMeasurements,
@@ -320,7 +321,7 @@ export function useShopperProfileController(args: Args) {
 
   const loadShopperProfile = useCallback(() => {
     const config = getShopperProfileFetchConfig();
-    if (!config) return;
+    if (!config || !hasRequiredShopperProfilePayload(config)) return;
 
     const seq = ++shopperProfileFetchSeqRef.current;
     setShopperProfileLoading(true);

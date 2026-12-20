@@ -733,29 +733,35 @@
     return '';
   }
 
-  function detectStoreLanguage() {
+  function detectStorefrontExplicitLanguage() {
     try {
       var candidates = [
         window.Shopify && window.Shopify.locale ? String(window.Shopify.locale) : '',
         window.Shopify && window.Shopify.language ? String(window.Shopify.language) : '',
-        document.documentElement && document.documentElement.lang ? String(document.documentElement.lang) : '',
-        navigator.language ? String(navigator.language) : ''
+        document.documentElement && document.documentElement.lang ? String(document.documentElement.lang) : ''
       ].map(function (v) { return String(v || '').trim(); }).filter(Boolean);
 
       for (var i = 0; i < candidates.length; i += 1) {
-        var raw = candidates[i].replace('_', '-');
-        var normalized = raw.match(/^[a-z]{2}(-[A-Z]{2})?$/i) ? raw : '';
-        if (normalized) {
-          var parts = normalized.split('-');
-          var lang = (parts[0] || '').toLowerCase();
-          var region = parts[1] ? parts[1].toUpperCase() : '';
-          return region ? (lang + '-' + region) : lang;
-        }
+        var normalized = normalizeLanguageTag(candidates[i]);
+        if (normalized) return normalized;
       }
     } catch (_err) {
       // non-blocking
     }
-    return 'pt-BR';
+    return '';
+  }
+
+  function resolveStorefrontLanguage(adminLocale) {
+    return (
+      normalizeLanguageTag(detectStorefrontExplicitLanguage()) ||
+      normalizeLanguageTag(adminLocale) ||
+      normalizeLanguageTag(typeof navigator !== 'undefined' ? navigator.language : '') ||
+      'pt-BR'
+    );
+  }
+
+  function detectStoreLanguage() {
+    return resolveStorefrontLanguage('');
   }
 
   function normalizeLanguageTag(value) {
@@ -2451,10 +2457,7 @@
 
     // Garantir que shopDomain está disponível
     const shopDomain = OMAFIT_CONFIG.shopDomain || '';
-    const storeLanguage =
-      normalizeLanguageTag(OMAFIT_CONFIG.adminLocale) ||
-      normalizeLanguageTag(detectStoreLanguage()) ||
-      'pt-BR';
+    const storeLanguage = resolveStorefrontLanguage(OMAFIT_CONFIG.adminLocale);
     try {
       var arRootForLocale = document.getElementById('omafit-ar-root');
       if (arRootForLocale && storeLanguage) {
@@ -4205,8 +4208,7 @@
     var assets = [
       { href: jsUrl, rel: 'modulepreload' },
       { href: omafitSiblingAsset('omafit-storefront-WidgetPage.js'), rel: 'modulepreload' },
-      { href: omafitSiblingAsset('omafit-storefront-ShoeARWidgetPage.js'), rel: 'modulepreload' },
-      { href: cssUrl, rel: 'preload', as: 'style' }
+      { href: omafitSiblingAsset('omafit-storefront-ShoeARWidgetPage.js'), rel: 'modulepreload' }
     ];
     assets.forEach(function (asset) {
       if (!asset.href) return;

@@ -174,14 +174,14 @@ export function SizeCalculator({
     : { borderColor: accentColor, boxShadow: `0 0 0 2px ${accentColor}` };
 
   return (
-    <div className="flex flex-col h-full">
-      <div className="flex-1 overflow-y-auto px-6 py-4">
-        <h2 className="text-xl font-bold text-gray-900 mb-4">{t('sizeCalculatorTitle')}</h2>
+    <div className="flex flex-col h-full min-h-0">
+      <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-2.5">
+        <h2 className="text-lg font-bold text-gray-900 mb-2">{t('sizeCalculatorTitle')}</h2>
 
-        <div className="space-y-5">
+        <div className="space-y-2.5">
           {!forcedGender && (
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">{t('genderLabel')}</label>
+              <label className="block text-xs font-medium text-gray-700 mb-1.5">{t('genderLabel')}</label>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   onClick={() => {
@@ -189,7 +189,7 @@ export function SizeCalculator({
                     setBodyTypeIndex(null);
                   }}
                   style={gender === 'female' ? { backgroundColor: accentColor } : {}}
-                  className={`py-2 px-4 rounded-lg font-medium transition-colors ${
+                  className={`py-1.5 px-3 text-sm rounded-lg font-medium transition-colors ${
                     gender === 'female'
                       ? 'text-white'
                       : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
@@ -203,7 +203,7 @@ export function SizeCalculator({
                     setBodyTypeIndex(null);
                   }}
                   style={gender === 'male' ? { backgroundColor: accentColor } : {}}
-                  className={`py-2 px-4 rounded-lg font-medium transition-colors ${
+                  className={`py-1.5 px-3 text-sm rounded-lg font-medium transition-colors ${
                     gender === 'male'
                       ? 'text-white'
                       : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
@@ -216,82 +216,86 @@ export function SizeCalculator({
           )}
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2 flex items-center gap-2">
-              <Ruler className="w-4 h-4" />
-              {t('heightLabel')}
-            </label>
-            <input
-              type="number"
-              value={height}
-              onChange={(e) => {
-                const value = e.target.value;
-                setHeight(value);
-                if (value.length === 3) {
-                  weightInputRef.current?.focus();
-                }
-              }}
-              placeholder={t('heightPlaceholder')}
-              style={{ outline: 'none' }}
-              onFocus={(e) => {
-                e.target.style.borderColor = accentColor;
-                e.target.style.boxShadow = `0 0 0 2px ${accentColor}33`;
-              }}
-              onBlur={(e) => {
-                e.target.style.borderColor = '#d1d5db';
-                e.target.style.boxShadow = 'none';
-              }}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg transition-all"
-            />
-          </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              <div className="min-w-0">
+                <label className="block text-xs font-medium text-gray-700 mb-1 flex items-center gap-1.5 truncate">
+                  <Ruler className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{t('heightLabel')}</span>
+                </label>
+                <input
+                  type="number"
+                  value={height}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setHeight(value);
+                    if (value.length === 3) {
+                      weightInputRef.current?.focus();
+                    }
+                  }}
+                  placeholder={t('heightPlaceholder')}
+                  style={{ outline: 'none' }}
+                  onFocus={(e) => {
+                    e.target.style.borderColor = accentColor;
+                    e.target.style.boxShadow = `0 0 0 2px ${accentColor}33`;
+                  }}
+                  onBlur={(e) => {
+                    e.target.style.borderColor = '#d1d5db';
+                    e.target.style.boxShadow = 'none';
+                  }}
+                  className="w-full px-2.5 py-1.5 text-sm border border-gray-300 rounded-lg transition-all"
+                />
+              </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2 flex items-center gap-2">
-              <Weight className="w-4 h-4" />
-              {t('weightLabel')}
-            </label>
-            <input
-              ref={weightInputRef}
-              type="number"
-              value={weight}
-              onChange={(e) => setWeight(e.target.value)}
-              placeholder={t('weightPlaceholder')}
-              style={{ outline: 'none' }}
-              onFocus={(e) => {
-                e.target.style.borderColor = accentColor;
-                e.target.style.boxShadow = `0 0 0 2px ${accentColor}33`;
-              }}
-              onBlur={(e) => {
-                e.target.style.borderColor = '#d1d5db';
-                e.target.style.boxShadow = 'none';
-              }}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg transition-all"
-            />
-          </div>
+              <div className="min-w-0">
+                <label className="block text-xs font-medium text-gray-700 mb-1 flex items-center gap-1.5 truncate">
+                  <Weight className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{t('weightLabel')}</span>
+                </label>
+                <input
+                  ref={weightInputRef}
+                  type="number"
+                  value={weight}
+                  onChange={(e) => setWeight(e.target.value)}
+                  placeholder={t('weightPlaceholder')}
+                  style={{ outline: 'none' }}
+                  onFocus={(e) => {
+                    e.target.style.borderColor = accentColor;
+                    e.target.style.boxShadow = `0 0 0 2px ${accentColor}33`;
+                  }}
+                  onBlur={(e) => {
+                    e.target.style.borderColor = '#d1d5db';
+                    e.target.style.boxShadow = 'none';
+                  }}
+                  className="w-full px-2.5 py-1.5 text-sm border border-gray-300 rounded-lg transition-all"
+                />
+              </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">{t('ageLabel')}</label>
-            <input
-              type="number"
-              min={18}
-              max={100}
-              value={age}
-              onChange={(e) => setAge(e.target.value)}
-              placeholder={t('agePlaceholder')}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg"
-            />
-            <label className="mt-3 flex items-start gap-2 text-sm text-gray-700">
+              <div className="col-span-2 sm:col-span-1 min-w-0">
+                <label className="block text-xs font-medium text-gray-700 mb-1 truncate">{t('ageLabel')}</label>
+                <input
+                  type="number"
+                  min={18}
+                  max={100}
+                  value={age}
+                  onChange={(e) => setAge(e.target.value)}
+                  placeholder={t('agePlaceholder')}
+                  className="w-full px-2.5 py-1.5 text-sm border border-gray-300 rounded-lg"
+                />
+              </div>
+            </div>
+            <label className="mt-1.5 flex items-start gap-2 text-xs leading-snug text-gray-700">
               <input
                 type="checkbox"
                 checked={confirmedAdult}
                 onChange={(e) => setConfirmedAdult(e.target.checked)}
-                className="mt-1"
+                className="mt-0.5 shrink-0"
               />
               <span>{t('confirmAdult')}</span>
             </label>
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2 flex items-center gap-2">
+            <label className="block text-xs font-medium text-gray-700 mb-1.5 flex items-center gap-1.5">
               <User className="w-4 h-4" />
               {t('bodyTypeQuestion')}
             </label>
@@ -400,10 +404,10 @@ export function SizeCalculator({
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-4">
+            <label className="block text-xs font-medium text-gray-700 mb-2">
               {t('fitPreferenceLabel')}
             </label>
-            <div className={heroFooterCTAs ? 'rounded-2xl border border-white px-3 py-3' : 'px-2'}>
+            <div className={heroFooterCTAs ? 'rounded-2xl border border-white px-3 py-2' : 'px-2'}>
               {/* Slider Container */}
               <div className="relative">
                 {/* Linha do slider */}
@@ -460,7 +464,7 @@ export function SizeCalculator({
         </div>
       </div>
 
-      <div className="border-t border-gray-200 p-4 flex flex-col items-stretch w-full max-w-sm mx-auto gap-3">
+      <div className="shrink-0 border-t border-gray-200 px-4 py-2.5 flex flex-col items-stretch w-full max-w-sm mx-auto gap-2">
         <button
           type="button"
           onClick={handleContinueToPhoto}

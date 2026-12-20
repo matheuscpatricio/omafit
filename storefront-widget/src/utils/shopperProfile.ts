@@ -132,20 +132,37 @@ export function setShopperDeviceIdFromParent(deviceId: string): boolean {
   }
 }
 
+export function hasRequiredShopperProfilePayload(
+  config: Partial<ShopperProfileConfig> | null | undefined,
+  deviceId?: string | null
+): boolean {
+  const shopDomain = normalizeShopDomain(config?.shopDomain);
+  const publicId = String(config?.publicId || '').trim();
+  const resolvedDeviceId = String(deviceId ?? getShopperDeviceId()).trim();
+  return Boolean(shopDomain && publicId && resolvedDeviceId);
+}
+
 async function postShopperProfile(
   action: string,
   config: ShopperProfileConfig,
   extra?: Record<string, unknown>,
   options?: { allowEmpty?: boolean }
 ): Promise<ShopperProfile | null> {
+  const shopDomain = normalizeShopDomain(config?.shopDomain);
+  const publicId = String(config?.publicId || '').trim();
+  const deviceId = getShopperDeviceId();
+  if (!shopDomain || !publicId || !deviceId) {
+    return null;
+  }
+
   const response = await fetch(getSupabaseFunctionUrl('shopper-profile'), {
     method: 'POST',
     headers: getSupabaseFunctionHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({
       action,
-      shop_domain: config.shopDomain,
-      public_id: config.publicId,
-      device_id: getShopperDeviceId() || null,
+      shop_domain: shopDomain,
+      public_id: publicId,
+      device_id: deviceId,
       ...(extra || {}),
     }),
   });

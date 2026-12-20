@@ -4,15 +4,13 @@
   "vendoredFromCommit": "6b8f690a8af0eb7376560d97b8819e1b8693535c",
   "vendoredFromRef": "main",
   "comparedToWidgetMain": "0ae9bd5b26c699ae9bc0d02158eda3dc7287ae24",
-  "widgetMainDiff": "src/components/LandingPage.tsx only; that file is not part of this bundle",
-  "builtAt": "2026-11-27T12:45:00.000Z",
-  "assetsNote": "The files listed below are the bundle already committed in extensions/omafit-theme/assets. They were produced from vendoredFromCommit. npm run sync:storefront-widget rewrites them from storefront-widget/.",
+  "builtAt": "2026-12-20T20:43:47.978Z",
   "files": {
-    "omafit-storefront-ShoeARWidgetPage.js": 60272,
-    "omafit-storefront-WidgetPage.js": 224933,
-    "omafit-storefront-mediapipe.worker.js": 128631,
-    "omafit-storefront-style.css": 80706,
-    "omafit-storefront-useTryonMobileFullscreenChrome.js": 374752,
+    "omafit-storefront-ShoeARWidgetPage.js": 65658,
+    "omafit-storefront-WidgetPage.js": 227862,
+    "omafit-storefront-mediapipe.worker.js": 129507,
+    "omafit-storefront-style.css": 32755,
+    "omafit-storefront-useTryonMobileFullscreenChrome.js": 385459,
     "omafit-storefront-vision_bundle.js": 125753,
     "omafit-storefront.js": 144377
   }

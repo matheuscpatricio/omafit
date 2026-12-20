@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 import { unauthenticated } from "../shopify.server";
 import {
   verifyProductByHandleSignature,

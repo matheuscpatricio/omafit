@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 import { authenticate } from "../shopify.server";
 import { syncBillingFromShopify, writeBillingToSupabase } from "../billing-sync.server";
 import { normalizeShopifyPlanKey, PLAN_IMAGES, PLAN_PRICE_EXTRA } from "../billing-plans.server.js";
@@ -172,7 +173,13 @@ export const loader = async ({ request }) => {
 
     return Response.json({ shop: normalizedShop });
   } catch (err) {
-    console.error("[api.shopify-shop] Error:", err);
+const __authResponse = err instanceof Response
+      ? (err.status >= 300 && err.status < 400
+          ? err
+          : new Response(null, { status: err.status === 403 ? 403 : 401 }))
+      : null;
+    if (__authResponse) return __authResponse;
+        console.error("[api.shopify-shop] Error:", err);
     if (err?.name === "AbortError") {
       return Response.json({ error: "Supabase request timed out" }, { status: 504 });
     }

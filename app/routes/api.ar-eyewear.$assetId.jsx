@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 /**
  * GET /api/ar-eyewear/:assetId — detalhe (somente mesma loja)
  * POST /api/ar-eyewear/:assetId — JSON { intent: publish | reject | requeue | update_lens_profile, lensProfile? }
@@ -169,7 +170,13 @@ export async function action({ request, params }) {
 
     return Response.json({ error: "Unknown intent" }, { status: 400 });
   } catch (e) {
-    console.error("[api.ar-eyewear.$assetId]", e);
+const __authResponse = e instanceof Response
+      ? (e.status >= 300 && e.status < 400
+          ? e
+          : new Response(null, { status: e.status === 403 ? 403 : 401 }))
+      : null;
+    if (__authResponse) return __authResponse;
+        console.error("[api.ar-eyewear.$assetId]", e);
     return Response.json({ error: e.message || "Failed" }, { status: 500 });
   }
 }

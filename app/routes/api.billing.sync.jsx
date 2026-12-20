@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 /**
  * GET /api/billing/sync
  * Sincroniza o plano da Shopify com o Supabase e retorna o plano atual.
@@ -397,7 +398,13 @@ export async function loader({ request }) {
       pricePerExtra: result.pricePerExtra,
     });
   } catch (err) {
-    console.error("[api.billing.sync]", err);
+const __authResponse = err instanceof Response
+      ? (err.status >= 300 && err.status < 400
+          ? err
+          : new Response(null, { status: err.status === 403 ? 403 : 401 }))
+      : null;
+    if (__authResponse) return __authResponse;
+        console.error("[api.billing.sync]", err);
     return Response.json(
       { ok: false, error: err.message || "Sync failed" },
       { status: 500 }

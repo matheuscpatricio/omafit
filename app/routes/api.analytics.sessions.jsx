@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 /**
  * GET /api/analytics/sessions
  * Prioriza dados de user_measurements (join com tryon_sessions) e
@@ -446,7 +447,13 @@ export async function loader({ request }) {
       );
     }
   } catch (err) {
-    console.error("[api.analytics.sessions]", err);
+const __authResponse = err instanceof Response
+      ? (err.status >= 300 && err.status < 400
+          ? err
+          : new Response(null, { status: err.status === 403 ? 403 : 401 }))
+      : null;
+    if (__authResponse) return __authResponse;
+        console.error("[api.analytics.sessions]", err);
     return Response.json(
       { error: err.message || "Server error" },
       { status: 500 }

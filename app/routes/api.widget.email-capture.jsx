@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 import { captureWidgetEmail, isWidgetEmailCaptureEnabled } from "../shop-klaviyo.server.js";
 
 function cors(body, status = 200) {

@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 import { authenticate, unauthenticated } from "../shopify.server";
 import {
   resolvePlanFromSubscription,
@@ -71,7 +72,13 @@ export const action = async ({ request }) => {
 
     return new Response(null, { status: 200 });
   } catch (err) {
-    console.error("[Webhook app_subscriptions/update] Error:", err);
+const __authResponse = err instanceof Response
+      ? (err.status >= 300 && err.status < 400
+          ? err
+          : new Response(null, { status: err.status === 403 ? 403 : 401 }))
+      : null;
+    if (__authResponse) return __authResponse;
+        console.error("[Webhook app_subscriptions/update] Error:", err);
     return new Response("Internal Server Error", { status: 500 });
   }
 };

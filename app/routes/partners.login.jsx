@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 import { redirect, useActionData, useLoaderData } from "react-router";
 import {
   commitSession,
@@ -5,6 +6,10 @@ import {
   destroySession,
   getPartnersSession,
   isPartnersAuthConfigured,
+  partnersClientIp,
+  partnersLoginBlocked,
+  registerPartnersFailure,
+  safePartnersRedirect,
   verifyPartnersPassword,
 } from "../partners-auth.server";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -23,8 +28,7 @@ export const loader = async ({ request }) => {
   const session = await getPartnersSession(request);
   if (session.get("authenticated") === true) {
     const url = new URL(request.url);
-    const redirectTo = url.searchParams.get("redirectTo") || "/partners";
-    throw redirect(redirectTo);
+    throw redirect(safePartnersRedirect(url.searchParams.get("redirectTo")));
   }
   return { authConfigured: isPartnersAuthConfigured() };
 };
@@ -41,18 +45,25 @@ export const action = async ({ request }) => {
   }
 
   if (!isPartnersAuthConfigured()) {
-    return { error: "PARTNERS_DASHBOARD_SECRET não configurado no servidor." };
+    return { error: "PARTNERS_DASHBOARD_SECRET e PARTNERS_COOKIE_SECRET precisam estar no servidor." };
+  }
+
+  const ip = partnersClientIp(request);
+  if (partnersLoginBlocked(ip)) {
+    return { error: "Muitas tentativas. Espere alguns minutos e tente de novo." };
   }
 
   const password = String(form.get("password") || "");
   const valid = await verifyPartnersPassword(password);
   if (!valid) {
+    registerPartnersFailure(ip);
+    await new Promise((resolve) => setTimeout(resolve, 400));
     return { error: "Senha incorreta." };
   }
 
   const session = await createPartnersAuthSession();
   const url = new URL(request.url);
-  const redirectTo = url.searchParams.get("redirectTo") || "/partners";
+  const redirectTo = safePartnersRedirect(url.searchParams.get("redirectTo"));
 
   return redirect(redirectTo, {
     headers: { "Set-Cookie": await commitSession(session) },
@@ -82,7 +93,8 @@ export default function PartnersLoginPage() {
               <AlertTriangleIcon />
               <AlertTitle>Configuração pendente</AlertTitle>
               <AlertDescription>
-                Defina <code className="text-xs">PARTNERS_DASHBOARD_SECRET</code> no Railway.
+                Defina <code className="text-xs">PARTNERS_DASHBOARD_SECRET</code> e{" "}
+                <code className="text-xs">PARTNERS_COOKIE_SECRET</code> no Railway. São senhas diferentes.
               </AlertDescription>
             </Alert>
           ) : (

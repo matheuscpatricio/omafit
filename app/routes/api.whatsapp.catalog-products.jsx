@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 /**
  * POST /api/whatsapp/catalog-products
  * Catálogo via Admin API — chamadas server-to-server (HMAC) da edge function.

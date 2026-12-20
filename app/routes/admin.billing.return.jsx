@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 /**
  * Rota de retorno após o lojista aprovar a assinatura na Shopify.
  * Usa o mesmo sync do billing-sync.server (apenas planos basic, growth, pro).

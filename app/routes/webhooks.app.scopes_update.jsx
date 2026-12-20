@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
 

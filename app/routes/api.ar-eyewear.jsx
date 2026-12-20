@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 /**
  * GET /api/ar-eyewear — lista assets da loja
  * POST /api/ar-eyewear — multipart: front (obrigatório), threeQuarter?, profile?, productId, variantId?, frameWidthMm?
@@ -241,7 +242,13 @@ export async function action({ request }) {
       throw uploadErr;
     }
   } catch (e) {
-    console.error("[api.ar-eyewear] action", e);
+const __authResponse = e instanceof Response
+      ? (e.status >= 300 && e.status < 400
+          ? e
+          : new Response(null, { status: e.status === 403 ? 403 : 401 }))
+      : null;
+    if (__authResponse) return __authResponse;
+        console.error("[api.ar-eyewear] action", e);
     if (e.message?.includes("Unauthorized") || e.status === 401) {
       return Response.json({ error: "Unauthorized" }, { status: 401 });
     }

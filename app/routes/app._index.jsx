@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 /**
  * Página Principal/Dashboard - /app
  *

@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 /**
  * /app/ar-eyewear/calibrate/:assetId
  *
@@ -286,7 +287,13 @@ export async function action({ request, params }) {
     }
     return Response.json({ ok: true, calibration, target, variantGid });
   } catch (e) {
-    return Response.json(
+const __authResponse = e instanceof Response
+      ? (e.status >= 300 && e.status < 400
+          ? e
+          : new Response(null, { status: e.status === 403 ? 403 : 401 }))
+      : null;
+    if (__authResponse) return __authResponse;
+        return Response.json(
       { error: e?.message || "save_failed" },
       { status: 500 },
     );

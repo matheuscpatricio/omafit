@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 /**
  * POST /api/whatsapp/bill-pending
  *

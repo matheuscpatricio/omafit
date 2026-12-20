@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 /**
  * GET /api/products
  * Retorna produtos da loja (handle, title, coleções) para uso na página de tabelas de medidas
@@ -69,6 +70,11 @@ export const loader = async ({ request }) => {
 
     return Response.json({ products });
   } catch (err) {
+    if (err instanceof Response) {
+      return err.status >= 300 && err.status < 400
+        ? err
+        : new Response(null, { status: err.status === 403 ? 403 : 401 });
+    }
     console.error('[api.products] Erro:', err);
     return Response.json({ products: [] }, { status: 200 });
   }

@@ -1,3 +1,4 @@
+export { headers } from "../security-headers.js";
 /**
  * GET /api/collections
  * Retorna as coleções da loja (handle e title) para uso na página de tabelas de medidas.
@@ -36,6 +37,11 @@ export const loader = async ({ request }) => {
     }));
     return Response.json({ collections });
   } catch (err) {
+    if (err instanceof Response) {
+      return err.status >= 300 && err.status < 400
+        ? err
+        : new Response(null, { status: err.status === 403 ? 403 : 401 });
+    }
     console.error('[api.collections] Erro:', err);
     return Response.json({ collections: [] }, { status: 200 });
   }

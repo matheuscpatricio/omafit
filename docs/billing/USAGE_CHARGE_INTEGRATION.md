@@ -7,10 +7,9 @@ Quando o lojista ultrapassa o limite mensal de imagens do plano, o sistema cria 
 ## Como Funciona
 
 1. **Edge Function do Supabase** (`virtual-try-on`) gera a imagem
-2. Após gerar, verifica se `images_used > plan_limit`
-3. Se ultrapassou, chama `/api/billing/create-usage` do app Shopify
-4. O app cria um **usage record** na Shopify vinculado à subscription ativa
-5. A Shopify cobra automaticamente no próximo ciclo de billing
+2. Depois do sucesso, chama `POST /api/billing/usage` (ou o proxy `shopify-billing-usage`) com `shopDomain` e `imagesCount: 1`
+3. O app lê plano, preço e contador no servidor e, se passou do limite, cria um **usage record** na Shopify
+4. A Shopify cobra automaticamente no próximo ciclo de billing
 
 ## Endpoint: POST /api/billing/create-usage
 
@@ -19,19 +18,20 @@ Quando o lojista ultrapassa o limite mensal de imagens do plano, o sistema cria 
 **Headers:**
 ```
 Content-Type: application/json
+x-omafit-billing-secret: <BILLING_INTERNAL_SECRET>
 ```
+
+O mesmo valor de `BILLING_INTERNAL_SECRET` fica na Railway e no secret da edge function. Sem ele, a rota responde 503 e não cobra. A service role do Supabase não autentica esta rota.
 
 **Body:**
 ```json
 {
   "shopDomain": "minha-loja.myshopify.com",
-  "imagesUsed": 101,        // Total de imagens usadas no mês (após gerar a nova)
-  "planLimit": 100,         // Limite do plano (images_included)
-  "pricePerExtra": 0.18,    // Preço por imagem extra (price_per_extra_image)
-  "currency": "USD",        // Opcional, padrão: "USD"
-  "imagesCount": 1          // Opcional, número de imagens sendo geradas nesta chamada (padrão: 1)
+  "imagesCount": 1
 }
 ```
+
+`imagesCount` só pode ser 1. `imagesUsed`, `planLimit` e `pricePerExtra` enviados pelo cliente são ignorados: o app lê o plano e o preço em `shopify_shops` e gera a chave de idempotência no servidor.
 
 **Resposta de Sucesso:**
 ```json
@@ -144,15 +144,15 @@ if (isOnDemand) {
 if (shouldCharge) {
   try {
     const appUrl = Deno.env.get('SHOPIFY_APP_URL') || 'https://seu-app.up.railway.app';
-    const usageResponse = await fetch(`${appUrl}/api/billing/create-usage`, {
+    const billingSecret = Deno.env.get('BILLING_INTERNAL_SECRET') || '';
+    const usageResponse = await fetch(`${appUrl}/api/billing/usage`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-omafit-billing-secret': billingSecret,
+      },
       body: JSON.stringify({
         shopDomain,
-        imagesUsed,
-        planLimit,
-        pricePerExtra,
-        currency: 'USD',
         imagesCount: 1,
       }),
     });

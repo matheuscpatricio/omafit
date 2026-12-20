@@ -244,7 +244,7 @@ Deno.serve(async (req: Request) => {
       if (!shopDomain || !publicId || !deviceId) {
         return jsonResponse({ error: "shop_domain, public_id, and device_id are required" }, 400);
       }
-      const widgetCheck = await validateWidgetKey(supabase, { publicId, shopDomain });
+      const widgetCheck = await validateWidgetKey(supabase, publicId, shopDomain);
       if (!widgetCheck.ok) {
         return jsonResponse({ error: "Invalid widget" }, 403);
       }
@@ -294,7 +294,7 @@ Deno.serve(async (req: Request) => {
       if (!shopDomain || !publicId || !deviceId || !email || !/^\d{6,8}$/.test(otpCode)) {
         return jsonResponse({ error: "Invalid verification parameters" }, 400);
       }
-      const widgetCheck = await validateWidgetKey(supabase, { publicId, shopDomain });
+      const widgetCheck = await validateWidgetKey(supabase, publicId, shopDomain);
       if (!widgetCheck.ok) {
         return jsonResponse({ error: "Invalid widget" }, 403);
       }

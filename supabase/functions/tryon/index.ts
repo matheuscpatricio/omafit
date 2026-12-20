@@ -28,7 +28,9 @@ function buildImmediateBodyMeasurements(userMeasurements: any, detectedMeasureme
       bodyHeight: detectedMeasurements.bodyHeight || userMeasurements?.height || 0,
       armLength: detectedMeasurements.armLength || Math.round((userMeasurements?.height || 170) * 0.38),
       legLength: detectedMeasurements.legLength || Math.round((userMeasurements?.height || 170) * 0.47),
-      confidence: detectedMeasurements.confidence || 0.8,
+      confidence: Number.isFinite(Number(detectedMeasurements.confidence))
+        ? Number(detectedMeasurements.confidence)
+        : null,
       userInput: userMeasurements || null,
       source: 'frontend_mediapipe',
     };
@@ -116,7 +118,7 @@ async function uploadTryOnImage(
 
   const { data: signedRead, error: signError } = await supabaseClient.storage
     .from('tryon-images')
-    .createSignedUrl(fileName, 7200);
+    .createSignedUrl(fileName, 1800);
 
   if (signError || !signedRead?.signedUrl) {
     throw new Error(signError?.message || 'Failed to create signed read URL for uploaded image');
@@ -202,9 +204,7 @@ Deno.serve(async (req: Request) => {
       throw new Error('public_id is required. Please generate a valid widget code from your Omafit dashboard.');
     }
 
-    const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0].trim() ||
-                     req.headers.get('x-real-ip') ||
-                     'unknown';
+    const shopperToken = `shopper-${crypto.randomUUID()}`;
 
     const supabaseClient = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
@@ -495,7 +495,7 @@ Deno.serve(async (req: Request) => {
     // Preparar dados da sessão com shop_name se disponível
     const sessionData: any = {
       product_id,
-      customer_email: clientIp,
+      customer_email: shopperToken,
       model_image,
       user_id: effectiveUserId,
       fashn_status: 'processing',
@@ -688,7 +688,14 @@ Deno.serve(async (req: Request) => {
                 weight: user_measurements.weight,
                 body_type_index: user_measurements.body_type_index,
                 fit_preference_index: user_measurements.fit_preference_index,
-                recommended_size: resolvedRecommendedSize
+                recommended_size: resolvedRecommendedSize,
+                measurement_method: user_measurements.measurement_method ?? null,
+                photo_used: user_measurements.photo_used ?? null,
+                recommendation_mode: user_measurements.recommendation_mode ?? null,
+                recommendation_probability: user_measurements.recommendation_probability ?? null,
+                uncertainty_cm: user_measurements.uncertainty_cm ?? null,
+                age_years: user_measurements.age_years ?? null,
+                fit_breakdown: user_measurements.fit_breakdown ?? null
               }
             ]);
 

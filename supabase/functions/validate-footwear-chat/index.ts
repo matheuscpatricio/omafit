@@ -10,6 +10,8 @@ const OPENAI_API_KEY = Deno.env.get("OPENAI_API_KEY") || "";
 
 interface FootwearChatRequest {
   recommended_size: string;
+  recommendation_text?: string;
+  recommendation_mode?: string;
   intent?: 'initial_result' | 'custom_message';
   user_message?: string;
   session_id?: string;
@@ -40,7 +42,8 @@ SUA PERSONALIDADE:
 
 REGRAS DE COMUNICAÇÃO:
 - Responda SEMPRE em português.
-- Nunca use tom de dúvida: não use "talvez", "pode ser", "acho", "provavelmente" ou equivalentes.
+- Se recommendation_mode for single, pode afirmar o número. Se for between, diga "entre X e Y" e não chame um único número de ideal. Se não houver número, peça o tamanho de costume ou o comprimento do pé. Não invente BR 38 ou BR 39.
+- recommendation_text é definitivo: não o contradiga. "entre" é permitido quando esse texto já diz isso.
 - Nunca mencione gênero do usuário.
 - Nunca mencione visão computacional, análise técnica, IA, algoritmo, câmera, centímetros, comprimento do pé ou método de medição.
 - Use frases curtas, com ritmo natural e cara de conversa real.
@@ -154,7 +157,7 @@ function buildPrompt(data: FootwearChatRequest, language: string): string {
   const productName = data.product_name || (language === 'es' ? 'este calzado' : language === 'en' ? 'this footwear' : 'este calçado');
   const storeName = data.shop_name || 'Omafit';
   const productDescription = data.product_description?.trim() || '';
-  const size = data.recommended_size || 'BR 39';
+  const size = data.recommended_size || data.recommendation_text || '';
 
   if (data.intent === 'custom_message' && data.user_message?.trim()) {
     const ask = data.user_message.trim();
@@ -325,7 +328,23 @@ async function callOpenAI(userPrompt: string, language: string): Promise<GPTResp
 }
 
 function buildFallbackResponse(data: FootwearChatRequest, language: string): GPTResponse {
-  const size = data.recommended_size || 'BR 39';
+  if (data.recommendation_text) {
+    return {
+      tamanho_final: data.recommended_size || '',
+      explicacao: data.recommendation_text,
+      coerencia: 'media',
+      confianca: data.recommendation_mode === 'single' ? 0.9 : 0.5,
+    };
+  }
+  const size = data.recommended_size || '';
+  if (!size) {
+    const explicacao = language === 'es'
+      ? 'Para indicar un número, apoya el pie en una hoja A4 o junto a una tarjeta, o dinos el número que sueles usar.'
+      : language === 'en'
+        ? 'To suggest a size, place the foot on an A4 sheet or next to a card, or tell us the size you usually wear.'
+        : 'Para indicar um número, apoie o pé numa folha A4 ou ao lado de um cartão, ou diga o número que você costuma usar.';
+    return { tamanho_final: '', explicacao, coerencia: 'baixa', confianca: 0.2 };
+  }
   const productName = data.product_name || (language === 'es' ? 'este calzado' : language === 'en' ? 'this footwear' : 'este calçado');
   const storeName = data.shop_name || 'Omafit';
   const description = data.product_description?.trim() || '';
@@ -432,6 +451,14 @@ Deno.serve(async (req: Request) => {
 
     const userPrompt = buildPrompt(data, language);
     const gptResponse = await callOpenAI(userPrompt, language);
+    if (data.recommendation_text && data.recommendation_mode && data.recommendation_mode !== 'single') {
+      gptResponse.explicacao = data.recommendation_text;
+      gptResponse.tamanho_final = data.recommended_size || '';
+      gptResponse.confianca = typeof data.recommendation_mode === 'string' ? 0.5 : gptResponse.confianca;
+    } else if (data.recommendation_text && (data.interaction_count || 0) === 0) {
+      gptResponse.explicacao = `${data.recommendation_text} ${gptResponse.explicacao || ''}`.trim();
+      gptResponse.tamanho_final = data.recommended_size || gptResponse.tamanho_final;
+    }
 
     return new Response(
       JSON.stringify({
@@ -457,7 +484,7 @@ Deno.serve(async (req: Request) => {
     return new Response(
       JSON.stringify({
         success: true,
-        data: buildFallbackResponse(requestData || { recommended_size: 'BR 39' }, language),
+        data: buildFallbackResponse(requestData || { recommended_size: '' }, language),
         interaction_count: (requestData?.interaction_count || 0) + 1,
       }),
       {

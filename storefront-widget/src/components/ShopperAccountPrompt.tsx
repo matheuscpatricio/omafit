@@ -119,6 +119,14 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const pendingOAuthNonceRef = useRef<string | null>(null);
+  const popupWatchRef = useRef<number | null>(null);
+
+  const clearPopupWatch = () => {
+    if (popupWatchRef.current !== null) {
+      window.clearInterval(popupWatchRef.current);
+      popupWatchRef.current = null;
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -140,6 +148,7 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
         const token = event.data.session_token;
         const shopper = event.data.shopper as ShopperSessionSummary | undefined;
         if (isOpaqueShopperToken(token) && shopper) {
+          clearPopupWatch();
           pendingOAuthNonceRef.current = null;
           writeOpaqueShopperToken(token);
           setBusy(false);
@@ -147,13 +156,17 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
           onVerified(shopper, token);
         }
       } else if (event.data?.type === 'omafit-shopper-oauth-error') {
+        clearPopupWatch();
         pendingOAuthNonceRef.current = null;
         setBusy(false);
         setErrorMsg(c.errPopup);
       }
     };
     window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
+    return () => {
+      clearPopupWatch();
+      window.removeEventListener('message', onMessage);
+    };
   }, [c.errPopup, onVerified]);
 
   if (verifiedShopper) {

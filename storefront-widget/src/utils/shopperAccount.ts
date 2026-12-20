@@ -126,8 +126,17 @@ export function buildShopperAccountConsents(params: {
   return list;
 }
 
+export function getShopperOAuthCallbackUrl(): string {
+  const envUrl =
+    typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_OMAFIT_OAUTH_CALLBACK_URL
+      ? String((import.meta as any).env.VITE_OMAFIT_OAUTH_CALLBACK_URL).trim()
+      : '';
+  if (envUrl) return envUrl.replace(/\/+$/, '');
+  return `${DEFAULT_OAUTH_CALLBACK_ORIGIN}/oauth/shopper-callback`;
+}
+
 export function getShopperOAuthOrigin(): string {
-  return new URL(getSupabaseProjectUrl()).origin;
+  return new URL(getShopperOAuthCallbackUrl()).origin;
 }
 
 export function generateOAuthNonce(): string {

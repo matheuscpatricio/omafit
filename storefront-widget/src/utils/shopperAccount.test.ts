@@ -85,10 +85,11 @@ describe('shopperAccount utils (PR-C)', () => {
     expect(url.pathname).toBe('/auth/v1/authorize');
     expect(url.searchParams.get('provider')).toBe('google');
     const redirect = new URL(url.searchParams.get('redirect_to') || '');
-    expect(redirect.pathname).toBe('/functions/v1/shopper-account/oauth-callback');
+    expect(redirect.origin).toBe('https://omafit-production.up.railway.app');
+    expect(redirect.pathname).toBe('/oauth/shopper-callback');
     expect(redirect.searchParams.get('agentic')).toBe('0');
     expect(redirect.searchParams.get('oauth_nonce')).toBe('deadbeef01234567');
-    expect(getShopperOAuthOrigin()).toBe('https://lhkgnirolvbmomeduoaj.supabase.co');
+    expect(getShopperOAuthOrigin()).toBe('https://omafit-production.up.railway.app');
     expect(generateOAuthNonce()).toMatch(/^[0-9a-f]{32}$/);
   });
 

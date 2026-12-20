@@ -1,5 +1,6 @@
 export { headers } from "../security-headers.js";
 import { authenticate } from "../shopify.server";
+import { webhookAuthRejection } from "../webhook-auth.server.js";
 
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
 const SUPABASE_SERVICE_KEY =
@@ -109,14 +110,27 @@ async function upsertOmafitOrder({ shop, payload }) {
 }
 
 export const action = async ({ request }) => {
+  let payload;
+  let topic;
+  let shop;
   try {
-    const { payload, topic, shop } = await authenticate.webhook(request);
+    const webhook = await authenticate.webhook(request);
+    if (webhook instanceof Response) {
+      return webhookAuthRejection(webhook);
+    }
+    payload = webhook.payload;
+    topic = webhook.topic;
+    shop = webhook.shop;
+  } catch (error) {
+    console.error("[Webhook][orders] Assinatura rejeitada");
+    return webhookAuthRejection(error);
+  }
+
+  try {
     console.log(`[Webhook][orders] Received ${topic} for ${shop}`);
     await upsertOmafitOrder({ shop, payload });
-    return new Response();
   } catch (error) {
     console.error("[Webhook][orders] Erro ao processar webhook:", error);
-    // Nunca retornar erro 5xx para evitar retries infinitos por falha transitória de analytics.
-    return new Response();
   }
+  return new Response();
 };

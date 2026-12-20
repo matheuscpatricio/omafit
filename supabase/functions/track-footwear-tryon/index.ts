@@ -397,6 +397,22 @@ Deno.serve(async (req: Request) => {
 
     const sessionStartTime = new Date().toISOString();
     let sessionId = session_id && UUID_REGEX.test(String(session_id)) ? String(session_id) : null;
+    if (sessionId) {
+      const { data: existingSession } = await supabaseClient
+        .from('tryon_sessions')
+        .select('id, user_id, shop_name')
+        .eq('id', sessionId)
+        .maybeSingle();
+      const sameOwner = Boolean(
+        existingSession && (
+          (effectiveUserId && existingSession.user_id === effectiveUserId) ||
+          (!effectiveUserId && !existingSession.user_id && widgetKeyShopDomain && existingSession.shop_name === widgetKeyShopDomain)
+        ),
+      );
+      if (!sameOwner) {
+        sessionId = null;
+      }
+    }
     let sessionCreatedNow = false;
     let resolvedProductId =
       product_id !== null && product_id !== undefined && String(product_id).trim() !== ''

@@ -1,4 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { bindRequestToActiveWidget } from "../_shared/widget-binding.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -18,6 +19,7 @@ interface FootwearChatRequest {
   interaction_count?: number;
   shop_name?: string;
   shop_domain?: string;
+  public_id?: string;
   language?: 'pt' | 'es' | 'en' | string;
   product_name?: string;
   product_description?: string;
@@ -443,6 +445,22 @@ Deno.serve(async (req: Request) => {
   try {
     const data: FootwearChatRequest = await req.json();
     requestData = data;
+
+    const widgetBinding = await bindRequestToActiveWidget({
+      publicId: data.public_id,
+      shopDomain: data.shop_domain,
+      supabaseUrl: Deno.env.get("SUPABASE_URL") || "",
+      serviceKey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "",
+    });
+    if (!widgetBinding.ok) {
+      return new Response(JSON.stringify({ error: "Invalid widget" }), {
+        status: 403,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    if (widgetBinding.shopDomain) {
+      data.shop_domain = widgetBinding.shopDomain;
+    }
 
     const language =
       data.language === 'es' || data.language === 'en' || data.language === 'pt'

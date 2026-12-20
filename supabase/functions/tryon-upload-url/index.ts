@@ -7,12 +7,12 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
 };
 
-function getExtensionFromMimeType(mimeType: string): string {
+function getExtensionFromMimeType(mimeType: string): string | null {
   const normalized = (mimeType || '').toLowerCase();
-  if (normalized === 'image/jpeg') return 'jpg';
+  if (normalized === 'image/jpeg' || normalized === 'image/jpg') return 'jpg';
   if (normalized === 'image/png') return 'png';
   if (normalized === 'image/webp') return 'webp';
-  return normalized.split('/')[1] || 'bin';
+  return null;
 }
 
 Deno.serve(async (req: Request) => {
@@ -65,9 +65,42 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    const { mimeType, folder } = body;
+    const publicId = String(body?.public_id || '').trim();
+    const mimeType = String(body?.mimeType || 'image/jpeg');
+    const folder = body?.folder;
+
+    if (!publicId) {
+      return new Response(JSON.stringify({ error: 'public_id is required' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const { data: widgetKey, error: widgetError } = await supabaseClient
+      .from('widget_keys')
+      .select('id, status')
+      .eq('public_id', publicId)
+      .maybeSingle();
+
+    if (widgetError) {
+      throw new Error('Error validating widget');
+    }
+
+    if (!widgetKey || widgetKey.status !== 'active') {
+      return new Response(JSON.stringify({ error: 'Invalid widget' }), {
+        status: 403,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
     const safeFolder = folder === 'tryon-garments' ? 'tryon-garments' : 'tryon-models';
-    const extension = getExtensionFromMimeType(mimeType || 'image/jpeg');
+    const extension = getExtensionFromMimeType(mimeType);
+    if (!extension) {
+      return new Response(JSON.stringify({ error: 'Unsupported image type' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
     const path = `${safeFolder}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
 
     const { data, error } = await supabaseClient.storage
@@ -78,10 +111,19 @@ Deno.serve(async (req: Request) => {
       throw new Error(error?.message || 'Failed to create signed upload URL');
     }
 
+    const { data: signedRead, error: signError } = await supabaseClient.storage
+      .from('tryon-images')
+      .createSignedUrl(path, 1800);
+
+    if (signError || !signedRead?.signedUrl) {
+      throw new Error(signError?.message || 'Failed to create signed read URL');
+    }
+
     return new Response(JSON.stringify({
       token: data.token,
       path,
       bucket: 'tryon-images',
+      signedUrl: signedRead.signedUrl,
     }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' }
     });

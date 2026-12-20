@@ -111,19 +111,10 @@ Deno.serve(async (req: Request) => {
       throw new Error(error?.message || 'Failed to create signed upload URL');
     }
 
-    const { data: signedRead, error: signError } = await supabaseClient.storage
-      .from('tryon-images')
-      .createSignedUrl(path, 1800);
-
-    if (signError || !signedRead?.signedUrl) {
-      throw new Error(signError?.message || 'Failed to create signed read URL');
-    }
-
     return new Response(JSON.stringify({
       token: data.token,
       path,
       bucket: 'tryon-images',
-      signedUrl: signedRead.signedUrl,
     }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' }
     });

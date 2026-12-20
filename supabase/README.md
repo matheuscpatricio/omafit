@@ -83,6 +83,8 @@ Documentados apenas — **não “corrigidos” automaticamente**:
 
 Ver `functions/` e `docs/supabase/SUPABASE_FUNCTIONS.md`.
 
+As funções que a vitrine chama (`tryon`, `tryon-status`, `tryon-upload-url`, `validate-size`, `track-footwear-tryon`, `validate-footwear-chat`) estão em `functions/`. Deploy e nomes de segredos: `docs/supabase/STOREFRONT_EDGE_FUNCTIONS.md`. `shopper-profile` ainda não está versionada.
+
 ## Como aplicar mudanças daqui para a frente
 
 1. Preferir **patch idempotente** com comentário de objetivo + data.  

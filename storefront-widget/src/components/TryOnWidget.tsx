@@ -4906,8 +4906,8 @@ const handleSubmit = async (
 
           {/* Chat Messages — uma coluna; imagens de try-on vêm nas bolhas da loja */}
           <div
-            className={`flex min-h-0 flex-1 flex-col space-y-4 overflow-y-auto ${
-              embed ? 'p-4 md:px-3 md:pb-2 md:pt-12' : 'p-4'
+            className={`flex min-h-0 flex-1 flex-col space-y-3 overflow-y-auto ${
+              embed ? 'px-3 pb-2 pt-3 pl-14 md:px-4 md:pb-2 md:pt-3 md:pl-14' : 'p-3'
             }`}
           >
             {sizeRecommendation?.fullText && (

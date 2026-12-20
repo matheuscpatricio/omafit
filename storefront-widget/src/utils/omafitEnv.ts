@@ -9,18 +9,26 @@ export function getOmafitCatalogRuntimeConfig(): {
   secret: string;
   isReady: boolean;
 } {
-  const baseUrl = String(import.meta.env.VITE_OMAFIT_APP_URL || '')
+  const proxyBase =
+    typeof window !== 'undefined' &&
+    (window as Window & { __OMAFIT_WIDGET_API_BASE__?: string }).__OMAFIT_WIDGET_API_BASE__
+      ? String(
+          (window as Window & { __OMAFIT_WIDGET_API_BASE__?: string }).__OMAFIT_WIDGET_API_BASE__
+        )
+          .trim()
+          .replace(/\/$/, '')
+      : '';
+  const fallbackBase = String(
+    import.meta.env.VITE_OMAFIT_APP_URL || 'https://omafit-production.up.railway.app'
+  )
     .trim()
     .replace(/\/$/, '');
-  const secret = String(
-    import.meta.env.VITE_OMAFIT_WIDGET_HMAC_SECRET ||
-      import.meta.env.VITE_WIDGET_CATALOG_HMAC_SECRET ||
-      ''
-  ).trim();
+  const baseUrl = proxyBase || fallbackBase;
+  const secret = proxyBase ? 'proxy' : '';
 
   return {
     baseUrl,
     secret,
-    isReady: Boolean(baseUrl && secret),
+    isReady: Boolean(baseUrl && proxyBase),
   };
 }

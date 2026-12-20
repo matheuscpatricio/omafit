@@ -72,6 +72,15 @@ import {
 } from '../utils/supabaseFunctions';
 import { setShopperDeviceIdFromParent } from '../utils/shopperProfile';
 import { ShopperProfilePrompt } from './ShopperProfilePrompt';
+import { ShopperAccountPrompt } from './ShopperAccountPrompt';
+import {
+  checkShopperAccountSession,
+  clearOpaqueShopperToken,
+  isOpaqueShopperToken,
+  readOpaqueShopperToken,
+  writeOpaqueShopperToken,
+  type ShopperSessionSummary,
+} from '../utils/shopperAccount';
 import { ShopperWhatsAppOptInPrompt } from './ShopperWhatsAppOptInPrompt';
 import {
   inferProductHandleFromReferrer,
@@ -2129,6 +2138,43 @@ export function TryOnWidget({
     tryonHistoryRecordedRef,
     onContinueWithoutPhoto: handleCalculatorContinueWithoutPhoto,
   });
+
+  const [shopperAccountToken, setShopperAccountToken] = useState<string | null>(() => readOpaqueShopperToken());
+  const [verifiedShopperAccount, setVerifiedShopperAccount] = useState<ShopperSessionSummary | null>(null);
+  const [shopperAccountSkipped, setShopperAccountSkipped] = useState(false);
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'omafit-shopper-session-adopt' && isOpaqueShopperToken(event.data?.token)) {
+        writeOpaqueShopperToken(event.data.token);
+        setShopperAccountToken(event.data.token);
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
+
+  useEffect(() => {
+    if (step !== 'processing' || !shopperAccountToken || !effectiveShopDomain) return;
+    let cancelled = false;
+    checkShopperAccountSession({
+      sessionToken: shopperAccountToken,
+      shopDomain: effectiveShopDomain,
+      tryonSessionId: analyticsSessionId || null,
+    }).then((res) => {
+      if (cancelled) return;
+      if (res.ok && res.data?.authenticated && res.data.shopper) {
+        setVerifiedShopperAccount(res.data.shopper);
+      } else if (res.status === 401) {
+        clearOpaqueShopperToken();
+        setShopperAccountToken(null);
+        setVerifiedShopperAccount(null);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [step, shopperAccountToken, effectiveShopDomain, analyticsSessionId]);
 
   useEffect(() => {
     const loadSizeChart = async () => {
@@ -6142,6 +6188,25 @@ const handleSubmit = async (
                 {t('estimatedTime')}
               </p>
             </motion.div>
+            {!shopperAccountSkipped && effectiveShopDomain && publicId ? (
+              <motion.div variants={tryonTextStaggerChild}>
+                <ShopperAccountPrompt
+                  language={currentLanguage}
+                  primaryColor={effectivePrimaryColor}
+                  shopDomain={effectiveShopDomain}
+                  publicId={publicId}
+                  deviceId={shopperDeviceIdProp || sessionId}
+                  platform="shopify"
+                  tryonSessionId={analyticsSessionId || null}
+                  verifiedShopper={verifiedShopperAccount}
+                  onVerified={(shopper, token) => {
+                    setShopperAccountToken(token);
+                    setVerifiedShopperAccount(shopper);
+                  }}
+                  onSkip={() => setShopperAccountSkipped(true)}
+                />
+              </motion.div>
+            ) : null}
             {shouldShowShopperSavePrompt ? (
               <motion.div variants={tryonTextStaggerChild}>
                 <ShopperProfilePrompt

@@ -1,0 +1,118 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  buildShopperAccountConsents,
+  buildShopperOAuthPopupUrl,
+  generateOAuthNonce,
+  getShopperOAuthOrigin,
+  clearOpaqueShopperToken,
+  isOpaqueShopperToken,
+  normalizeShopperEmailInput,
+  readOpaqueShopperToken,
+  saveShopperEmailAsync,
+  SHOPPER_SESSION_STORAGE_KEY,
+  writeOpaqueShopperToken,
+} from './shopperAccount';
+
+describe('shopperAccount utils (PR-C)', () => {
+  beforeEach(() => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+        removeItem: (k: string) => store.delete(k),
+      },
+      parent: null,
+    });
+  });
+
+  it('accepts opaque omf_ses_ tokens and rejects raw Supabase JWTs', () => {
+    const opaque = 'omf_ses_abcdefghijklmnopqrstuvwxyz0123456789';
+    const rawJwt = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjMifQ.sig';
+
+    expect(isOpaqueShopperToken(opaque)).toBe(true);
+    expect(isOpaqueShopperToken(rawJwt)).toBe(false);
+    expect(isOpaqueShopperToken('short')).toBe(false);
+
+    expect(writeOpaqueShopperToken(rawJwt)).toBe(false);
+    expect(readOpaqueShopperToken()).toBeNull();
+
+    expect(writeOpaqueShopperToken(opaque)).toBe(true);
+    expect(readOpaqueShopperToken()).toBe(opaque);
+    expect(window.localStorage.getItem(SHOPPER_SESSION_STORAGE_KEY)).toBe(opaque);
+
+    clearOpaqueShopperToken();
+    expect(readOpaqueShopperToken()).toBeNull();
+  });
+
+  it('normalizes and validates email addresses', () => {
+    expect(normalizeShopperEmailInput('  Matheus@Omafit.CO ')).toBe('matheus@omafit.co');
+    expect(normalizeShopperEmailInput('invalid-email')).toBeNull();
+    expect(normalizeShopperEmailInput('')).toBeNull();
+  });
+
+  it('keeps agentic_measurements_share unchecked/absent unless explicitly opted in', () => {
+    const withoutAgentic = buildShopperAccountConsents({
+      agenticShareChecked: false,
+      platform: 'shopify',
+    });
+    expect(withoutAgentic.map((c) => c.scope)).toEqual(['account_profile_storage']);
+
+    const withAgentic = buildShopperAccountConsents({
+      agenticShareChecked: true,
+      platform: 'nuvemshop',
+    });
+    expect(withAgentic.map((c) => c.scope)).toEqual([
+      'account_profile_storage',
+      'agentic_measurements_share',
+    ]);
+  });
+
+  it('builds Google and Apple popup OAuth URLs pointing to shopper-account oauth-callback', () => {
+    const url = new URL(
+      buildShopperOAuthPopupUrl({
+        provider: 'google',
+        shopDomain: 'arrascaneta-2.myshopify.com',
+        publicId: 'wgt_pub_123',
+        deviceId: 'dev_1',
+        platform: 'shopify',
+        locale: 'pt-BR',
+        agenticShareChecked: false,
+        openerOrigin: 'https://arrascaneta-2.myshopify.com',
+        oauthNonce: 'deadbeef01234567',
+      }),
+    );
+    expect(url.pathname).toBe('/auth/v1/authorize');
+    expect(url.searchParams.get('provider')).toBe('google');
+    const redirect = new URL(url.searchParams.get('redirect_to') || '');
+    expect(redirect.origin).toBe('https://omafit-production.up.railway.app');
+    expect(redirect.pathname).toBe('/oauth/shopper-callback');
+    expect(redirect.searchParams.get('agentic')).toBe('0');
+    expect(redirect.searchParams.get('oauth_nonce')).toBe('deadbeef01234567');
+    expect(getShopperOAuthOrigin()).toBe('https://omafit-production.up.railway.app');
+    expect(generateOAuthNonce()).toMatch(/^[0-9a-f]{32}$/);
+  });
+
+  it('returns structured error without throwing on 429 rate limit during frictionless email save', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce({
+        ok: false,
+        status: 429,
+        json: async () => ({ error: 'rate_limit_exceeded', retry_after_seconds: 900 }),
+      }),
+    );
+
+    const rl = await saveShopperEmailAsync({
+      shopDomain: 'arrascaneta-2.myshopify.com',
+      publicId: 'wgt_pub_123',
+      deviceId: 'dev_1',
+      email: 'shopper@example.com',
+      consents: buildShopperAccountConsents({ agenticShareChecked: false, platform: 'shopify' }),
+      platform: 'shopify',
+    });
+    expect(rl.ok).toBe(false);
+    expect(rl.status).toBe(429);
+    expect(rl.errorCode).toBe('rate_limit_exceeded');
+  });
+});

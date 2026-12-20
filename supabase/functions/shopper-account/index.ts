@@ -48,6 +48,16 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+function htmlResponse(html: string, status = 200): Response {
+  return new Response(html, {
+    status,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
 function getClientIp(req: Request): string {
   const fwd = req.headers.get("x-forwarded-for") || "";
   const first = fwd.split(",")[0]?.trim();
@@ -216,6 +226,253 @@ async function listDerivedConsents(
   return deriveCurrentConsentStates((data || []) as ConsentRowLike[]);
 }
 
+async function getEnabledAuthProviders(): Promise<{ google: boolean; apple: boolean; email: boolean }> {
+  try {
+    const res = await fetch(`${SUPABASE_URL.replace(/\/$/, "")}/auth/v1/settings`, {
+      headers: { apikey: SUPABASE_ANON_KEY || SUPABASE_SERVICE_ROLE_KEY },
+    });
+    const json = (await res.json().catch(() => null)) as { external?: Record<string, boolean> } | null;
+    return {
+      google: Boolean(json?.external?.google),
+      apple: Boolean(json?.external?.apple),
+      email: json?.external?.email !== false,
+    };
+  } catch {
+    return { google: true, apple: false, email: true };
+  }
+}
+
+function renderOAuthCallbackHtml(): string {
+  const exchangeUrl = `${SUPABASE_URL.replace(/\/$/, "")}/functions/v1/shopper-account`;
+  const anonKey = SUPABASE_ANON_KEY;
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Omafit Sign In</title>
+  <style>body{font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f8fafc;color:#111827;text-align:center;padding:24px}</style>
+</head>
+<body>
+  <div id="status">Concluindo login na Omafit...</div>
+  <script>
+    (async function () {
+      const statusEl = document.getElementById('status');
+      try {
+        const search = new URLSearchParams(window.location.search);
+        const hash = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
+        const accessToken = hash.get('access_token') || search.get('access_token') || '';
+        const openerOrigin = search.get('opener_origin') || '*';
+        const oauthNonce = search.get('oauth_nonce') || '';
+        const shopDomain = search.get('shop_domain') || '';
+        const publicId = search.get('public_id') || '';
+        const deviceId = search.get('device_id') || '';
+        const platform = search.get('platform') || 'shopify';
+        const locale = search.get('locale') || 'pt-BR';
+        const tryonSessionId = search.get('tryon_session_id') || '';
+        const agentic = search.get('agentic') === '1';
+
+        if (!accessToken) {
+          throw new Error(hash.get('error_description') || search.get('error_description') || 'Missing OAuth token');
+        }
+
+        const consents = [
+          { scope: 'account_profile_storage', status: 'granted', consent_version: 'v1', platform, source: 'widget' }
+        ];
+        if (agentic) {
+          consents.push({ scope: 'agentic_measurements_share', status: 'granted', consent_version: 'v1', platform, source: 'widget' });
+        }
+
+        const res = await fetch(${JSON.stringify(exchangeUrl)}, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'apikey': ${JSON.stringify(anonKey)},
+            'Authorization': 'Bearer ' + ${JSON.stringify(anonKey)}
+          },
+          body: JSON.stringify({
+            action: 'oauth-exchange',
+            access_token: accessToken,
+            shop_domain: shopDomain,
+            public_id: publicId,
+            device_id: deviceId,
+            platform,
+            locale,
+            tryon_session_id: tryonSessionId || null,
+            consents
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data || !data.session_token) {
+          throw new Error((data && data.error) || 'OAuth exchange failed');
+        }
+
+        if (window.opener) {
+          window.opener.postMessage({
+            type: 'omafit-shopper-oauth-complete',
+            oauth_nonce: oauthNonce,
+            session_token: data.session_token,
+            shopper: data.shopper
+          }, openerOrigin === 'null' ? '*' : openerOrigin);
+        }
+        statusEl.textContent = 'Pronto! Você já pode voltar para a loja.';
+        setTimeout(() => window.close(), 250);
+      } catch (err) {
+        statusEl.textContent = 'Não foi possível concluir o login. Você pode fechar esta janela.';
+        if (window.opener) {
+          window.opener.postMessage({
+            type: 'omafit-shopper-oauth-error',
+            oauth_nonce: oauthNonce,
+            error: err && err.message ? err.message : 'oauth_error'
+          }, openerOrigin === 'null' ? '*' : openerOrigin);
+        }
+      }
+    })();
+  </script>
+</body>
+</html>`;
+}
+
+async function upsertVerifiedShopperAndCreateSession(
+  supabase: ReturnType<typeof createClient>,
+  params: {
+    authUserId: string;
+    email: string;
+    shopDomain: string;
+    deviceId: string;
+    phoneE164?: string | null;
+    locale?: string | null;
+    tryonSessionId?: string | null;
+    consents?: ConsentInput[];
+    platform: string;
+    ipHash: string;
+    uaHash: string;
+  }
+) {
+  const nowIso = new Date().toISOString();
+  let phoneEncrypted: string | null = null;
+  let phoneMasked: string | null = null;
+  if (params.phoneE164) {
+    const normalizedPhone = normalizePhoneE164(params.phoneE164);
+    if (normalizedPhone) {
+      phoneEncrypted = await encryptPhoneE164(normalizedPhone);
+      phoneMasked = maskPhoneE164(normalizedPhone);
+    }
+  }
+  const locale = params.locale ? String(params.locale).trim().slice(0, 16) : null;
+
+  const { data: existingByAuth } = await supabase
+    .from("shoppers")
+    .select("id")
+    .eq("auth_user_id", params.authUserId)
+    .maybeSingle();
+
+  let shopperId: string | null = existingByAuth?.id || null;
+  if (!shopperId) {
+    const { data: existingByEmail } = await supabase
+      .from("shoppers")
+      .select("id")
+      .eq("email", params.email)
+      .maybeSingle();
+    shopperId = existingByEmail?.id || null;
+  }
+
+  if (shopperId) {
+    await supabase
+      .from("shoppers")
+      .update({
+        auth_user_id: params.authUserId,
+        email: params.email,
+        email_verified_at: nowIso,
+        ...(phoneEncrypted ? { phone_e164_encrypted: phoneEncrypted, phone_masked: phoneMasked } : {}),
+        ...(locale ? { locale } : {}),
+        updated_at: nowIso,
+        deleted_at: null,
+      })
+      .eq("id", shopperId);
+  } else {
+    const { data: inserted, error: insertErr } = await supabase
+      .from("shoppers")
+      .insert({
+        auth_user_id: params.authUserId,
+        email: params.email,
+        email_verified_at: nowIso,
+        phone_e164_encrypted: phoneEncrypted,
+        phone_masked: phoneMasked,
+        locale,
+        updated_at: nowIso,
+      })
+      .select("id")
+      .single();
+    if (insertErr || !inserted?.id) {
+      throw new Error(`Failed to create shopper account: ${insertErr?.message}`);
+    }
+    shopperId = inserted.id;
+  }
+
+  await supabase
+    .from("shopper_devices")
+    .upsert(
+      { shopper_id: shopperId, shop_domain: params.shopDomain, device_id: params.deviceId, linked_at: nowIso },
+      { onConflict: "shop_domain,device_id" }
+    );
+
+  await supabase
+    .from("shopper_shop_profiles")
+    .update({ shopper_id: shopperId })
+    .eq("shop_domain", params.shopDomain)
+    .eq("device_id", params.deviceId);
+
+  await linkTryonSessionToShopper(supabase, {
+    shopperId,
+    shopDomain: params.shopDomain,
+    tryonSessionId: params.tryonSessionId,
+  });
+
+  if (Array.isArray(params.consents) && params.consents.length > 0) {
+    await appendConsents(supabase, {
+      shopperId,
+      consents: params.consents,
+      defaultShopDomain: params.shopDomain,
+      defaultPlatform: params.platform,
+      defaultSource: "widget",
+      ipHash: params.ipHash,
+      uaHash: params.uaHash,
+    });
+  }
+
+  const opaqueToken = generateOpaqueSessionToken();
+  const tokenHash = await sha256Hex(opaqueToken);
+  const expiresAt = new Date(Date.now() + SHOPPER_SESSION_TTL_SECONDS * 1000).toISOString();
+
+  const { error: sessErr } = await supabase.from("shopper_sessions").insert({
+    shopper_id: shopperId,
+    token_hash: tokenHash,
+    shop_domain: params.shopDomain,
+    device_id: params.deviceId,
+    expires_at: expiresAt,
+  });
+  if (sessErr) {
+    throw new Error(`Failed to create shopper session: ${sessErr.message}`);
+  }
+
+  const consents = await listDerivedConsents(supabase, shopperId);
+  return {
+    ok: true,
+    status: "verified",
+    session_token: opaqueToken,
+    expires_at: expiresAt,
+    shopper: {
+      id: shopperId,
+      email_masked: maskEmail(params.email),
+      phone_masked: phoneMasked,
+      locale,
+      verified: true,
+    },
+    consents,
+  };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 200, headers: corsHeaders });
@@ -227,15 +484,174 @@ Deno.serve(async (req: Request) => {
 
   try {
     const url = new URL(req.url);
-    const pathAction = url.pathname.replace(/^\/functions\/v1\/shopper-account\/?/, "").replace(/^\/shopper-account\/?/, "").trim();
+    const pathAction = url.pathname
+      .replace(/^\/functions\/v1\/shopper-account\/?/, "")
+      .replace(/^\/shopper-account\/?/, "")
+      .trim()
+      .toLowerCase();
+
     const body = req.method === "POST" ? ((await req.json().catch(() => ({}))) as Record<string, unknown>) : {};
     const action = String(body.action || pathAction || "").trim().toLowerCase();
+
+    // 0. PROVIDERS (returns live enabled OAuth providers in Supabase Auth)
+    if (action === "providers") {
+      const providers = await getEnabledAuthProviders();
+      return jsonResponse({ ok: true, providers }, 200);
+    }
 
     const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
     const ipHash = await hmacSha256Hex(HASH_SECRET, getClientIp(req));
     const uaHash = await hmacSha256Hex(HASH_SECRET, req.headers.get("user-agent") || "unknown");
 
-    // 1. REQUEST OTP (neutral response, 5/15 min rate limit)
+    // 1. OAUTH EXCHANGE (Google / Apple popup -> server-side JWT check -> opaque omf_ses_ token)
+    if (action === "oauth-exchange") {
+      const shopDomain = normalizeShopDomain(body.shop_domain);
+      const publicId = String(body.public_id || "").trim();
+      const deviceId = String(body.device_id || "").trim();
+      const accessToken = String(body.access_token || "").trim();
+
+      if (!shopDomain || !publicId || !deviceId || !accessToken) {
+        return jsonResponse({ error: "Missing OAuth exchange parameters" }, 400);
+      }
+      const widgetCheck = await validateWidgetKey(supabase, publicId, shopDomain);
+      if (!widgetCheck.ok) {
+        return jsonResponse({ error: "Invalid widget" }, 403);
+      }
+
+      const { data: userData, error: userErr } = await supabase.auth.getUser(accessToken);
+      const email = normalizeShopperEmail(userData?.user?.email);
+      if (userErr || !userData?.user?.id || !email) {
+        return jsonResponse({ error: "invalid_oauth_token" }, 401);
+      }
+
+      const result = await upsertVerifiedShopperAndCreateSession(supabase, {
+        authUserId: userData.user.id,
+        email,
+        shopDomain,
+        deviceId,
+        locale: body.locale ? String(body.locale) : null,
+        tryonSessionId: body.tryon_session_id ? String(body.tryon_session_id) : null,
+        consents: Array.isArray(body.consents) ? (body.consents as ConsentInput[]) : [],
+        platform: String(body.platform || "shopify"),
+        ipHash,
+        uaHash,
+      });
+      return jsonResponse(result, 200);
+    }
+
+    // 2. SAVE-EMAIL (frictionless widget flow: no OTP code on screen, pending_verification + async magic link)
+    if (action === "save-email") {
+      const shopDomain = normalizeShopDomain(body.shop_domain);
+      const publicId = String(body.public_id || "").trim();
+      const deviceId = String(body.device_id || "").trim();
+
+      if (!shopDomain || !publicId || !deviceId) {
+        return jsonResponse({ error: "shop_domain, public_id, and device_id are required" }, 400);
+      }
+      const widgetCheck = await validateWidgetKey(supabase, publicId, shopDomain);
+      if (!widgetCheck.ok) {
+        return jsonResponse({ error: "Invalid widget" }, 403);
+      }
+
+      const email = normalizeShopperEmail(body.email);
+      if (!email) {
+        return jsonResponse({ error: "invalid_email" }, 400);
+      }
+      if (isDisposableEmailDomain(email)) {
+        return jsonResponse({ error: "disposable_email_not_allowed" }, 400);
+      }
+
+      const ipKey = await hmacSha256Hex(HASH_SECRET, `otp:ip:${getClientIp(req)}`);
+      const deviceKey = await hmacSha256Hex(HASH_SECRET, `otp:dev:${shopDomain}:${deviceId}`);
+      const rl = await checkAndRecordOtpRateLimit(supabase, [ipKey, deviceKey]);
+      if (!rl.allowed) {
+        return jsonResponse(
+          { error: "rate_limit_exceeded", retry_after_seconds: rl.retryAfterSeconds },
+          429
+        );
+      }
+
+      const nowIso = new Date().toISOString();
+      const locale = body.locale ? String(body.locale).trim().slice(0, 16) : null;
+
+      // Only create/update pending account if email is not already verified by another user
+      const { data: existing } = await supabase
+        .from("shoppers")
+        .select("id, email_verified_at")
+        .eq("email", email)
+        .maybeSingle();
+
+      let pendingShopperId: string | null = null;
+      if (!existing) {
+        const { data: inserted, error: insertErr } = await supabase
+          .from("shoppers")
+          .insert({
+            email,
+            email_verified_at: null,
+            locale,
+            updated_at: nowIso,
+          })
+          .select("id")
+          .single();
+        if (!insertErr && inserted?.id) {
+          pendingShopperId = inserted.id;
+        }
+      } else if (!existing.email_verified_at) {
+        pendingShopperId = existing.id;
+      }
+
+      if (pendingShopperId) {
+        await supabase
+          .from("shopper_devices")
+          .upsert(
+            { shopper_id: pendingShopperId, shop_domain: shopDomain, device_id: deviceId, linked_at: nowIso },
+            { onConflict: "shop_domain,device_id" }
+          );
+
+        await supabase
+          .from("shopper_shop_profiles")
+          .update({ shopper_id: pendingShopperId })
+          .eq("shop_domain", shopDomain)
+          .eq("device_id", deviceId);
+
+        await linkTryonSessionToShopper(supabase, {
+          shopperId: pendingShopperId,
+          shopDomain,
+          tryonSessionId: body.tryon_session_id ? String(body.tryon_session_id) : null,
+        });
+
+        if (Array.isArray(body.consents) && body.consents.length > 0) {
+          await appendConsents(supabase, {
+            shopperId: pendingShopperId,
+            consents: body.consents as ConsentInput[],
+            defaultShopDomain: shopDomain,
+            defaultPlatform: String(body.platform || "shopify"),
+            defaultSource: "widget",
+            ipHash,
+            uaHash,
+          });
+        }
+      }
+
+      // Send async confirmation magic link in background (does not block storefront result)
+      const authClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY || SUPABASE_SERVICE_ROLE_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      await authClient.auth.signInWithOtp({
+        email,
+        options: { shouldCreateUser: true },
+      }).catch((err) => console.warn("[shopper-account] async confirmation link warning:", err));
+
+      // Neutral response (identical whether email existed or not)
+      return jsonResponse({
+        ok: true,
+        status: "saved_pending_verification",
+        email_masked: maskEmail(email),
+        message: "Saved! Check your inbox later to confirm your Omafit account.",
+      }, 200);
+    }
+
+    // 3. REQUEST OTP (kept for explicit email login / agent authorization)
     if (action === "request-otp") {
       const shopDomain = normalizeShopDomain(body.shop_domain);
       const publicId = String(body.public_id || "").trim();
@@ -267,7 +683,6 @@ Deno.serve(async (req: Request) => {
         );
       }
 
-      // Send 6-digit OTP via Supabase Auth using isolated anon client
       const authClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY || SUPABASE_SERVICE_ROLE_KEY, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
@@ -279,11 +694,10 @@ Deno.serve(async (req: Request) => {
         console.warn("[shopper-account] signInWithOtp non-fatal error:", otpError.message);
       }
 
-      // Always neutral response — never reveals whether email already has an account
       return jsonResponse(NEUTRAL_OTP_RESPONSE, 200);
     }
 
-    // 2. VERIFY OTP -> upsert shopper, link device/profile/tryon, record granular consents, issue opaque token
+    // 4. VERIFY OTP
     if (action === "verify-otp") {
       const shopDomain = normalizeShopDomain(body.shop_domain);
       const publicId = String(body.public_id || "").trim();
@@ -311,129 +725,23 @@ Deno.serve(async (req: Request) => {
         return jsonResponse({ error: "invalid_or_expired_code" }, 401);
       }
 
-      const authUserId = verifyData.user.id;
-      const nowIso = new Date().toISOString();
-
-      let phoneEncrypted: string | null = null;
-      let phoneMasked: string | null = null;
-      if (body.phone_e164) {
-        const normalizedPhone = normalizePhoneE164(String(body.phone_e164));
-        if (normalizedPhone) {
-          phoneEncrypted = await encryptPhoneE164(normalizedPhone);
-          phoneMasked = maskPhoneE164(normalizedPhone);
-        }
-      }
-
-      const locale = body.locale ? String(body.locale).trim().slice(0, 16) : null;
-
-      // Upsert shopper by auth_user_id
-      const { data: existingShopper } = await supabase
-        .from("shoppers")
-        .select("id")
-        .eq("auth_user_id", authUserId)
-        .maybeSingle();
-
-      let shopperId: string;
-      if (existingShopper?.id) {
-        shopperId = existingShopper.id;
-        await supabase
-          .from("shoppers")
-          .update({
-            email,
-            email_verified_at: nowIso,
-            ...(phoneEncrypted ? { phone_e164_encrypted: phoneEncrypted, phone_masked: phoneMasked } : {}),
-            ...(locale ? { locale } : {}),
-            updated_at: nowIso,
-            deleted_at: null,
-          })
-          .eq("id", shopperId);
-      } else {
-        const { data: inserted, error: insertErr } = await supabase
-          .from("shoppers")
-          .insert({
-            auth_user_id: authUserId,
-            email,
-            email_verified_at: nowIso,
-            phone_e164_encrypted: phoneEncrypted,
-            phone_masked: phoneMasked,
-            locale,
-            updated_at: nowIso,
-          })
-          .select("id")
-          .single();
-        if (insertErr || !inserted?.id) {
-          throw new Error(`Failed to create shopper account: ${insertErr?.message}`);
-        }
-        shopperId = inserted.id;
-      }
-
-      // Link device -> shopper and backfill shopper_shop_profiles
-      await supabase
-        .from("shopper_devices")
-        .upsert(
-          { shopper_id: shopperId, shop_domain: shopDomain, device_id: deviceId, linked_at: nowIso },
-          { onConflict: "shop_domain,device_id" }
-        );
-
-      await supabase
-        .from("shopper_shop_profiles")
-        .update({ shopper_id: shopperId })
-        .eq("shop_domain", shopDomain)
-        .eq("device_id", deviceId);
-
-      // Link current try-on session & measurements if provided
-      await linkTryonSessionToShopper(supabase, {
-        shopperId,
+      const result = await upsertVerifiedShopperAndCreateSession(supabase, {
+        authUserId: verifyData.user.id,
+        email,
         shopDomain,
+        deviceId,
+        phoneE164: body.phone_e164 ? String(body.phone_e164) : null,
+        locale: body.locale ? String(body.locale) : null,
         tryonSessionId: body.tryon_session_id ? String(body.tryon_session_id) : null,
+        consents: Array.isArray(body.consents) ? (body.consents as ConsentInput[]) : [],
+        platform: String(body.platform || "shopify"),
+        ipHash,
+        uaHash,
       });
-
-      // Record granular consents explicitly passed by client (agentic_measurements_share is never auto-granted)
-      if (Array.isArray(body.consents) && body.consents.length > 0) {
-        await appendConsents(supabase, {
-          shopperId,
-          consents: body.consents as ConsentInput[],
-          defaultShopDomain: shopDomain,
-          defaultPlatform: String(body.platform || "shopify"),
-          defaultSource: "widget",
-          ipHash,
-          uaHash,
-        });
-      }
-
-      // Issue short-lived opaque session token (NEVER return raw Supabase JWT to merchant localStorage)
-      const opaqueToken = generateOpaqueSessionToken();
-      const tokenHash = await sha256Hex(opaqueToken);
-      const expiresAt = new Date(Date.now() + SHOPPER_SESSION_TTL_SECONDS * 1000).toISOString();
-
-      const { error: sessErr } = await supabase.from("shopper_sessions").insert({
-        shopper_id: shopperId,
-        token_hash: tokenHash,
-        shop_domain: shopDomain,
-        device_id: deviceId,
-        expires_at: expiresAt,
-      });
-      if (sessErr) {
-        throw new Error(`Failed to create shopper session: ${sessErr.message}`);
-      }
-
-      const consents = await listDerivedConsents(supabase, shopperId);
-      return jsonResponse({
-        ok: true,
-        status: "verified",
-        session_token: opaqueToken,
-        expires_at: expiresAt,
-        shopper: {
-          id: shopperId,
-          email_masked: maskEmail(email),
-          phone_masked: phoneMasked,
-          locale,
-        },
-        consents,
-      });
+      return jsonResponse(result, 200);
     }
 
-    // 3. SESSION CHECK (returning verified shopper on device + optional try-on link)
+    // 5. SESSION CHECK
     if (action === "session") {
       const opaqueToken = extractOpaqueToken(req, body);
       const session = await resolveOpaqueSession(supabase, opaqueToken);
@@ -474,7 +782,7 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    // 4. CONSENTS (list / record / revoke — append-only)
+    // 6. CONSENTS (list / record / revoke — append-only)
     if (action === "consents" || action === "record-consent" || action === "revoke-consent") {
       const opaqueToken = extractOpaqueToken(req, body);
       const session = await resolveOpaqueSession(supabase, opaqueToken);
@@ -511,7 +819,7 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ ok: true, consents });
     }
 
-    // 5. LOGOUT (revoke opaque session)
+    // 7. LOGOUT
     if (action === "logout") {
       const opaqueToken = extractOpaqueToken(req, body);
       if (opaqueToken.startsWith("omf_ses_")) {

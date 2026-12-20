@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   buildShopperAccountConsents,
   buildShopperOAuthPopupUrl,
+  generateOAuthNonce,
+  getShopperOAuthOrigin,
   clearOpaqueShopperToken,
   isOpaqueShopperToken,
   normalizeShopperEmailInput,
@@ -77,6 +79,7 @@ describe('shopperAccount utils (PR-C)', () => {
         locale: 'pt-BR',
         agenticShareChecked: false,
         openerOrigin: 'https://arrascaneta-2.myshopify.com',
+        oauthNonce: 'deadbeef01234567',
       }),
     );
     expect(url.pathname).toBe('/auth/v1/authorize');
@@ -84,6 +87,9 @@ describe('shopperAccount utils (PR-C)', () => {
     const redirect = new URL(url.searchParams.get('redirect_to') || '');
     expect(redirect.pathname).toBe('/functions/v1/shopper-account/oauth-callback');
     expect(redirect.searchParams.get('agentic')).toBe('0');
+    expect(redirect.searchParams.get('oauth_nonce')).toBe('deadbeef01234567');
+    expect(getShopperOAuthOrigin()).toBe('https://lhkgnirolvbmomeduoaj.supabase.co');
+    expect(generateOAuthNonce()).toMatch(/^[0-9a-f]{32}$/);
   });
 
   it('returns structured error without throwing on 429 rate limit during frictionless email save', async () => {

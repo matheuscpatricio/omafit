@@ -263,6 +263,7 @@ function renderOAuthCallbackHtml(): string {
         const hash = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
         const accessToken = hash.get('access_token') || search.get('access_token') || '';
         const openerOrigin = search.get('opener_origin') || '*';
+        const oauthNonce = search.get('oauth_nonce') || '';
         const shopDomain = search.get('shop_domain') || '';
         const publicId = search.get('public_id') || '';
         const deviceId = search.get('device_id') || '';
@@ -309,6 +310,7 @@ function renderOAuthCallbackHtml(): string {
         if (window.opener) {
           window.opener.postMessage({
             type: 'omafit-shopper-oauth-complete',
+            oauth_nonce: oauthNonce,
             session_token: data.session_token,
             shopper: data.shopper
           }, openerOrigin === 'null' ? '*' : openerOrigin);
@@ -320,8 +322,9 @@ function renderOAuthCallbackHtml(): string {
         if (window.opener) {
           window.opener.postMessage({
             type: 'omafit-shopper-oauth-error',
+            oauth_nonce: oauthNonce,
             error: err && err.message ? err.message : 'oauth_error'
-          }, '*');
+          }, openerOrigin === 'null' ? '*' : openerOrigin);
         }
       }
     })();

@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   buildShopperAccountConsents,
   buildShopperOAuthPopupUrl,
   fetchShopperAuthProviders,
+  generateOAuthNonce,
+  getShopperOAuthOrigin,
   isOpaqueShopperToken,
   normalizeShopperEmailInput,
   saveShopperEmailAsync,
@@ -116,6 +118,7 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
   const [savedEmailMasked, setSavedEmailMasked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const pendingOAuthNonceRef = useRef<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -128,17 +131,23 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
   }, []);
 
   useEffect(() => {
+    const expectedOrigin = getShopperOAuthOrigin();
     const onMessage = (event: MessageEvent) => {
+      if (event.origin !== expectedOrigin) return;
+      const expectedNonce = pendingOAuthNonceRef.current;
+      if (!expectedNonce || event.data?.oauth_nonce !== expectedNonce) return;
       if (event.data?.type === 'omafit-shopper-oauth-complete') {
         const token = event.data.session_token;
         const shopper = event.data.shopper as ShopperSessionSummary | undefined;
         if (isOpaqueShopperToken(token) && shopper) {
+          pendingOAuthNonceRef.current = null;
           writeOpaqueShopperToken(token);
           setBusy(false);
           setErrorMsg(null);
           onVerified(shopper, token);
         }
       } else if (event.data?.type === 'omafit-shopper-oauth-error') {
+        pendingOAuthNonceRef.current = null;
         setBusy(false);
         setErrorMsg(c.errPopup);
       }
@@ -174,6 +183,8 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
 
   const handleOAuthPopup = (provider: 'google' | 'apple') => {
     setErrorMsg(null);
+    const nonce = generateOAuthNonce();
+    pendingOAuthNonceRef.current = nonce;
     const url = buildShopperOAuthPopupUrl({
       provider,
       shopDomain,
@@ -184,6 +195,7 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
       agenticShareChecked: agenticShare,
       tryonSessionId,
       openerOrigin: typeof window !== 'undefined' ? window.location.origin : '*',
+      oauthNonce: nonce,
     });
     const w = 500;
     const h = 640;

@@ -41,4 +41,11 @@ const spIndex = fs.readFileSync(
 );
 assert.match(spIndex, /Deno\.serve/);
 
+// No duplicate index on shoppers.auth_user_id (UNIQUE already creates one)
+assert.doesNotMatch(upSql, /shoppers_auth_user_id_idx/);
+
+// UPDATE refused even for service_role; only DELETE allowed for privileged roles
+assert.match(upSql, /IF TG_OP = 'DELETE' AND \(current_user IN \('postgres', 'supabase_admin'\) OR jwt_role = 'service_role'\)/);
+assert.doesNotMatch(upSql, /RETURN NEW;/);
+
 console.log('pr-a-shopper-accounts-migration.test.mjs: OK');

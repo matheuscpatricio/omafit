@@ -20,10 +20,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS shoppers_active_email_lower_uq
   ON public.shoppers (lower(email))
   WHERE deleted_at IS NULL;
 
-CREATE INDEX IF NOT EXISTS shoppers_auth_user_id_idx
-  ON public.shoppers (auth_user_id)
-  WHERE auth_user_id IS NOT NULL;
-
 -- 2. Link anonymous per-store device profiles to a verified shopper account
 CREATE TABLE IF NOT EXISTS public.shopper_devices (
   shopper_id uuid NOT NULL REFERENCES public.shoppers(id) ON DELETE CASCADE,
@@ -59,7 +55,8 @@ CREATE TABLE IF NOT EXISTS public.shopper_consents (
 CREATE INDEX IF NOT EXISTS shopper_consents_lookup_idx
   ON public.shopper_consents (shopper_id, scope, shop_domain, created_at DESC);
 
--- Append-only guard: refuse UPDATE/DELETE on shopper_consents unless service_role/postgres
+-- Append-only guard: refuse UPDATE for everyone (including service_role);
+-- allow DELETE only for postgres/supabase_admin/service_role (ON DELETE CASCADE / LGPD purge).
 CREATE OR REPLACE FUNCTION public.prevent_shopper_consents_mutation()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -68,11 +65,8 @@ AS $$
 DECLARE
   jwt_role text := coalesce(current_setting('request.jwt.claim.role', true), '');
 BEGIN
-  IF current_user IN ('postgres', 'supabase_admin') OR jwt_role = 'service_role' THEN
-    IF TG_OP = 'DELETE' THEN
-      RETURN OLD;
-    END IF;
-    RETURN NEW;
+  IF TG_OP = 'DELETE' AND (current_user IN ('postgres', 'supabase_admin') OR jwt_role = 'service_role') THEN
+    RETURN OLD;
   END IF;
   RAISE EXCEPTION 'shopper_consents is append-only; insert a new revoked row instead';
 END;

@@ -132,7 +132,7 @@ export function getShopperOAuthCallbackUrl(): string {
       ? String((import.meta as any).env.VITE_OMAFIT_OAUTH_CALLBACK_URL).trim()
       : '';
   if (envUrl) return envUrl.replace(/\/+$/, '');
-  return `${DEFAULT_OAUTH_CALLBACK_ORIGIN}/oauth/shopper-callback`;
+  return 'https://omafit-production.up.railway.app/oauth/shopper-callback';
 }
 
 export function getShopperOAuthOrigin(): string {
@@ -159,7 +159,7 @@ export function buildShopperOAuthPopupUrl(params: {
   oauthNonce?: string;
 }): string {
   const supabaseUrl = getSupabaseProjectUrl().replace(/\/$/, '');
-  const callback = new URL(`${supabaseUrl}/functions/v1/shopper-account/oauth-callback`);
+  const callback = new URL(getShopperOAuthCallbackUrl());
   callback.searchParams.set('shop_domain', params.shopDomain);
   callback.searchParams.set('public_id', params.publicId);
   callback.searchParams.set('device_id', params.deviceId);

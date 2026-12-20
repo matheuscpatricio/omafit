@@ -490,10 +490,6 @@ Deno.serve(async (req: Request) => {
       .trim()
       .toLowerCase();
 
-    if (req.method === "GET" && pathAction === "oauth-callback") {
-      return htmlResponse(renderOAuthCallbackHtml(), 200);
-    }
-
     const body = req.method === "POST" ? ((await req.json().catch(() => ({}))) as Record<string, unknown>) : {};
     const action = String(body.action || pathAction || "").trim().toLowerCase();
 

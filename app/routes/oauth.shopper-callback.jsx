@@ -22,9 +22,11 @@ export const loader = async ({ request }) => {
   const url = new URL(request.url);
   const openerOrigin = parseValidOrigin(url.searchParams.get("opener_origin"));
   const oauthNonce = String(url.searchParams.get("oauth_nonce") || "").trim();
-  const widgetKey = String(url.searchParams.get("widget_key") || "").trim();
-  const deviceId = String(url.searchParams.get("device_id") || "").trim();
+  const publicId = String(url.searchParams.get("public_id") || "").trim();
   const shopDomain = String(url.searchParams.get("shop_domain") || "").trim();
+  const deviceId = String(url.searchParams.get("device_id") || "").trim();
+  const platform = String(url.searchParams.get("platform") || "shopify").trim();
+  const locale = String(url.searchParams.get("locale") || "pt-BR").trim();
   const tryonSessionId = String(url.searchParams.get("tryon_session_id") || "").trim();
   const agentic = url.searchParams.get("agentic") === "1";
 
@@ -41,7 +43,7 @@ export const loader = async ({ request }) => {
     "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${cspNonce}'; style-src 'unsafe-inline'; connect-src ${supabaseOrigin}; frame-ancestors 'none'; base-uri 'none'`,
   };
 
-  if (!openerOrigin || !oauthNonce || oauthNonce.length < 16 || !widgetKey) {
+  if (!openerOrigin || !oauthNonce || oauthNonce.length < 16 || !publicId || !shopDomain || !deviceId) {
     return new Response(
       `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Omafit</title></head><body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;color:#111827"><p>Sessão de login inválida. Feche esta janela e tente novamente.</p></body></html>`,
       { status: 400, headers: baseHeaders }
@@ -52,9 +54,11 @@ export const loader = async ({ request }) => {
     supabaseUrl: SUPABASE_URL,
     openerOrigin,
     oauthNonce,
-    widgetKey,
-    deviceId,
+    publicId,
     shopDomain,
+    deviceId,
+    platform,
+    locale,
     tryonSessionId,
     agentic,
   }).replace(/</g, "\\u003c");
@@ -94,17 +98,26 @@ export const loader = async ({ request }) => {
           throw new Error(errDesc || 'Token de acesso não recebido.');
         }
 
+        const consents = [
+          { purpose: 'account_profile_storage', granted: true, text_version: 'v1' }
+        ];
+        if (cfg.agentic) {
+          consents.push({ purpose: 'agentic_measurements_share', granted: true, text_version: 'v1' });
+        }
+
         const resp = await fetch(cfg.supabaseUrl + '/functions/v1/shopper-account', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             action: 'oauth-exchange',
             access_token: accessToken,
-            widget_key: cfg.widgetKey,
-            device_id: cfg.deviceId || undefined,
-            shop_domain: cfg.shopDomain || undefined,
-            tryon_session_id: cfg.tryonSessionId || undefined,
-            agentic_measurements_share: Boolean(cfg.agentic)
+            shop_domain: cfg.shopDomain,
+            public_id: cfg.publicId,
+            device_id: cfg.deviceId,
+            platform: cfg.platform,
+            locale: cfg.locale,
+            tryon_session_id: cfg.tryonSessionId || null,
+            consents: consents
           })
         });
         const data = await resp.json().catch(function () { return {}; });

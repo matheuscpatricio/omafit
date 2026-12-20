@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   buildShopperAccountConsents,
+  buildShopperOAuthPopupUrl,
   clearOpaqueShopperToken,
   isOpaqueShopperToken,
   normalizeShopperEmailInput,
   readOpaqueShopperToken,
-  requestShopperAccountOtp,
+  saveShopperEmailAsync,
   SHOPPER_SESSION_STORAGE_KEY,
   writeOpaqueShopperToken,
 } from './shopperAccount';
@@ -65,7 +66,27 @@ describe('shopperAccount utils (PR-C)', () => {
     ]);
   });
 
-  it('returns structured error without throwing on 429 rate limit or network failure', async () => {
+  it('builds Google and Apple popup OAuth URLs pointing to shopper-account oauth-callback', () => {
+    const url = new URL(
+      buildShopperOAuthPopupUrl({
+        provider: 'google',
+        shopDomain: 'arrascaneta-2.myshopify.com',
+        publicId: 'wgt_pub_123',
+        deviceId: 'dev_1',
+        platform: 'shopify',
+        locale: 'pt-BR',
+        agenticShareChecked: false,
+        openerOrigin: 'https://arrascaneta-2.myshopify.com',
+      }),
+    );
+    expect(url.pathname).toBe('/auth/v1/authorize');
+    expect(url.searchParams.get('provider')).toBe('google');
+    const redirect = new URL(url.searchParams.get('redirect_to') || '');
+    expect(redirect.pathname).toBe('/functions/v1/shopper-account/oauth-callback');
+    expect(redirect.searchParams.get('agentic')).toBe('0');
+  });
+
+  it('returns structured error without throwing on 429 rate limit during frictionless email save', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValueOnce({
@@ -75,11 +96,13 @@ describe('shopperAccount utils (PR-C)', () => {
       }),
     );
 
-    const rl = await requestShopperAccountOtp({
+    const rl = await saveShopperEmailAsync({
       shopDomain: 'arrascaneta-2.myshopify.com',
       publicId: 'wgt_pub_123',
       deviceId: 'dev_1',
       email: 'shopper@example.com',
+      consents: buildShopperAccountConsents({ agenticShareChecked: false, platform: 'shopify' }),
+      platform: 'shopify',
     });
     expect(rl.ok).toBe(false);
     expect(rl.status).toBe(429);

@@ -1,8 +1,11 @@
-import { getSupabaseFunctionHeaders, getSupabaseFunctionUrl } from './supabaseFunctions';
+import {
+  getSupabaseFunctionHeaders,
+  getSupabaseFunctionUrl,
+  getSupabaseProjectUrl,
+} from './supabaseFunctions';
 
 export const SHOPPER_SESSION_STORAGE_KEY = 'omafit_shopper_session_token_v1';
 export const SHOPPER_ACCOUNT_TIMEOUT_MS = 10_000;
-export const SHOPPER_OTP_RESEND_COOLDOWN_SECONDS = 60;
 
 export type ShopperConsentScope =
   | 'account_profile_storage'
@@ -27,12 +30,10 @@ export interface ShopperSessionSummary {
   verified?: boolean;
 }
 
-export interface DerivedShopperConsent {
-  scope: ShopperConsentScope;
-  shop_domain: string | null;
-  status: 'granted' | 'revoked';
-  consent_version: string;
-  updated_at: string;
+export interface ShopperAuthProviders {
+  google: boolean;
+  apple: boolean;
+  email: boolean;
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -98,10 +99,6 @@ export function clearOpaqueShopperToken(): void {
   }
 }
 
-/**
- * Builds granular consent records for verify-otp.
- * `agentic_measurements_share` is ONLY included when explicitly checked (never defaulted to true).
- */
 export function buildShopperAccountConsents(params: {
   agenticShareChecked: boolean;
   platform: 'shopify' | 'nuvemshop' | 'vtex' | 'omafit';
@@ -127,6 +124,35 @@ export function buildShopperAccountConsents(params: {
     });
   }
   return list;
+}
+
+/** Builds the Supabase Auth OAuth authorize URL for popup login (Google / Apple). */
+export function buildShopperOAuthPopupUrl(params: {
+  provider: 'google' | 'apple';
+  shopDomain: string;
+  publicId: string;
+  deviceId: string;
+  platform: 'shopify' | 'nuvemshop';
+  locale: string;
+  agenticShareChecked: boolean;
+  tryonSessionId?: string | null;
+  openerOrigin?: string;
+}): string {
+  const supabaseUrl = getSupabaseProjectUrl().replace(/\/$/, '');
+  const callback = new URL(`${supabaseUrl}/functions/v1/shopper-account/oauth-callback`);
+  callback.searchParams.set('shop_domain', params.shopDomain);
+  callback.searchParams.set('public_id', params.publicId);
+  callback.searchParams.set('device_id', params.deviceId);
+  callback.searchParams.set('platform', params.platform);
+  callback.searchParams.set('locale', params.locale);
+  callback.searchParams.set('agentic', params.agenticShareChecked ? '1' : '0');
+  if (params.tryonSessionId) callback.searchParams.set('tryon_session_id', params.tryonSessionId);
+  if (params.openerOrigin) callback.searchParams.set('opener_origin', params.openerOrigin);
+
+  const authUrl = new URL(`${supabaseUrl}/auth/v1/authorize`);
+  authUrl.searchParams.set('provider', params.provider);
+  authUrl.searchParams.set('redirect_to', callback.toString());
+  return authUrl.toString();
 }
 
 async function postShopperAccount<T>(
@@ -170,6 +196,14 @@ async function postShopperAccount<T>(
   }
 }
 
+export async function fetchShopperAuthProviders(): Promise<ShopperAuthProviders> {
+  const res = await postShopperAccount<{ ok: boolean; providers?: ShopperAuthProviders }>({
+    action: 'providers',
+  });
+  if (res.ok && res.data?.providers) return res.data.providers;
+  return { google: true, apple: false, email: true };
+}
+
 export async function checkShopperAccountSession(params: {
   sessionToken: string;
   shopDomain: string;
@@ -182,7 +216,6 @@ export async function checkShopperAccountSession(params: {
     ok: boolean;
     authenticated: boolean;
     shopper?: ShopperSessionSummary;
-    consents?: DerivedShopperConsent[];
   }>(
     {
       action: 'session',
@@ -194,33 +227,11 @@ export async function checkShopperAccountSession(params: {
   );
 }
 
-export async function requestShopperAccountOtp(params: {
+export async function saveShopperEmailAsync(params: {
   shopDomain: string;
   publicId: string;
   deviceId: string;
   email: string;
-}) {
-  return postShopperAccount<{
-    ok: boolean;
-    status: string;
-    cooldown_seconds?: number;
-    message?: string;
-    retry_after_seconds?: number;
-  }>({
-    action: 'request-otp',
-    shop_domain: params.shopDomain,
-    public_id: params.publicId,
-    device_id: params.deviceId,
-    email: params.email,
-  });
-}
-
-export async function verifyShopperAccountOtp(params: {
-  shopDomain: string;
-  publicId: string;
-  deviceId: string;
-  email: string;
-  code: string;
   consents: ShopperConsentInput[];
   tryonSessionId?: string | null;
   locale?: string;
@@ -229,17 +240,14 @@ export async function verifyShopperAccountOtp(params: {
   return postShopperAccount<{
     ok: boolean;
     status: string;
-    session_token?: string;
-    expires_at?: string;
-    shopper?: ShopperSessionSummary;
-    consents?: DerivedShopperConsent[];
+    email_masked?: string;
+    message?: string;
   }>({
-    action: 'verify-otp',
+    action: 'save-email',
     shop_domain: params.shopDomain,
     public_id: params.publicId,
     device_id: params.deviceId,
     email: params.email,
-    token: params.code,
     consents: params.consents,
     locale: params.locale || 'pt-BR',
     platform: params.platform,

@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import {
   buildShopperAccountConsents,
+  buildShopperOAuthPopupUrl,
+  fetchShopperAuthProviders,
+  isOpaqueShopperToken,
   normalizeShopperEmailInput,
-  requestShopperAccountOtp,
-  SHOPPER_OTP_RESEND_COOLDOWN_SECONDS,
-  verifyShopperAccountOtp,
+  saveShopperEmailAsync,
   writeOpaqueShopperToken,
+  type ShopperAuthProviders,
   type ShopperSessionSummary,
 } from '../utils/shopperAccount';
 
@@ -18,10 +20,8 @@ export interface ShopperAccountPromptProps {
   platform: 'shopify' | 'nuvemshop';
   tryonSessionId?: string | null;
   verifiedShopper: ShopperSessionSummary | null;
-  resultReady?: boolean;
   onVerified: (shopper: ShopperSessionSummary, opaqueToken: string) => void;
   onSkip: () => void;
-  onRevealResult?: () => void;
 }
 
 const COPY = {
@@ -29,78 +29,66 @@ const COPY = {
     welcomeBack: (email: string) => `Bem-vindo de volta, ${email}`,
     welcomeSub: 'Suas medidas serão vinculadas automaticamente à sua conta Omafit.',
     title: 'Salve suas medidas na sua conta Omafit',
-    subtitle: 'Use seu e-mail para guardar seu perfil e receber um código de 6 dígitos.',
+    subtitle: 'Entre em 1 clique sem sair desta página ou salve só com seu e-mail.',
+    continueGoogle: 'Continuar com Google',
+    continueApple: 'Continuar com Apple',
+    orEmail: 'ou salve com seu e-mail',
     emailPlaceholder: 'seu@email.com',
     agenticLabel:
       'Autorizo a Omafit a compartilhar minhas medidas com agentes de compra que eu usar (compras agênticas). Posso revogar quando quiser.',
-    sendCode: 'Enviar código',
-    sending: 'Enviando...',
+    saveEmail: 'Salvar',
+    saving: 'Salvando...',
     skip: 'Continuar sem salvar',
-    otpSent: 'Enviamos um código de 6 dígitos se o e-mail for válido.',
-    otpPlaceholder: 'Código de 6 dígitos',
-    verify: 'Confirmar código',
-    verifying: 'Confirmando...',
-    resend: 'Reenviar código',
-    resendWait: (s: number) => `Reenviar em ${s}s`,
-    verifiedDone: 'Conta verificada! Suas medidas foram salvas.',
-    resultReadyBanner: 'Seu resultado já está pronto!',
-    revealResult: 'Ver meu resultado',
+    savedPending: (email: string) =>
+      `Medidas salvas para ${email}! Enviamos um link de confirmação por e-mail para você ativar sua conta quando quiser.`,
     errInvalidEmail: 'Digite um e-mail válido.',
     errDisposable: 'Use um e-mail pessoal ou profissional (e-mails descartáveis não são aceitos).',
     errRateLimit: 'Muitas tentativas seguidas. Aguarde alguns minutos ou continue sem salvar.',
-    errInvalidCode: 'Código inválido ou expirado. Tente novamente.',
+    errPopup: 'Não foi possível abrir o login agora. Você pode salvar com e-mail ou continuar sem salvar.',
     errNetwork: 'Não foi possível conectar agora. Tente novamente ou continue sem salvar.',
   },
   en: {
     welcomeBack: (email: string) => `Welcome back, ${email}`,
     welcomeSub: 'Your measurements will be linked automatically to your Omafit account.',
     title: 'Save your measurements to your Omafit account',
-    subtitle: 'Enter your email to save your profile and receive a 6-digit verification code.',
+    subtitle: 'Sign in with 1 click without leaving this page, or save with your email.',
+    continueGoogle: 'Continue with Google',
+    continueApple: 'Continue with Apple',
+    orEmail: 'or save with email',
     emailPlaceholder: 'you@email.com',
     agenticLabel:
       'I authorize Omafit to share my measurements with shopping agents I use (agentic shopping). I can revoke this anytime.',
-    sendCode: 'Send code',
-    sending: 'Sending...',
+    saveEmail: 'Save',
+    saving: 'Saving...',
     skip: 'Continue without saving',
-    otpSent: 'We sent a 6-digit code if the email is valid.',
-    otpPlaceholder: '6-digit code',
-    verify: 'Verify code',
-    verifying: 'Verifying...',
-    resend: 'Resend code',
-    resendWait: (s: number) => `Resend in ${s}s`,
-    verifiedDone: 'Account verified! Your measurements were saved.',
-    resultReadyBanner: 'Your try-on result is ready!',
-    revealResult: 'View my result',
+    savedPending: (email: string) =>
+      `Measurements saved for ${email}! We sent a confirmation link to your inbox to activate your account anytime.`,
     errInvalidEmail: 'Please enter a valid email address.',
     errDisposable: 'Please use a regular email address (disposable emails are not allowed).',
     errRateLimit: 'Too many attempts. Please wait a few minutes or continue without saving.',
-    errInvalidCode: 'Invalid or expired code. Please try again.',
+    errPopup: 'Could not open sign-in popup right now. Save with email or continue without saving.',
     errNetwork: 'Could not connect right now. Try again or continue without saving.',
   },
   es: {
     welcomeBack: (email: string) => `Bienvenido de nuevo, ${email}`,
     welcomeSub: 'Tus medidas se vincularán automáticamente a tu cuenta Omafit.',
     title: 'Guarda tus medidas en tu cuenta Omafit',
-    subtitle: 'Usa tu correo para guardar tu perfil y recibir un código de 6 dígitos.',
+    subtitle: 'Inicia sesión en 1 clic sin salir de esta página o guarda solo con tu correo.',
+    continueGoogle: 'Continuar con Google',
+    continueApple: 'Continuar con Apple',
+    orEmail: 'o guarda con tu correo',
     emailPlaceholder: 'tu@correo.com',
     agenticLabel:
       'Autorizo a Omafit a compartir mis medidas con agentes de compra que yo use (compras agénticas). Puedo revocarlo cuando quiera.',
-    sendCode: 'Enviar código',
-    sending: 'Enviando...',
+    saveEmail: 'Guardar',
+    saving: 'Guardando...',
     skip: 'Continuar sin guardar',
-    otpSent: 'Enviamos un código de 6 dígitos si el correo es válido.',
-    otpPlaceholder: 'Código de 6 dígitos',
-    verify: 'Confirmar código',
-    verifying: 'Confirmando...',
-    resend: 'Reenviar código',
-    resendWait: (s: number) => `Reenviar en ${s}s`,
-    verifiedDone: '¡Cuenta verificada! Tus medidas fueron guardadas.',
-    resultReadyBanner: '¡Tu resultado ya está listo!',
-    revealResult: 'Ver mi resultado',
+    savedPending: (email: string) =>
+      `¡Medidas guardadas para ${email}! Enviamos un enlace de confirmación a tu correo para activar tu cuenta cuando quieras.`,
     errInvalidEmail: 'Ingresa un correo válido.',
     errDisposable: 'Usa un correo habitual (no se aceptan correos desechables).',
     errRateLimit: 'Demasiados intentos. Espera unos minutos o continúa sin guardar.',
-    errInvalidCode: 'Código inválido o vencido. Intenta de nuevo.',
+    errPopup: 'No pudimos abrir el inicio de sesión ahora. Guarda con correo o continúa sin guardar.',
     errNetwork: 'No pudimos conectar ahora. Intenta de nuevo o continúa sin guardar.',
   },
 } as const;
@@ -114,25 +102,50 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
   platform,
   tryonSessionId,
   verifiedShopper,
-  resultReady = false,
   onVerified,
   onSkip,
-  onRevealResult,
 }) => {
   const c = COPY[language] || COPY.pt;
+  const [providers, setProviders] = useState<ShopperAuthProviders>({
+    google: true,
+    apple: false,
+    email: true,
+  });
   const [email, setEmail] = useState('');
   const [agenticShare, setAgenticShare] = useState(false); // Unchecked by default (AC-2)
-  const [stage, setStage] = useState<'email' | 'otp' | 'verified'>('email');
-  const [otpCode, setOtpCode] = useState('');
+  const [savedEmailMasked, setSavedEmailMasked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [cooldown, setCooldown] = useState(0);
 
   useEffect(() => {
-    if (cooldown <= 0) return;
-    const id = setInterval(() => setCooldown((s) => (s > 1 ? s - 1 : 0)), 1000);
-    return () => clearInterval(id);
-  }, [cooldown]);
+    let active = true;
+    fetchShopperAuthProviders().then((p) => {
+      if (active) setProviders(p);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'omafit-shopper-oauth-complete') {
+        const token = event.data.session_token;
+        const shopper = event.data.shopper as ShopperSessionSummary | undefined;
+        if (isOpaqueShopperToken(token) && shopper) {
+          writeOpaqueShopperToken(token);
+          setBusy(false);
+          setErrorMsg(null);
+          onVerified(shopper, token);
+        }
+      } else if (event.data?.type === 'omafit-shopper-oauth-error') {
+        setBusy(false);
+        setErrorMsg(c.errPopup);
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [c.errPopup, onVerified]);
 
   if (verifiedShopper) {
     return (
@@ -148,7 +161,47 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
     );
   }
 
-  const handleRequestOtp = async (e?: React.FormEvent) => {
+  if (savedEmailMasked) {
+    return (
+      <div
+        className="mt-4 mx-auto max-w-md rounded-xl border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-left"
+        data-testid="shopper-account-saved-pending"
+      >
+        <p className="text-xs font-medium text-emerald-900">{c.savedPending(savedEmailMasked)}</p>
+      </div>
+    );
+  }
+
+  const handleOAuthPopup = (provider: 'google' | 'apple') => {
+    setErrorMsg(null);
+    const url = buildShopperOAuthPopupUrl({
+      provider,
+      shopDomain,
+      publicId,
+      deviceId,
+      platform,
+      locale: language === 'en' ? 'en-US' : language === 'es' ? 'es-ES' : 'pt-BR',
+      agenticShareChecked: agenticShare,
+      tryonSessionId,
+      openerOrigin: typeof window !== 'undefined' ? window.location.origin : '*',
+    });
+    const w = 500;
+    const h = 640;
+    const left = Math.max(0, Math.round((window.screen.width - w) / 2));
+    const top = Math.max(0, Math.round((window.screen.height - h) / 2));
+    const popup = window.open(
+      url,
+      `omafit_oauth_${provider}`,
+      `width=${w},height=${h},left=${left},top=${top},resizable=yes,scrollbars=yes`,
+    );
+    if (!popup) {
+      setErrorMsg(c.errPopup);
+      return;
+    }
+    setBusy(true);
+  };
+
+  const handleSaveEmail = async (e?: React.FormEvent) => {
     e?.preventDefault();
     setErrorMsg(null);
     const normalized = normalizeShopperEmailInput(email);
@@ -156,12 +209,21 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
       setErrorMsg(c.errInvalidEmail);
       return;
     }
+
     setBusy(true);
-    const res = await requestShopperAccountOtp({
+    const consents = buildShopperAccountConsents({
+      agenticShareChecked: agenticShare,
+      platform,
+    });
+    const res = await saveShopperEmailAsync({
       shopDomain,
       publicId,
       deviceId,
       email: normalized,
+      consents,
+      tryonSessionId,
+      locale: language === 'en' ? 'en-US' : language === 'es' ? 'es-ES' : 'pt-BR',
+      platform,
     });
     setBusy(false);
 
@@ -178,88 +240,87 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
       return;
     }
 
-    setStage('otp');
-    setCooldown(res.data?.cooldown_seconds || SHOPPER_OTP_RESEND_COOLDOWN_SECONDS);
+    setSavedEmailMasked(res.data?.email_masked || normalized);
   };
 
-  const handleVerifyOtp = async (e?: React.FormEvent) => {
-    e?.preventDefault();
-    setErrorMsg(null);
-    const normalized = normalizeShopperEmailInput(email);
-    const cleanCode = otpCode.replace(/\D/g, '');
-    if (!normalized || cleanCode.length < 6) {
-      setErrorMsg(c.errInvalidCode);
-      return;
-    }
-
-    setBusy(true);
-    const consents = buildShopperAccountConsents({
-      agenticShareChecked: agenticShare,
-      platform,
-    });
-    const res = await verifyShopperAccountOtp({
-      shopDomain,
-      publicId,
-      deviceId,
-      email: normalized,
-      code: cleanCode,
-      consents,
-      tryonSessionId,
-      locale: language === 'en' ? 'en-US' : language === 'es' ? 'es-ES' : 'pt-BR',
-      platform,
-    });
-    setBusy(false);
-
-    if (!res.ok || !res.data?.session_token || !res.data?.shopper) {
-      if (res.status === 401 || res.errorCode === 'invalid_or_expired_code') {
-        setErrorMsg(c.errInvalidCode);
-      } else {
-        setErrorMsg(c.errNetwork);
-      }
-      return;
-    }
-
-    writeOpaqueShopperToken(res.data.session_token);
-    setStage('verified');
-    onVerified(res.data.shopper, res.data.session_token);
-  };
+  const hasSocial = providers.google || providers.apple;
 
   return (
     <div
       className="mt-4 mx-auto w-full max-w-md rounded-xl border border-gray-200 bg-white p-4 text-left shadow-sm"
       data-testid="shopper-account-prompt"
     >
-      {resultReady && onRevealResult ? (
-        <div className="mb-3 flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2">
-          <span className="text-xs font-medium text-emerald-900">{c.resultReadyBanner}</span>
-          <button
-            type="button"
-            onClick={onRevealResult}
-            className="shrink-0 rounded-md px-2.5 py-1 text-xs font-semibold text-white"
-            style={{ backgroundColor: primaryColor }}
-          >
-            {c.revealResult}
-          </button>
+      <div className="space-y-3">
+        <div>
+          <h4 className="text-sm font-semibold text-gray-900">{c.title}</h4>
+          <p className="text-xs text-gray-600 mt-0.5">{c.subtitle}</p>
         </div>
-      ) : null}
 
-      {stage === 'verified' ? (
-        <p className="text-sm font-medium text-emerald-800">{c.verifiedDone}</p>
-      ) : stage === 'email' ? (
-        <form onSubmit={handleRequestOtp} className="space-y-3">
-          <div>
-            <h4 className="text-sm font-semibold text-gray-900">{c.title}</h4>
-            <p className="text-xs text-gray-600 mt-0.5">{c.subtitle}</p>
+        {hasSocial ? (
+          <div className="flex flex-col gap-2">
+            {providers.google ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleOAuthPopup('google')}
+                className="flex w-full items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-gray-800 hover:bg-gray-50 disabled:opacity-60"
+                data-testid="shopper-oauth-google"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                  <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+                </svg>
+                <span>{c.continueGoogle}</span>
+              </button>
+            ) : null}
+            {providers.apple ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleOAuthPopup('apple')}
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-black px-3 py-2 text-xs font-semibold text-white hover:bg-gray-900 disabled:opacity-60"
+                data-testid="shopper-oauth-apple"
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z"/>
+                </svg>
+                <span>{c.continueApple}</span>
+              </button>
+            ) : null}
           </div>
-          <input
-            type="email"
-            autoComplete="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder={c.emailPlaceholder}
-            disabled={busy}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-gray-500 focus:outline-none"
-          />
+        ) : null}
+
+        {hasSocial ? (
+          <div className="flex items-center gap-2">
+            <div className="h-px flex-1 bg-gray-200" />
+            <span className="text-[11px] text-gray-500">{c.orEmail}</span>
+            <div className="h-px flex-1 bg-gray-200" />
+          </div>
+        ) : null}
+
+        <form onSubmit={handleSaveEmail} className="space-y-3">
+          <div className="flex gap-2">
+            <input
+              type="email"
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder={c.emailPlaceholder}
+              disabled={busy}
+              className="flex-1 min-w-0 rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-gray-500 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={busy}
+              className="shrink-0 rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:opacity-60"
+              style={{ backgroundColor: primaryColor }}
+            >
+              {busy ? c.saving : c.saveEmail}
+            </button>
+          </div>
+
           <label className="flex items-start gap-2 text-xs text-gray-700 cursor-pointer select-none">
             <input
               type="checkbox"
@@ -271,67 +332,18 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
             />
             <span>{c.agenticLabel}</span>
           </label>
+
           {errorMsg ? <p className="text-xs text-red-600">{errorMsg}</p> : null}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
-            <button
-              type="submit"
-              disabled={busy}
-              className="flex-1 rounded-lg px-3 py-2 text-xs font-semibold text-white disabled:opacity-60"
-              style={{ backgroundColor: primaryColor }}
-            >
-              {busy ? c.sending : c.sendCode}
-            </button>
-            <button
-              type="button"
-              onClick={onSkip}
-              className="rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50"
-            >
-              {c.skip}
-            </button>
-          </div>
-        </form>
-      ) : (
-        <form onSubmit={handleVerifyOtp} className="space-y-3">
-          <p className="text-xs font-medium text-gray-800">{c.otpSent}</p>
-          <input
-            type="text"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={8}
-            value={otpCode}
-            onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 8))}
-            placeholder={c.otpPlaceholder}
-            disabled={busy}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-center text-base font-mono tracking-widest text-gray-900 focus:border-gray-500 focus:outline-none"
-          />
-          {errorMsg ? <p className="text-xs text-red-600">{errorMsg}</p> : null}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-            <button
-              type="submit"
-              disabled={busy}
-              className="flex-1 rounded-lg px-3 py-2 text-xs font-semibold text-white disabled:opacity-60"
-              style={{ backgroundColor: primaryColor }}
-            >
-              {busy ? c.verifying : c.verify}
-            </button>
-            <button
-              type="button"
-              disabled={busy || cooldown > 0}
-              onClick={() => handleRequestOtp()}
-              className="rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-gray-700 disabled:opacity-50"
-            >
-              {cooldown > 0 ? c.resendWait(cooldown) : c.resend}
-            </button>
-          </div>
+
           <button
             type="button"
             onClick={onSkip}
-            className="w-full text-center text-xs text-gray-500 underline hover:text-gray-700"
+            className="w-full rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-50"
           >
             {c.skip}
           </button>
         </form>
-      )}
+      </div>
     </div>
   );
 };

@@ -1,4 +1,5 @@
 export { headers } from "../security-headers.js";
+import { normalizeShopHost, shopRowMatchesStore } from "../admin-shop-scope.server.js";
 import { authenticate } from "../shopify.server";
 import { syncBillingFromShopify, writeBillingToSupabase } from "../billing-sync.server";
 import { normalizeShopifyPlanKey, PLAN_IMAGES, PLAN_PRICE_EXTRA } from "../billing-plans.server.js";
@@ -29,16 +30,15 @@ export const loader = async ({ request }) => {
     const { admin, session } = await authenticate.admin(request);
 
     const url = new URL(request.url);
-    const requestedShop = (url.searchParams.get("shop") || "").trim();
-    const sessionShop = String(session?.shop || "").trim();
-    const shop = sessionShop || requestedShop;
+    const requestedShop = normalizeShopHost(url.searchParams.get("shop"));
+    const shop = normalizeShopHost(session?.shop);
     if (!shop) {
-      return Response.json({ error: "shop is required" }, { status: 400 });
+      return Response.json({ error: "shop is required" }, { status: 401 });
     }
-    if (requestedShop && sessionShop && requestedShop !== sessionShop) {
+    if (requestedShop && requestedShop !== shop) {
       console.warn("[api.shopify-shop] Ignoring mismatched shop query param", {
         requestedShop,
-        sessionShop,
+        sessionShop: shop,
       });
     }
 
@@ -59,52 +59,41 @@ export const loader = async ({ request }) => {
     };
 
     const fetchShopRow = async () => {
-      for (const identifierKey of SHOP_IDENTIFIER_COLUMNS) {
-        const response = await fetchWithTimeout(
-          `${supabaseUrl}/rest/v1/shopify_shops?${identifierKey}=eq.${encodeURIComponent(shop)}&select=*`,
-          { headers },
-        );
+      const lookups = [
+        ...SHOP_IDENTIFIER_COLUMNS.map(
+          (identifierKey) =>
+            `${supabaseUrl}/rest/v1/shopify_shops?${identifierKey}=eq.${encodeURIComponent(shop)}&select=*&limit=1`,
+        ),
+        `${supabaseUrl}/rest/v1/shopify_shops?store_url=eq.${encodeURIComponent(`https://${shop}`)}&select=*&limit=1`,
+        `${supabaseUrl}/rest/v1/shopify_shops?store_url=eq.${encodeURIComponent(shop)}&select=*&limit=1`,
+      ];
+
+      for (const lookupUrl of lookups) {
+        const response = await fetchWithTimeout(lookupUrl, { headers });
         if (response.ok) {
           const data = await response.json();
-          if (Array.isArray(data) && data.length > 0) return data[0];
+          const row = Array.isArray(data) ? data[0] : null;
+          if (row && shopRowMatchesStore(row, shop)) return row;
           continue;
         }
         const body = await response.text().catch(() => "");
         const normalized = normalizeUpstreamError(body, `Failed to fetch shopify_shops (${response.status})`);
-        // Se a coluna não existir no schema, tenta a próxima.
         if (normalized.includes("column") || normalized.includes("Could not find")) {
           continue;
         }
+        throw new Error(normalized);
       }
 
-      // Fallback: leitura ampla para schema legado (ex.: coluna store_url).
-      const fallbackRes = await fetchWithTimeout(
-        `${supabaseUrl}/rest/v1/shopify_shops?select=*&limit=200&order=updated_at.desc`,
-        { headers },
-      );
-      if (!fallbackRes.ok) {
-        const body = await fallbackRes.text().catch(() => "");
-        throw new Error(normalizeUpstreamError(body, `Failed to fetch shopify_shops (${fallbackRes.status})`));
-      }
-      const rows = await fallbackRes.json();
-      if (!Array.isArray(rows) || rows.length === 0) return null;
-      const shopLower = shop.toLowerCase();
-      return (
-        rows.find((row) =>
-          [row?.shop_domain, row?.shop, row?.domain, row?.store_url]
-            .filter(Boolean)
-            .map((v) => String(v).toLowerCase())
-            .some((v) => v.includes(shopLower)),
-        ) || null
-      );
+      return null;
     };
 
     let shopRow = null;
     try {
       shopRow = await fetchShopRow();
     } catch (readErr) {
+      console.error("[api.shopify-shop] read failed:", readErr);
       return Response.json(
-        { error: readErr?.message || "Failed to fetch shopify_shops", status: 502 },
+        { error: "Failed to fetch shopify_shops" },
         { status: 502 },
       );
     }

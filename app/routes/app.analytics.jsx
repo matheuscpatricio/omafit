@@ -372,123 +372,20 @@ export default function AnalyticsPage() {
           );
           if (sessionsRes.ok) {
             const fetchedData = await sessionsRes.json();
-            const byShop = fetchedData.filter((r) => r.shop_domain === shopDomain || !r.shop_domain);
+            const byShop = fetchedData.filter(
+              (r) => r.shop_domain && String(r.shop_domain).toLowerCase() === shopDomain.toLowerCase(),
+            );
             if (byShop.length > 0) {
               sessionsData = byShop;
               console.log(`[Analytics] Found ${sessionsData.length} sessions in session_analytics (fallback shop_domain)`);
-            } else if (fetchedData.length > 0) {
-              sessionsData = fetchedData;
-              console.log(`[Analytics] Using all ${fetchedData.length} from session_analytics (fallback)`);
             }
           }
         } catch (err) {
           console.warn(`[Analytics] Error querying session_analytics:`, err);
         }
-        // tryon_sessions: sem user_id/shop_domain na URL para evitar 400 se colunas não existirem
-        if (sessionsData.length === 0) {
-          try {
-            let sessionsRes = await fetch(
-              `${supabaseUrl}/rest/v1/tryon_sessions?select=*&order=session_start_time.desc&limit=500`,
-              {
-                headers: {
-                  apikey: supabaseKey,
-                  Authorization: `Bearer ${supabaseKey}`,
-                  'Content-Type': 'application/json'
-                }
-              }
-            );
-            if (sessionsRes.ok) {
-              const fetchedData = await sessionsRes.json();
-              const byShop = fetchedData.filter((r) => r.shop_domain === shopDomain || r.user_id === userId || (!r.shop_domain && !r.user_id));
-              if (byShop.length > 0) {
-                sessionsData = byShop;
-                console.log(`[Analytics] Found ${sessionsData.length} sessions in tryon_sessions (fallback)`);
-              } else if (fetchedData.length > 0) {
-                sessionsData = fetchedData;
-                console.log(`[Analytics] Using all ${fetchedData.length} from tryon_sessions (no shop filter)`);
-              }
-            }
-          } catch (err) {
-            console.warn(`[Analytics] Error querying tryon_sessions:`, err);
-          }
-        }
       }
 
-      // Último fallback: buscar session_analytics sem filtros (pode retornar 0 por RLS)
-      if (sessionsData.length === 0) {
-        console.log('[Analytics] No sessions from API or filtered Supabase, trying unfiltered session_analytics...');
-        try {
-          const sessionsRes = await fetch(
-            `${supabaseUrl}/rest/v1/session_analytics?select=*&order=created_at.desc&limit=100`,
-            {
-              headers: {
-                apikey: supabaseKey,
-                Authorization: `Bearer ${supabaseKey}`,
-                'Content-Type': 'application/json'
-              }
-            }
-          );
-          if (sessionsRes.ok) {
-            const allData = await sessionsRes.json();
-            console.log(`[Analytics] Table session_analytics exists with ${allData.length} total records`);
-            if (allData.length > 0) {
-              const sampleRecord = allData[0];
-              console.log(`[Analytics] Sample data from session_analytics:`, {
-                firstRecord: sampleRecord,
-                columns: Object.keys(sampleRecord || {}),
-                hasUserId: allData.some(r => r.user_id),
-                hasShopDomain: allData.some(r => r.shop_domain),
-                userIds: [...new Set(allData.map(r => r.user_id).filter(Boolean))],
-                shopDomains: [...new Set(allData.map(r => r.shop_domain).filter(Boolean))],
-                sampleUserId: sampleRecord?.user_id,
-                sampleShopDomain: sampleRecord?.shop_domain,
-                sampleGender: sampleRecord?.gender,
-                sampleCollectionHandle: sampleRecord?.collection_handle
-              });
-              const matchingData = allData.filter(session => {
-                const matchesUserId = userId && session.user_id &&
-                  (String(session.user_id).toLowerCase() === String(userId).toLowerCase());
-                const matchesShopDomain = session.shop_domain &&
-                  session.shop_domain.toLowerCase() === shopDomain.toLowerCase();
-                return matchesUserId || matchesShopDomain;
-              });
-              console.log(`[Analytics] Matching check:`, {
-                totalRecords: allData.length,
-                matchingCount: matchingData.length,
-                searchUserId: userId,
-                searchShopDomain: shopDomain,
-                foundUserIds: [...new Set(allData.map(r => String(r.user_id)).filter(Boolean))],
-                foundShopDomains: [...new Set(allData.map(r => r.shop_domain).filter(Boolean))],
-                sampleSession: allData[0] ? {
-                  user_id: allData[0].user_id,
-                  shop_domain: allData[0].shop_domain,
-                  gender: allData[0].gender,
-                  collection_handle: allData[0].collection_handle
-                } : null
-              });
-              if (matchingData.length > 0) {
-                sessionsData = matchingData;
-                console.log(`[Analytics] ✅ Found ${sessionsData.length} matching sessions in session_analytics (without date filter)`);
-              } else if (allData.length > 0) {
-                sessionsData = allData;
-                console.log(`[Analytics] ⚠️ No exact match found, but using all ${allData.length} records for analysis`);
-              } else {
-                console.log(`[Analytics] ⚠️ No exact match found and no data available.`);
-              }
-            } else {
-              console.log(`[Analytics] Table session_analytics exists but is empty`);
-            }
-          } else {
-            const errorText = await sessionsRes.text().catch(() => '');
-            console.log(`[Analytics] Cannot access session_analytics:`, sessionsRes.status, sessionsRes.statusText, errorText);
-          }
-        } catch (err) {
-          console.warn('[Analytics] Error accessing session_analytics:', err);
-        }
-      }
-
-      // Se ainda não encontrou e há dados em tryon_sessions, tenta buscar user_measurements e combinar
-      if (sessionsData.length === 0) {
+      if (sessionsData.length === 0 && userId) {
         console.log('[Analytics] Trying to fetch from tryon_sessions + user_measurements...');
         try {
           // Busca tryon_sessions com user_id ou relacionado
@@ -509,7 +406,9 @@ export default function AnalyticsPage() {
             
             if (tryonSessions.length > 0) {
               // Busca user_measurements para cada sessão
-              const sessionIds = tryonSessions.map(s => s.id).filter(Boolean);
+              const sessionIds = tryonSessions
+                .map((s) => s.id)
+                .filter((id) => /^[A-Za-z0-9_-]{1,80}$/.test(String(id || "")));
               if (sessionIds.length > 0) {
                 const measurementsRes = await fetch(
                   `${supabaseUrl}/rest/v1/user_measurements?tryon_session_id=in.(${sessionIds.join(',')})&select=*`,

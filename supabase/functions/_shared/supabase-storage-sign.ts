@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.49.1";
 import { uploadWhatsappMedia } from "./meta-whatsapp.ts";
 
-const SIGNED_URL_TTL_SECONDS = 3600;
+const SIGNED_URL_TTL_SECONDS = 1800;
 /** TTL curto para a Meta baixar a imagem no envio WhatsApp (~15 min). */
 export const META_WHATSAPP_IMAGE_TTL_SECONDS = 900;
 

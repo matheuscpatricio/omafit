@@ -1,19 +1,18 @@
 /* eslint-env node */
 /**
- * Reconstrói a cópia da vitrine embutida a partir do omafit-widget (branch main).
- * Não altera o repositório omafit-widget.
+ * Reconstrói a cópia da vitrine a partir de storefront-widget/ neste repositório.
+ * Não clona e não altera omafit-widget.
  *
  * Uso:
  *   VITE_OMAFIT_APP_URL=https://omafit-production.up.railway.app \
- *   VITE_OMAFIT_WIDGET_HMAC_SECRET='o mesmo valor do build do Netlify' \
+ *   VITE_OMAFIT_WIDGET_HMAC_SECRET='o mesmo valor já usado no bundle publicado' \
  *   npm run sync:storefront-widget
- *
- * Opcional:
- *   OMAFIT_WIDGET_DIR=/caminho/do/clone   (se omitido, clona em um diretório temporário)
- *   OMAFIT_WIDGET_REF=main
  *
  * Saída: extensions/omafit-theme/assets/omafit-storefront*.js|css
  *        scripts/storefront-widget.manifest.json
+ *
+ * O PR que tira o segredo HMAC do bundle também edita este script. No rebase,
+ * mantenha a compilação desta pasta e o passo que remove o segredo.
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -23,46 +22,42 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
+const storefrontRoot = path.join(repoRoot, "storefront-widget");
 const assetDir = path.join(repoRoot, "extensions", "omafit-theme", "assets");
 const outDir = path.join(os.tmpdir(), "omafit-storefront-dist");
-const widgetRepo = "https://github.com/matheuscpatricio/omafit-widget.git";
-const ref = process.env.OMAFIT_WIDGET_REF || "main";
+const vendoredFromCommit = "6b8f690a8af0eb7376560d97b8819e1b8693535c";
 
 function run(cmd, args, cwd) {
   execFileSync(cmd, args, { cwd, stdio: "inherit", env: process.env });
 }
 
-function resolveWidgetDir() {
-  if (process.env.OMAFIT_WIDGET_DIR) {
-    return path.resolve(process.env.OMAFIT_WIDGET_DIR);
-  }
-  const dest = path.join(os.tmpdir(), "omafit-widget-sync");
-  fs.rmSync(dest, { recursive: true, force: true });
-  run("git", ["clone", "--depth", "1", "--branch", ref, widgetRepo, dest]);
-  return dest;
+if (!fs.existsSync(path.join(storefrontRoot, "src", "components", "WidgetPage.tsx"))) {
+  throw new Error("Fonte da vitrine ausente em storefront-widget/src.");
 }
 
 if (!process.env.VITE_OMAFIT_APP_URL || !process.env.VITE_OMAFIT_WIDGET_HMAC_SECRET) {
   console.warn(
-    "[sync-storefront-widget] Defina VITE_OMAFIT_APP_URL e VITE_OMAFIT_WIDGET_HMAC_SECRET com os mesmos valores do build do Netlify. Sem o segredo, a busca do catálogo no provador não assina igual à versão publicada.",
+    "[sync-storefront-widget] Defina VITE_OMAFIT_APP_URL e VITE_OMAFIT_WIDGET_HMAC_SECRET com os mesmos valores do bundle já publicado. Sem o segredo, a busca do catálogo no provador não assina igual à versão que está na loja.",
   );
 }
 
-const widgetDir = resolveWidgetDir();
-const commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: widgetDir, encoding: "utf8" }).trim();
-console.log("[sync-storefront-widget] fonte", commit);
-
-if (!fs.existsSync(path.join(widgetDir, "node_modules", "vite"))) {
-  run("npm", ["ci", "--no-audit", "--no-fund", "--ignore-scripts"], widgetDir);
+if (!fs.existsSync(path.join(storefrontRoot, "node_modules", "vite"))) {
+  run("npm", ["ci", "--no-audit", "--no-fund", "--ignore-scripts"], storefrontRoot);
 }
 
-process.env.OMAFIT_WIDGET_DIR = widgetDir;
 process.env.OMAFIT_STOREFRONT_OUT = outDir;
-run(process.execPath, [path.join(widgetDir, "node_modules", "vite", "bin", "vite.js"), "build", "--config", path.join(here, "storefront-widget.vite.config.mjs")], widgetDir);
+run(
+  process.execPath,
+  [
+    path.join(storefrontRoot, "node_modules", "vite", "bin", "vite.js"),
+    "build",
+    "--config",
+    path.join(here, "storefront-widget.vite.config.mjs"),
+  ],
+  storefrontRoot,
+);
 
-const names = fs
-  .readdirSync(outDir)
-  .filter((name) => name.startsWith("omafit-storefront"));
+const names = fs.readdirSync(outDir).filter((name) => name.startsWith("omafit-storefront"));
 if (!names.includes("omafit-storefront.js") || !names.some((name) => name.endsWith(".css"))) {
   throw new Error("Build da vitrine incompleto: falta o JS ou o CSS de entrada.");
 }
@@ -80,9 +75,11 @@ for (const existing of fs.readdirSync(assetDir)) {
 }
 
 const manifest = {
-  sourceRepo: widgetRepo,
-  sourceRef: ref,
-  sourceCommit: commit,
+  source: "storefront-widget",
+  vendoredFromRepo: "https://github.com/matheuscpatricio/omafit-widget",
+  vendoredFromCommit,
+  vendoredFromRef: "main",
+  comparedToWidgetMain: "0ae9bd5b26c699ae9bc0d02158eda3dc7287ae24",
   builtAt: new Date().toISOString(),
   files,
 };

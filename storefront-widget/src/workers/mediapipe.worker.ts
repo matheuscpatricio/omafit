@@ -1,4 +1,6 @@
 import { PoseLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
+import { downsampleMask } from '../measurement/photoMeasure';
+import { POSE_LANDMARKER_OPTIONS, poseLandmarkerModelUrl } from '../measurement/poseModel';
 
 let poseLandmarkerInstance: any = null;
 let isInitialized = false;
@@ -15,11 +17,11 @@ self.onmessage = async (e: MessageEvent) => {
     } else if (type === 'process') {
       console.log('[Worker] Comando: process');
       const processStartTime = Date.now();
-      const landmarks = await processImage(imageData);
+      const processed = await processImage(imageData);
       const processTime = Date.now() - processStartTime;
       console.log('[Worker] processImage() concluído em', processTime, 'ms');
       console.log('[Worker] Enviando resultado...');
-      self.postMessage({ type: 'result', landmarks });
+      self.postMessage({ type: 'result', landmarks: processed.landmarks, mask: processed.mask });
       console.log('[Worker] Resultado enviado');
     } else {
       console.warn('[Worker] Tipo de mensagem desconhecido:', type);
@@ -53,14 +55,10 @@ async function initializeMediaPipe() {
     console.log('[Worker] Criando PoseLandmarker...');
     poseLandmarkerInstance = await PoseLandmarker.createFromOptions(vision, {
       baseOptions: {
-        modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task',
+        modelAssetPath: poseLandmarkerModelUrl(),
         delegate: 'CPU'
       },
-      runningMode: 'IMAGE',
-      numPoses: 1,
-      minPoseDetectionConfidence: 0.5,
-      minPosePresenceConfidence: 0.5,
-      minTrackingConfidence: 0.5
+      ...POSE_LANDMARKER_OPTIONS,
     });
     console.log('[Worker] PoseLandmarker criado com sucesso');
 
@@ -117,6 +115,22 @@ async function processImage(imageData: ImageData) {
     throw new Error('No pose detected in the image');
   }
 
-  console.log('[Worker] Retornando landmarks[0] com', result.landmarks[0].length, 'pontos');
-  return result.landmarks[0];
+  const landmarks = result.landmarks[0];
+  let mask = null;
+  const seg = result.segmentationMasks?.[0];
+  if (seg && typeof seg.getAsFloat32Array === 'function') {
+    try {
+      const packed = downsampleMask(
+        { width: seg.width, height: seg.height, data: seg.getAsFloat32Array() },
+        480
+      );
+      mask = { width: packed.width, height: packed.height, data: Array.from(packed.data) };
+      seg.close?.();
+    } catch (maskError) {
+      console.warn('[Worker] Máscara de segmentação indisponível', maskError);
+    }
+  }
+
+  console.log('[Worker] Retornando landmarks[0] com', landmarks.length, 'pontos');
+  return { landmarks, mask };
 }

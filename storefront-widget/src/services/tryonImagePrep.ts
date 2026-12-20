@@ -87,6 +87,7 @@ export async function uploadTryOnModelImage(
     path?: string;
     bucket?: string;
     error?: string;
+    signedUrl?: string;
   }>(metadataResponse);
   const uploadMetadata = uploadParsed.data;
   const uploadToken = uploadMetadata?.token;
@@ -105,10 +106,22 @@ export async function uploadTryOnModelImage(
     throw new Error(`Failed to upload model image: ${error.message}`);
   }
 
+  const signResponse = await fetch(getSupabaseFunctionUrl('tryon-upload-url'), {
+    method: 'POST',
+    headers: getSupabaseFunctionHeaders({
+      'Content-Type': 'application/json',
+    }),
+    body: JSON.stringify({ path: uploadPath }),
+  });
+  const signedParsed = await readHttpJsonResponse<{ signedUrl?: string; error?: string }>(signResponse);
+  if (signedParsed.ok && signedParsed.data?.signedUrl) {
+    return signedParsed.data.signedUrl;
+  }
+
   const bucket = uploadMetadata.bucket || 'tryon-images';
   const { data: signedRead, error: signError } = await supabase.storage
     .from(bucket)
-    .createSignedUrl(uploadPath, 7200);
+    .createSignedUrl(uploadPath, 1800);
 
   if (signError || !signedRead?.signedUrl) {
     throw new Error(

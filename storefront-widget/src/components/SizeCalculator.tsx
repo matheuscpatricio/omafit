@@ -3,6 +3,8 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { User, Ruler, Weight } from 'lucide-react';
 import { widgetTranslations, type WidgetTranslationKey } from '../locales/widget-translations';
 import { MANNEQUIN_URLS_FEMALE, MANNEQUIN_URLS_MALE, preloadMannequinsForGender } from '../utils/mannequinAssets';
+import { assessAgeGate } from '../measurement/ageGate';
+import { BODY_TYPE_PROFILES, FIT_PREFERENCE_FACTORS } from '../measurement/bodyProfile';
 
 interface SizeCalculatorProps {
   onComplete: (data: SizeCalculatorData) => void;
@@ -26,6 +28,8 @@ export interface SizeCalculatorData {
   fit: number;
   bodyTypeIndex?: number;
   fitIndex?: number;
+  ageYears?: number;
+  confirmedAdult?: boolean;
 }
 
 const bodyTypesMale = [
@@ -45,9 +49,9 @@ const bodyTypesFemale = [
 ];
 
 const fitOptions = [
-  { labelKey: 'fitTight', factor: 0.97 },
-  { labelKey: 'fitRegular', factor: 1.00 },
-  { labelKey: 'fitLoose', factor: 1.03 }
+  { labelKey: 'fitTight', factor: FIT_PREFERENCE_FACTORS[0] },
+  { labelKey: 'fitRegular', factor: FIT_PREFERENCE_FACTORS[1] },
+  { labelKey: 'fitLoose', factor: FIT_PREFERENCE_FACTORS[2] },
 ];
 
 const bodyTypeEase = [0.22, 1, 0.36, 1] as const;
@@ -82,6 +86,8 @@ export function SizeCalculator({
   const [weight, setWeight] = useState<string>('');
   const [bodyTypeIndex, setBodyTypeIndex] = useState<number | null>(null);
   const [fitIndex, setFitIndex] = useState<number>(1);
+  const [age, setAge] = useState<string>('');
+  const [confirmedAdult, setConfirmedAdult] = useState(false);
   const weightInputRef = useRef<HTMLInputElement>(null);
 
   const t = (key: WidgetTranslationKey) => widgetTranslations[language][key] || widgetTranslations.en[key] || key;
@@ -116,13 +122,26 @@ export function SizeCalculator({
     const heightNum = parseFloat(height);
     const weightNum = parseFloat(weight);
 
-    if (heightNum < 100 || heightNum > 250) {
-      alert(t('invalidHeight'));
+    const ageYears = age.trim() ? Number(age) : null;
+    if (age.trim() && !Number.isFinite(ageYears)) {
+      alert(t('invalidBodyMessage'));
       return null;
     }
-
-    if (weightNum < 30 || weightNum > 300) {
-      alert(t('invalidWeight'));
+    const gate = assessAgeGate({
+      heightCm: heightNum,
+      weightKg: weightNum,
+      ageYears,
+      confirmedAdult: confirmedAdult || (typeof ageYears === 'number' && ageYears >= 18),
+    });
+    if (!gate.ok) {
+      const messageKey = gate.reason === 'underage'
+        ? 'underageMessage'
+        : gate.reason === 'child_like'
+          ? 'childLikeMessage'
+          : gate.reason === 'confirm_adult'
+            ? 'confirmAdultMessage'
+            : 'invalidBodyMessage';
+      alert(t(messageKey));
       return null;
     }
 
@@ -130,10 +149,12 @@ export function SizeCalculator({
       gender,
       height: heightNum,
       weight: weightNum,
-      bodyType: bodyTypes[bodyTypeIndex].factor,
+      bodyType: BODY_TYPE_PROFILES[bodyTypeIndex].primary,
       fit: fitOptions[fitIndex].factor,
       bodyTypeIndex,
       fitIndex,
+      ageYears: typeof ageYears === 'number' ? ageYears : undefined,
+      confirmedAdult: true,
     };
   };
 
@@ -245,6 +266,28 @@ export function SizeCalculator({
               }}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg transition-all"
             />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">{t('ageLabel')}</label>
+            <input
+              type="number"
+              min={18}
+              max={100}
+              value={age}
+              onChange={(e) => setAge(e.target.value)}
+              placeholder={t('agePlaceholder')}
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg"
+            />
+            <label className="mt-3 flex items-start gap-2 text-sm text-gray-700">
+              <input
+                type="checkbox"
+                checked={confirmedAdult}
+                onChange={(e) => setConfirmedAdult(e.target.checked)}
+                className="mt-1"
+              />
+              <span>{t('confirmAdult')}</span>
+            </label>
           </div>
 
           <div>

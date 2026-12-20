@@ -131,9 +131,7 @@ Deno.serve(async (req: Request) => {
       throw new Error('model_image is required when creating a new session');
     }
 
-    const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0].trim() ||
-      req.headers.get('x-real-ip') ||
-      'unknown';
+    const shopperToken = `shopper-${crypto.randomUUID()}`;
 
     const supabaseClient = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
@@ -636,7 +634,7 @@ Deno.serve(async (req: Request) => {
     if (!sessionId) {
       const sessionData: Record<string, unknown> = {
         product_id: resolvedProductId,
-        customer_email: clientIp,
+        customer_email: shopperToken,
         model_image,
         user_id: effectiveUserId,
         fashn_status: 'completed',

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.49.1";
 
-const SIGNED_URL_TTL_SECONDS = 3600;
+const SIGNED_URL_TTL_SECONDS = 1800;
 
 function decodeStorageObjectPath(encodedPath: string): string {
   return encodedPath

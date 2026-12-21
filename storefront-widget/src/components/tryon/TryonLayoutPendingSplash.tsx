@@ -2,7 +2,7 @@ import { motion } from 'framer-motion';
 
 type Props = {
   primaryColor: string;
-  label: string;
+  label?: string;
 };
 
 /**
@@ -60,9 +60,11 @@ export function TryonLayoutPendingSplash({ primaryColor, label }: Props) {
             />
           ))}
         </motion.div>
-        <motion.p className="max-w-xs text-sm font-medium tracking-tight text-gray-600" initial={false}>
-          {label}
-        </motion.p>
+        {label ? (
+          <motion.p className="max-w-xs text-sm font-medium tracking-tight text-gray-600" initial={false}>
+            {label}
+          </motion.p>
+        ) : null}
       </motion.div>
     </div>
   );

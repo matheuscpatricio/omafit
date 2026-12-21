@@ -3,6 +3,7 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { extractBodyMeasurements } from './mediapipe-helper.ts';
 import {
   inferTryOnCategory,
+  resolveFalApiKey,
   resolveTryOnProvider,
   submitTryOnJob,
 } from '../_shared/tryon-provider.ts';
@@ -385,32 +386,15 @@ Deno.serve(async (req: Request) => {
     let falApiKey: string | null = null;
 
     if (tryOnProvider === 'fal') {
-    const { data: globalApiConfig } = await supabaseClient
-      .from('api_config')
-      .select('key_value')
-      .eq('key_name', 'global_fal_api_key')
-      .maybeSingle();
+      falApiKey = await resolveFalApiKey(supabaseClient, widgetKeyData.user_id);
 
-      falApiKey = globalApiConfig?.key_value ?? null;
+      if (!falApiKey) {
+        throw new Error('FAL API key not configured. Please configure your API key in the dashboard settings.');
+      }
 
-    if (!falApiKey) {
-      const { data: userApiConfigs } = await supabaseClient
-        .from('api_config')
-        .select('key_value')
-        .eq('user_id', widgetKeyData.user_id)
-          .in('key_name', ['fal_api_key', 'fashn_api_key'])
-        .maybeSingle();
-
-        falApiKey = userApiConfigs?.key_value ?? null;
-    }
-
-    if (!falApiKey) {
-      throw new Error('FAL API key not configured. Please configure your API key in the dashboard settings.');
-    }
-
-    console.log('✅ FAL API key configured');
+      console.log('✅ FAL API key configured');
     } else {
-      console.log('✅ Self-hosted try-on provider enabled');
+      console.log('✅ Self-hosted try-on provider enabled (automatic fal.ai fallback active)');
     }
 
     let subscription: any = null;
@@ -541,11 +525,14 @@ Deno.serve(async (req: Request) => {
     const immediateBodyMeasurements = buildImmediateBodyMeasurements(user_measurements, detected_measurements);
     let request_id: string | null = null;
     let providerStatus = 'processing';
+    let usedProvider = tryOnProvider;
+    let fallbackTriggered = false;
 
     try {
       const submitResult = await submitTryOnJob({
         provider: tryOnProvider,
         providerApiKey: falApiKey,
+        resolveFallbackApiKey: () => resolveFalApiKey(supabaseClient, widgetKeyData.user_id),
         modelImageUrl,
         garmentImageUrl,
         category: tryOnCategory,
@@ -554,7 +541,18 @@ Deno.serve(async (req: Request) => {
       });
       request_id = submitResult.requestId;
       providerStatus = submitResult.providerStatus;
-      console.log('✅ TRY-ON submitted, request_id:', request_id, '| provider_status:', providerStatus);
+      usedProvider = submitResult.usedProvider;
+      fallbackTriggered = submitResult.fallbackTriggered;
+      console.log(
+        '✅ TRY-ON submitted, request_id:',
+        request_id,
+        '| provider:',
+        usedProvider,
+        '| fallback:',
+        fallbackTriggered,
+        '| provider_status:',
+        providerStatus,
+      );
     } catch (error) {
       console.error('❌ TRY-ON submission error:', error);
       throw new Error(`Failed to submit try-on job: ${error.message}`);
@@ -871,7 +869,9 @@ Deno.serve(async (req: Request) => {
           user_weight_received: user_measurements?.weight || 'missing',
           user_gender_received: user_measurements?.gender || 'missing',
           provider_status: providerStatus,
-          provider: tryOnProvider,
+          provider: usedProvider,
+          configured_provider: tryOnProvider,
+          fallback_triggered: fallbackTriggered,
           category: tryOnCategory,
         }
       }),

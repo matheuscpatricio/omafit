@@ -2978,6 +2978,7 @@ const handleSubmit = async (
       product_name: resolvedProductName,
       product_id: resolvedProductId,
       public_id: publicId,
+      shopper_session_token: shopperAccountToken || null,
       user_measurements: {
         gender: sizeData.gender || 'unisex',
         height: sizeData.height,
@@ -3037,6 +3038,9 @@ const handleSubmit = async (
       formData.append('product_name', payload.product_name);
       formData.append('product_id', payload.product_id);
       formData.append('public_id', payload.public_id || '');
+      if (payload.shopper_session_token) {
+        formData.append('shopper_session_token', payload.shopper_session_token);
+      }
       formData.append('user_measurements', JSON.stringify(payload.user_measurements ?? null));
       formData.append('pose_landmarks', JSON.stringify(payload.pose_landmarks ?? null));
       formData.append('detected_measurements', JSON.stringify(payload.detected_measurements ?? null));
@@ -3054,6 +3058,7 @@ const handleSubmit = async (
     const tryonParsed = await readHttpJsonResponse<{
       success?: boolean;
       error?: string;
+      prediction_id?: string;
       fal_request_id?: string;
       tryon_disabled?: boolean;
       body_measurements?: Record<string, unknown>;
@@ -3067,6 +3072,9 @@ const handleSubmit = async (
     }
 
     const result = tryonParsed.data;
+    if (result.prediction_id) {
+      setAnalyticsSessionId(String(result.prediction_id));
+    }
 
     console.log('📦 Resposta inicial do try-on:', {
       requestId: result.fal_request_id,
@@ -4291,6 +4299,7 @@ const handleSubmit = async (
         ...(previouslySuggestedProducts.length
           ? { previously_suggested_products: previouslySuggestedProducts }
           : {}),
+        ...(analyticsSessionId ? { tryon_session_id: analyticsSessionId } : {}),
         ...(() => {
           if (!stylistEnabled) return {};
           const brief = buildStylistBriefForSearch(

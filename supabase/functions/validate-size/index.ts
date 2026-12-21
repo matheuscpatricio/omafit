@@ -157,6 +157,7 @@ interface ValidateSizeRequest {
   language?: string;
   custom_message?: string;
   product_name?: string;
+  tryon_session_id?: string | null;
   product_description?: string;
   available_sizes?: string[];
   available_colors?: string[];
@@ -3020,6 +3021,30 @@ Deno.serve(async (req: Request) => {
       stylistMode: stylistOutfitLead && data.intencao_usuario !== 'legenda_tryon_secundario',
       }
     );
+
+    const sessionUuid = typeof data.tryon_session_id === "string" ? data.tryon_session_id.trim() : "";
+    const persistedSize = typeof finalResponse.tamanho_final === "string" ? finalResponse.tamanho_final.trim().slice(0, 40) : "";
+    if (
+      persistedSize &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionUuid)
+    ) {
+      const sbUrl = (Deno.env.get("SUPABASE_URL") || "").replace(/\/$/, "");
+      const sbKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+      if (sbUrl && sbKey) {
+        const headers = {
+          apikey: sbKey,
+          Authorization: `Bearer ${sbKey}`,
+          "Content-Type": "application/json",
+          Prefer: "return=minimal",
+        };
+        const body = JSON.stringify({ recommended_size: persistedSize });
+        await Promise.allSettled([
+          fetch(`${sbUrl}/rest/v1/session_analytics?tryon_session_id=eq.${encodeURIComponent(sessionUuid)}`, { method: "PATCH", headers, body }),
+          fetch(`${sbUrl}/rest/v1/user_measurements?tryon_session_id=eq.${encodeURIComponent(sessionUuid)}`, { method: "PATCH", headers, body }),
+          fetch(`${sbUrl}/rest/v1/abandoned_tryons?tryon_session_id=eq.${encodeURIComponent(sessionUuid)}`, { method: "PATCH", headers, body }),
+        ]).catch((persistErr) => console.warn("⚠️ Falha ao persistir recommended_size:", persistErr));
+      }
+    }
 
     return new Response(
       JSON.stringify({

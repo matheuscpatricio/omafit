@@ -166,6 +166,7 @@ Deno.serve(async (req: Request) => {
     let collection_handle = '';
     // UI hint from the widget: upper/lower/full -> backend maps to tops/bottoms/one-pieces.
     let collection_type = '';
+    let shopper_session_token = '';
     let modelImageFile: Blob | null = null;
 
     if (contentType.includes('multipart/form-data')) {
@@ -185,6 +186,7 @@ Deno.serve(async (req: Request) => {
       shop_domain = getStringFormValue(formData.get('shop_domain'));
       collection_handle = getStringFormValue(formData.get('collection_handle'));
       collection_type = getStringFormValue(formData.get('collection_type'));
+      shopper_session_token = getStringFormValue(formData.get('shopper_session_token'));
     } else {
       const payload = await req.json();
       model_image = payload.model_image || '';
@@ -199,6 +201,7 @@ Deno.serve(async (req: Request) => {
       shop_domain = payload.shop_domain || '';
       collection_handle = payload.collection_handle || '';
       collection_type = payload.collection_type || '';
+      shopper_session_token = typeof payload.shopper_session_token === 'string' ? payload.shopper_session_token.trim() : '';
     }
 
     console.log('📦 DADOS RECEBIDOS DO WIDGET:');
@@ -487,8 +490,31 @@ Deno.serve(async (req: Request) => {
 
     const sessionStartTime = new Date().toISOString();
 
+    let resolvedShopperId: string | null = null;
+    if (shopper_session_token && shopper_session_token.startsWith('omf_ses_')) {
+      try {
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(shopper_session_token));
+        const tokenHash = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+        const { data: shopperSession } = await supabaseClient
+          .from('shopper_sessions')
+          .select('shopper_id, expires_at, revoked_at')
+          .eq('token_hash', tokenHash)
+          .maybeSingle();
+        if (
+          shopperSession &&
+          !shopperSession.revoked_at &&
+          new Date(shopperSession.expires_at).getTime() > Date.now()
+        ) {
+          resolvedShopperId = shopperSession.shopper_id || null;
+        }
+      } catch (shopperErr) {
+        console.warn('⚠️ Falha ao resolver shopper_session_token no /tryon:', shopperErr);
+      }
+    }
+
     // Preparar dados da sessão com shop_name se disponível
     const sessionData: any = {
+      ...(resolvedShopperId ? { shopper_id: resolvedShopperId } : {}),
       product_id,
       customer_email: shopperToken,
       model_image,
@@ -696,6 +722,7 @@ Deno.serve(async (req: Request) => {
             .insert([
               {
                 tryon_session_id: session.id,
+                ...(resolvedShopperId ? { shopper_id: resolvedShopperId, shop_domain: resolvedShopDomain || null } : {}),
                 gender: user_measurements.gender,
                 height: user_measurements.height,
                 weight: user_measurements.weight,

@@ -23,6 +23,7 @@ export interface ShopperAccountPromptProps {
   tryonSessionId?: string | null;
   verifiedShopper: ShopperSessionSummary | null;
   onVerified: (shopper: ShopperSessionSummary, opaqueToken: string) => void;
+  onEmailSaved?: (emailMasked: string) => void;
   onSkip: () => void;
 }
 
@@ -105,6 +106,7 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
   tryonSessionId,
   verifiedShopper,
   onVerified,
+  onEmailSaved,
   onSkip,
 }) => {
   const c = COPY[language] || COPY.pt;
@@ -172,7 +174,7 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
   if (verifiedShopper) {
     return (
       <div
-        className="mt-4 mx-auto max-w-md rounded-xl border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-left"
+        className="omafit-shopper-account-card omafit-shopper-account-card-saved mt-4 mx-auto max-w-md rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-left"
         data-testid="shopper-account-welcome-back"
       >
         <p className="text-sm font-semibold text-emerald-900">
@@ -186,7 +188,7 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
   if (savedEmailMasked) {
     return (
       <div
-        className="mt-4 mx-auto max-w-md rounded-xl border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-left"
+        className="omafit-shopper-account-card omafit-shopper-account-card-saved mt-4 mx-auto max-w-md rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-left"
         data-testid="shopper-account-saved-pending"
       >
         <p className="text-xs font-medium text-emerald-900">{c.savedPending(savedEmailMasked)}</p>
@@ -220,10 +222,19 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
       `width=${w},height=${h},left=${left},top=${top},resizable=yes,scrollbars=yes`,
     );
     if (!popup) {
+      pendingOAuthNonceRef.current = null;
       setErrorMsg(c.errPopup);
       return;
     }
     setBusy(true);
+    clearPopupWatch();
+    popupWatchRef.current = window.setInterval(() => {
+      if (popup.closed) {
+        clearPopupWatch();
+        pendingOAuthNonceRef.current = null;
+        setBusy(false);
+      }
+    }, 400);
   };
 
   const handleSaveEmail = async (e?: React.FormEvent) => {
@@ -265,14 +276,16 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
       return;
     }
 
-    setSavedEmailMasked(res.data?.email_masked || normalized);
+    const masked = res.data?.email_masked || normalized;
+    setSavedEmailMasked(masked);
+    onEmailSaved?.(masked);
   };
 
   const hasSocial = providers.google || providers.apple;
 
   return (
     <div
-      className="mt-4 mx-auto w-full max-w-md rounded-xl border border-gray-200 bg-white p-4 text-left shadow-sm"
+      className="omafit-shopper-account-card mt-4 mx-auto w-full max-w-md rounded-xl border border-gray-200 bg-white p-4 text-left shadow-sm"
       data-testid="shopper-account-prompt"
     >
       <div className="space-y-3">
@@ -288,7 +301,7 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
                 type="button"
                 disabled={busy}
                 onClick={() => handleOAuthPopup('google')}
-                className="flex w-full items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-gray-800 hover:bg-gray-50 disabled:opacity-60"
+                className="omafit-shopper-oauth-google flex w-full items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-gray-800 hover:bg-gray-50 disabled:opacity-60"
                 data-testid="shopper-oauth-google"
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
@@ -305,7 +318,7 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
                 type="button"
                 disabled={busy}
                 onClick={() => handleOAuthPopup('apple')}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-black px-3 py-2 text-xs font-semibold text-white hover:bg-gray-900 disabled:opacity-60"
+                className="omafit-shopper-oauth-apple flex w-full items-center justify-center gap-2 rounded-lg bg-black px-3 py-2 text-xs font-semibold text-white hover:bg-gray-900 disabled:opacity-60"
                 data-testid="shopper-oauth-apple"
               >
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -334,7 +347,7 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
               onChange={(e) => setEmail(e.target.value)}
               placeholder={c.emailPlaceholder}
               disabled={busy}
-              className="flex-1 min-w-0 rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-gray-500 focus:outline-none"
+              className="omafit-shopper-email-input flex-1 min-w-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-gray-500 focus:outline-none"
             />
             <button
               type="submit"
@@ -363,7 +376,7 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
           <button
             type="button"
             onClick={onSkip}
-            className="w-full rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-50"
+            className="omafit-shopper-skip-btn w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-50"
           >
             {c.skip}
           </button>

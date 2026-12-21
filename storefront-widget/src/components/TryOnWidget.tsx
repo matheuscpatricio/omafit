@@ -2142,6 +2142,13 @@ export function TryOnWidget({
   const [shopperAccountToken, setShopperAccountToken] = useState<string | null>(() => readOpaqueShopperToken());
   const [verifiedShopperAccount, setVerifiedShopperAccount] = useState<ShopperSessionSummary | null>(null);
   const [shopperAccountSkipped, setShopperAccountSkipped] = useState(false);
+  const [resultReadyPendingAccount, setResultReadyPendingAccount] = useState(false);
+  const shopperAccountResolvedRef = useRef(false);
+  useEffect(() => {
+    if (verifiedShopperAccount || shopperAccountSkipped) {
+      shopperAccountResolvedRef.current = true;
+    }
+  }, [verifiedShopperAccount, shopperAccountSkipped]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -3265,7 +3272,12 @@ const handleSubmit = async (
             console.log('   - calculatedSize:', calculatedSize);
 
             console.log('🎯 Setting step to result, loading to false');
-            setStep('result');
+            if (shopperAccountResolvedRef.current || !(effectiveShopDomain && publicId) || (stylistEnabled && embeddedInChat)) {
+              setResultReadyPendingAccount(false);
+              setStep('result');
+            } else {
+              setResultReadyPendingAccount(true);
+            }
             setLoading(false);
             if (stylistEnabled && embeddedInChat && jobCtx?.isChainedSuggestedTryOn) {
               const suggestedPn = String(tryOnSubmitMetaRef.current?.productName || product?.name || '').trim();
@@ -4822,6 +4834,53 @@ const handleSubmit = async (
         }
         .omafit-tryon-hero .omafit-shopper-save-compact-title { color: #1f2937 !important; }
         .omafit-tryon-hero .omafit-shopper-save-compact-consent { color: #6b7280 !important; }
+        .omafit-tryon-hero .omafit-shopper-account-card {
+          background-color: #ffffff !important;
+          border-color: #e5e7eb !important;
+          color: #111827 !important;
+          box-shadow: 0 4px 16px rgb(0 0 0 / 0.16);
+        }
+        .omafit-tryon-hero .omafit-shopper-account-card-saved {
+          background-color: #ecfdf5 !important;
+          border-color: #a7f3d0 !important;
+        }
+        .omafit-tryon-hero .omafit-shopper-account-card h4 { color: #111827 !important; }
+        .omafit-tryon-hero .omafit-shopper-account-card p,
+        .omafit-tryon-hero .omafit-shopper-account-card span,
+        .omafit-tryon-hero .omafit-shopper-account-card label { color: #374151 !important; }
+        .omafit-tryon-hero .omafit-shopper-account-card .text-gray-500,
+        .omafit-tryon-hero .omafit-shopper-account-card .text-gray-600 { color: #4b5563 !important; }
+        .omafit-tryon-hero .omafit-shopper-account-card .text-red-600 { color: #dc2626 !important; }
+        .omafit-tryon-hero .omafit-shopper-account-card .text-emerald-900 { color: #064e3b !important; }
+        .omafit-tryon-hero .omafit-shopper-account-card .text-emerald-800 { color: #065f46 !important; }
+        .omafit-tryon-hero .omafit-shopper-account-card .border-gray-200 { border-color: #e5e7eb !important; }
+        .omafit-tryon-hero .omafit-shopper-account-card .border-gray-300 { border-color: #d1d5db !important; }
+        .omafit-tryon-hero .omafit-shopper-account-card .bg-gray-200 { background-color: #e5e7eb !important; }
+        .omafit-tryon-hero .omafit-shopper-account-card .omafit-shopper-oauth-google {
+          background-color: #ffffff !important;
+          border-color: #d1d5db !important;
+          color: #1f2937 !important;
+        }
+        .omafit-tryon-hero .omafit-shopper-account-card .omafit-shopper-oauth-google span { color: #1f2937 !important; }
+        .omafit-tryon-hero .omafit-shopper-account-card .omafit-shopper-oauth-apple {
+          background-color: #000000 !important;
+          color: #ffffff !important;
+        }
+        .omafit-tryon-hero .omafit-shopper-account-card .omafit-shopper-oauth-apple span { color: #ffffff !important; }
+        .omafit-tryon-hero .omafit-shopper-account-card .omafit-shopper-email-input {
+          background-color: #ffffff !important;
+          border-color: #d1d5db !important;
+          color: #111827 !important;
+        }
+        .omafit-tryon-hero .omafit-shopper-account-card .omafit-shopper-email-input::placeholder { color: #9ca3af !important; }
+        .omafit-tryon-hero .omafit-shopper-account-card .omafit-shopper-skip-btn {
+          background-color: #ffffff !important;
+          border-color: #d1d5db !important;
+          color: #4b5563 !important;
+        }
+        .omafit-tryon-hero .omafit-shopper-account-card button[type="submit"] {
+          color: #ffffff !important;
+        }
         .omafit-tryon-hero .omafit-shopper-save-compact-dismiss,
         .omafit-tryon-hero .omafit-shopper-save-compact-spinner { color: #9ca3af !important; }
         .omafit-tryon-hero .omafit-shopper-save-compact-dismiss:hover { color: #4b5563 !important; }
@@ -6181,15 +6240,29 @@ const handleSubmit = async (
               />
             </motion.div>
             <motion.h3 variants={tryonTextStaggerChild} className="text-2xl md:text-3xl font-semibold text-primary mb-3">
-              {processingMessage}
+              {resultReadyPendingAccount
+                ? (currentLanguage === 'en' ? 'Your virtual try-on is ready!' : currentLanguage === 'es' ? '¡Tu probador virtual está listo!' : 'Seu provador virtual ficou pronto!')
+                : processingMessage}
             </motion.h3>
-            <motion.div variants={tryonTextStaggerChild} className="bg-yellow-50 border border-yellow-200 rounded-lg p-3 md:p-4">
-              <p className="text-yellow-800 text-base md:text-lg">
-                {t('estimatedTime')}
-              </p>
-            </motion.div>
+            {resultReadyPendingAccount ? (
+              <motion.div variants={tryonTextStaggerChild} className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 md:p-4">
+                <p className="text-emerald-800 text-sm md:text-base" style={{ color: '#065f46' }}>
+                  {currentLanguage === 'en'
+                    ? 'Save your account or click Continue without saving to view your result.'
+                    : currentLanguage === 'es'
+                      ? 'Guarda tu cuenta o haz clic en Continuar sin guardar para ver tu resultado.'
+                      : 'Salve sua conta ou clique em Continuar sem salvar para ver o resultado.'}
+                </p>
+              </motion.div>
+            ) : (
+              <motion.div variants={tryonTextStaggerChild} className="bg-yellow-50 border border-yellow-200 rounded-lg p-3 md:p-4">
+                <p className="text-yellow-800 text-base md:text-lg">
+                  {t('estimatedTime')}
+                </p>
+              </motion.div>
+            )}
             {!shopperAccountSkipped && effectiveShopDomain && publicId ? (
-              <motion.div variants={tryonTextStaggerChild}>
+              <div>
                 <ShopperAccountPrompt
                   language={currentLanguage}
                   primaryColor={effectivePrimaryColor}
@@ -6200,12 +6273,31 @@ const handleSubmit = async (
                   tryonSessionId={analyticsSessionId || null}
                   verifiedShopper={verifiedShopperAccount}
                   onVerified={(shopper, token) => {
+                    shopperAccountResolvedRef.current = true;
                     setShopperAccountToken(token);
                     setVerifiedShopperAccount(shopper);
+                    if (resultReadyPendingAccount) {
+                      setResultReadyPendingAccount(false);
+                      setStep('result');
+                    }
                   }}
-                  onSkip={() => setShopperAccountSkipped(true)}
+                  onEmailSaved={() => {
+                    shopperAccountResolvedRef.current = true;
+                    if (resultReadyPendingAccount) {
+                      setResultReadyPendingAccount(false);
+                      setStep('result');
+                    }
+                  }}
+                  onSkip={() => {
+                    shopperAccountResolvedRef.current = true;
+                    setShopperAccountSkipped(true);
+                    if (resultReadyPendingAccount) {
+                      setResultReadyPendingAccount(false);
+                      setStep('result');
+                    }
+                  }}
                 />
-              </motion.div>
+              </div>
             ) : null}
             {shouldShowShopperSavePrompt ? (
               <motion.div variants={tryonTextStaggerChild}>

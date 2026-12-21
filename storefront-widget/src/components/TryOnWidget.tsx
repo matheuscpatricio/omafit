@@ -16,7 +16,7 @@ import {
   resolveSizeChartRecord,
 } from '../utils/resolveSizeChart';
 import { widgetTranslations, detectWidgetLanguage, type WidgetTranslationKey } from '../locales/widget-translations';
-import { useMediaPipePose } from '../hooks/useMediaPipePose';
+import { isFatalMediaPipeError, useMediaPipePose } from '../hooks/useMediaPipePose';
 import { useShopperProfileController } from '../hooks/useShopperProfileController';
 import { resolveShopifyProductIdFromPage } from '../utils/shopifyProductId';
 import { parseTryonLayoutFromLocation, type TryonLayoutMode } from '../utils/parseTryonLayoutFromUrl';
@@ -658,7 +658,7 @@ export function TryOnWidget({
 
     posePreparationPromiseRef.current = (async () => {
       const existingMpError = getMediaPipeLastError() || mediapipeError;
-      if (existingMpError) {
+      if (isFatalMediaPipeError(existingMpError)) {
         console.warn('⚠️ Pré-análise ignorada porque o MediaPipe falhou:', existingMpError);
         return {
           sourceId: preparedImage.sourceId,

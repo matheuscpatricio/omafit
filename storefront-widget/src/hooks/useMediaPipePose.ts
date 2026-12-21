@@ -65,6 +65,11 @@ function attachSegmentationMask(result: PoseLandmarkerResult | null): (PoseLandm
 
 const MAIN_THREAD_INIT_TIMEOUT_MS = 25000;
 
+/** Erros de runtime/inicialização que impedem novas tentativas; 'no_pose_detected' é por foto e não deve travar retakes. */
+export function isFatalMediaPipeError(error: string | null | undefined): boolean {
+  return Boolean(error && error !== 'no_pose_detected');
+}
+
 function classifyMediaPipeError(err: unknown, stage: 'init' | 'detect'): string {
   const raw = err instanceof Error ? err.message : String(err || 'unknown_error');
   const lower = raw.toLowerCase();
@@ -304,6 +309,9 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
   }, []);
 
   const detectPose = async (imageElement: HTMLImageElement): Promise<PoseLandmarkerResult | null> => {
+    if (lastErrorRef.current === 'no_pose_detected') {
+      lastErrorRef.current = null;
+    }
     console.log('🔍 [detectPose] Iniciando detecção de pose...');
     console.log('   - Imagem:', imageElement.naturalWidth, 'x', imageElement.naturalHeight);
     console.log('   - Worker inicializado:', isInitializedRef.current);

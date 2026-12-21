@@ -74,9 +74,9 @@ describe('photo widths', () => {
       ageYears: 30,
       photo: {
         landmarks,
-        imageWidth: 100,
+        imageWidth: 180,
         imageHeight: 400,
-        mask: solidMask(100, 400, 0.3, 0.7, 0.12, 0.7),
+        mask: solidMask(180, 400, 0.3, 0.7, 0.12, 0.7),
       },
     });
     const wide = estimateBody({
@@ -330,5 +330,53 @@ describe('torso-isolated mask width and pose quality checks', () => {
     expect(pt.quality.flags).not.toContain('body_cut_off');
     expect(pt.quality.retakeMessage).toMatch(/aproxime-se/i);
     expect(en.quality.retakeMessage).toMatch(/step closer/i);
+  });
+
+  it('accepts a full-body frontal photo in 16:9 landscape even when normalized shoulderSpanX < 0.10', () => {
+    // 1920x1080 landscape: shoulderSpanX = 0.09 (172.8px), torsoHeightPx = 0.28 * 1080 = 302.4px -> ratio ~0.57 >= 0.35
+    const landmarks = frontalLandmarks();
+    landmarks[11] = { x: 0.455, y: 0.22, z: 0, visibility: 0.95 };
+    landmarks[12] = { x: 0.545, y: 0.22, z: 0, visibility: 0.95 };
+    landmarks[23] = { x: 0.47, y: 0.50, z: 0, visibility: 0.95 };
+    landmarks[24] = { x: 0.53, y: 0.50, z: 0, visibility: 0.95 };
+    landmarks[27] = { x: 0.475, y: 0.88, z: 0, visibility: 0.95 };
+    landmarks[28] = { x: 0.525, y: 0.88, z: 0, visibility: 0.95 };
+
+    const width = 480;
+    const height = 270;
+    const data = new Float32Array(width * height);
+    for (let y = Math.round(height * 0.14); y <= Math.round(height * 0.90); y += 1) {
+      const ny = y / height;
+      const half = ny < 0.34 ? 22 : ny < 0.46 ? 17 : 20;
+      for (let x = 240 - half; x <= 240 + half; x += 1) {
+        data[y * width + x] = 0.96;
+      }
+    }
+
+    const estimate = estimateBody({
+      heightCm: 175,
+      weightKg: 72,
+      gender: 'male',
+      ageYears: 30,
+      photo: { landmarks, imageWidth: 1920, imageHeight: 1080, mask: { width, height, data } },
+    });
+    expect(estimate.quality.flags).not.toContain('not_frontal');
+    expect(estimate.photoUsed).toBe(true);
+  });
+
+  it('still rejects a genuinely turned pose in 16:9 landscape', () => {
+    // 1920x1080 landscape: shoulderSpanX = 0.03 (57.6px), torsoHeightPx = 302.4px -> ratio ~0.19 < 0.35
+    const landmarks = frontalLandmarks();
+    landmarks[11] = { x: 0.485, y: 0.22, z: 0, visibility: 0.95 };
+    landmarks[12] = { x: 0.515, y: 0.22, z: 0, visibility: 0.95 };
+    const estimate = estimateBody({
+      heightCm: 175,
+      weightKg: 72,
+      gender: 'male',
+      ageYears: 30,
+      photo: { landmarks, imageWidth: 1920, imageHeight: 1080, mask: torsoWithArmsMask(false) },
+    });
+    expect(estimate.quality.flags).toContain('not_frontal');
+    expect(estimate.photoUsed).toBe(false);
   });
 });

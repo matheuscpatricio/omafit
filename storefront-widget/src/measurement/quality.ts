@@ -117,10 +117,19 @@ export function assessFrontPhoto(photo: PhotoCapture | null | undefined, locale:
     if (roll > 12 || hipRoll > 14) flags.push('camera_tilt');
 
     // Checagem 2D de simetria frontal (o eixo Z monocular do MediaPipe oscila muito em fotos frontais).
+    // Normaliza a largura dos ombros pela altura do tronco em pixels para não depender do aspect ratio (retrato vs paisagem).
     const shoulderMidX = (leftShoulder.x + rightShoulder.x) / 2;
     const shoulderSpanX = Math.abs(rightShoulder.x - leftShoulder.x);
-    const noseOffsetRatio = Math.abs(nose.x - shoulderMidX) / Math.max(0.02, shoulderSpanX);
-    if (shoulderSpanX < 0.1 || noseOffsetRatio > 0.45) flags.push('not_frontal');
+    const shoulderSpanPx = shoulderSpanX * photo.imageWidth;
+    const shoulderMidY = (leftShoulder.y + rightShoulder.y) / 2;
+    const hipMidY = leftHip && rightHip ? (leftHip.y + rightHip.y) / 2 : null;
+    const torsoHeightPx = hipMidY !== null ? Math.abs(hipMidY - shoulderMidY) * photo.imageHeight : 0;
+    const shoulderToTorsoRatio = torsoHeightPx > 1 ? shoulderSpanPx / torsoHeightPx : null;
+    const narrowShoulders = shoulderToTorsoRatio !== null
+      ? shoulderToTorsoRatio < 0.35
+      : shoulderSpanX < 0.1;
+    const noseOffsetRatio = (Math.abs(nose.x - shoulderMidX) * photo.imageWidth) / Math.max(1, shoulderSpanPx);
+    if (narrowShoulders || noseOffsetRatio > 0.45) flags.push('not_frontal');
   }
 
   const widths = photo.mask ? widthsFromMask(photo) : null;

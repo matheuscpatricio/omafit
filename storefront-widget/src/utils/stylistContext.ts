@@ -12,7 +12,7 @@ import {
   type GarmentConstraints,
   type StoreAudience,
 } from './occasionGarmentRules';
-import { parseStylistFeedback, type ParsedStylistFeedback } from './stylistFeedbackParser';
+import { parseStylistFeedback, type ParsedStylistFeedback, type StylistStyleIntent } from './stylistFeedbackParser';
 import {
   fallbackStoreProfile,
   type PriceBand,
@@ -34,6 +34,7 @@ export type StylistBrief = {
   search_terms_boost: string[];
   exclude_handles: string[];
   sort_price_asc: boolean;
+  style_intent?: StylistStyleIntent | null;
 };
 
 const STYLE_SEARCH_BOOST: Record<string, string[]> = {
@@ -62,6 +63,7 @@ export function buildStylistBrief(options: {
   storeAudience?: string;
   storeProfile?: StoreProfile | null;
   excludeHandles?: string[];
+  styleIntent?: StylistStyleIntent | null;
 }): StylistBrief {
   const country = (options.countryCode ||
     inferCountryFromShopDomain(options.shopDomain)) as CountryCode;
@@ -81,7 +83,11 @@ export function buildStylistBrief(options: {
     occasions
   );
   const feedback = parseStylistFeedback(options.userMessage || '');
-  const styleSearchBoost = expandStyleKeywordsForSearch(feedback.styleKeywords);
+  const resolvedStyleIntent: StylistStyleIntent | null = options.styleIntent ?? feedback.styleIntent ?? null;
+  const effectiveKeywords = [...feedback.styleKeywords];
+  if (resolvedStyleIntent === 'more_formal' && !effectiveKeywords.includes('formal')) effectiveKeywords.push('formal');
+  if (resolvedStyleIntent === 'more_casual' && !effectiveKeywords.includes('casual')) effectiveKeywords.push('casual');
+  const styleSearchBoost = expandStyleKeywordsForSearch(effectiveKeywords);
   const constraints: GarmentConstraints = buildGarmentConstraints({
     storeAudience,
     shopperGender: options.shopperGender,
@@ -116,6 +122,7 @@ export function buildStylistBrief(options: {
     search_terms_boost: [...new Set([...constraints.searchTermsBoost, ...styleSearchBoost])],
     exclude_handles,
     sort_price_asc: feedback.sortPriceAsc,
+    style_intent: resolvedStyleIntent,
   };
 }
 
@@ -145,6 +152,7 @@ export function briefToCatalogSearchParams(brief: StylistBrief): {
   search_terms_boost: string;
   price_band: string;
   store_profile_source: string;
+  style_intent: string;
 } {
   return {
     country_code: brief.country_code,
@@ -157,5 +165,6 @@ export function briefToCatalogSearchParams(brief: StylistBrief): {
     search_terms_boost: brief.search_terms_boost.join(','),
     price_band: brief.price_band,
     store_profile_source: brief.store_profile_source,
+    style_intent: brief.style_intent || '',
   };
 }

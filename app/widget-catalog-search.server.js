@@ -1,3 +1,4 @@
+import { classifyGarmentSlot, normalizeStyleIntent } from "./widget-outfit-score.server.js";
 /**
  * Heurísticas de pesquisa para combinações (sem LLM — plano permite LLM opcional depois).
  */
@@ -137,6 +138,7 @@ export function buildCatalogSearchQueries({
   chartGenderScope = "both",
   collectionHandles = [],
   searchTermsBoost = "",
+  styleIntent = "",
 }) {
   const msg = String(userMessage || "").trim();
   const name = String(productName || "").trim();
@@ -171,11 +173,46 @@ export function buildCatalogSearchQueries({
     }
   }
 
+  const effectiveStyleIntent = normalizeStyleIntent(styleIntent, msg);
+  const anchorSlot = classifyGarmentSlot({ title: name }, collectionType);
+  if (effectiveStyleIntent === "more_formal") {
+    const formalBySlot = anchorSlot === "bottom"
+      ? ["camisa social", "blazer", "alfaiataria", "tricô fino", "sobretudo"]
+      : anchorSlot === "one-piece"
+        ? ["blazer", "sobretudo", "casaco alfaiataria", "cardigan fino"]
+        : anchorSlot === "outerwear"
+          ? ["camisa social", "calça social", "alfaiataria", "tricô fino"]
+          : ["calça social", "alfaiataria", "blazer", "sobretudo", ...(effectiveGender === "male" ? [] : ["saia midi", "vestido social"])];
+    for (const q of formalBySlot) queries.push(q);
+  } else if (effectiveStyleIntent === "more_casual") {
+    const casualBySlot = anchorSlot === "bottom"
+      ? ["camiseta", "moletom", "jaqueta casual", "malha", "polo"]
+      : anchorSlot === "one-piece"
+        ? ["jaqueta jeans", "jaqueta casual", "cardigan"]
+        : anchorSlot === "outerwear"
+          ? ["jeans", "camiseta", "malha", "moletom"]
+          : ["jeans", "bermuda", "jaqueta casual", "sarja", "moletom"];
+    for (const q of casualBySlot) queries.push(q);
+  } else if (effectiveStyleIntent === "other_style") {
+    const variedBySlot = anchorSlot === "bottom"
+      ? ["jaqueta", "blazer", "tricô", "camisa", "cardigan"]
+      : anchorSlot === "one-piece"
+        ? ["jaqueta", "blazer", "casaco", "cardigan"]
+        : ["blazer", "jaqueta", "calça", ...(effectiveGender === "male" ? ["bermuda"] : ["saia"]), "sobretudo"];
+    for (const q of variedBySlot) queries.push(q);
+  }
+
   const addContrast = titleLooksDark || DARK_HINTS.test(name);
   const contrastSuffix = addContrast ? LIGHT_TERMS.slice(0, 4).join(" OR ") : "";
   const { lowers, uppers } = lowerTermsForGender(collectionType, effectiveGender);
 
-  if (collectionType === "upper") {
+  if (anchorSlot === "one-piece") {
+    queries.push("blazer", "casaco", "jaqueta", "cardigan", "sobretudo");
+  } else if (anchorSlot === "outerwear") {
+    for (const term of [...uppers.slice(0, 3), ...lowers.slice(0, 3)]) {
+      queries.push(term);
+    }
+  } else if (collectionType === "upper" || anchorSlot === "top") {
     for (const term of lowers) {
       queries.push(contrastSuffix ? `${term} (${contrastSuffix})` : term);
     }

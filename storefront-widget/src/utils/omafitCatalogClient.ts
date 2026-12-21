@@ -15,6 +15,7 @@ export type OmafitCatalogCandidate = {
 
 export type OmafitCatalogSearchResult = {
   candidates: OmafitCatalogCandidate[];
+  style_match_status?: 'exact' | 'closest_available' | 'no_match';
   store_profile?: import('./storeProfile').StoreProfile | null;
   error: string | null;
   /** HTTP status da última resposta (útil em diagnóstico). */
@@ -143,6 +144,7 @@ export function buildCatalogSearchCanonical(params: {
   search_terms_boost?: string;
   price_band?: string;
   store_profile_source?: string;
+  style_intent?: string;
 }): string {
   const base = [
     `collection_handles=${params.collection_handles}`,
@@ -167,6 +169,7 @@ export function buildCatalogSearchCanonical(params: {
     `search_terms_boost=${params.search_terms_boost ?? ''}`,
     `price_band=${params.price_band ?? ''}`,
     `store_profile_source=${params.store_profile_source ?? ''}`,
+    ...(params.style_intent ? [`style_intent=${params.style_intent}`] : []),
   ].join('|');
   return `${base}|${stylist}`;
 }
@@ -232,6 +235,7 @@ export async function fetchOmafitCatalogSearch(params: {
         search_terms_boost: params.stylistBrief.search_terms_boost.join(','),
         price_band: params.stylistBrief.price_band,
         store_profile_source: params.stylistBrief.store_profile_source,
+        style_intent: params.stylistBrief.style_intent || '',
       }
     : {};
 
@@ -272,6 +276,7 @@ export async function fetchOmafitCatalogSearch(params: {
     search_terms_boost: briefParams.search_terms_boost ?? '',
     price_band: briefParams.price_band ?? '',
     store_profile_source: briefParams.store_profile_source ?? '',
+    style_intent: briefParams.style_intent ?? '',
     signature,
   });
 

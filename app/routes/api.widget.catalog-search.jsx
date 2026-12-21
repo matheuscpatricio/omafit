@@ -18,7 +18,8 @@ import prisma from "../db.server";
 import { rankCandidatesByLearnedBoost } from "../widget-suggestion-learn.server";
 import {
   filterCandidatesByStylistParams,
-  scoreCandidatesForStylist,
+  rankCandidatesForStylist,
+  normalizeStyleIntent,
 } from "../widget-stylist-filters.server.js";
 import { resolveStoreProfileForShop } from "../widget-store-profile.server.js";
 import {
@@ -143,6 +144,11 @@ export async function action({ request }) {
     const effectiveSearchGender =
       String(params.effective_search_gender || "").trim() || targetGender;
 
+    const effectiveStyleIntent = normalizeStyleIntent(
+      params.style_intent,
+      userMessage
+    );
+
     const queries = buildCatalogSearchQueries({
       userMessage,
       productName,
@@ -152,6 +158,7 @@ export async function action({ request }) {
       chartGenderScope,
       collectionHandles: handlesForSearch,
       searchTermsBoost: String(params.search_terms_boost || ""),
+      styleIntent: effectiveStyleIntent || "",
     });
 
     const candidatesRaw = await runCatalogSearches(admin, queries, {
@@ -174,18 +181,22 @@ export async function action({ request }) {
       effective_search_gender: effectiveSearchGender,
     });
 
-    const scoredTop = scoreCandidatesForStylist(filtered, {
+    const ranked = rankCandidatesForStylist(filtered, {
       ...params,
       product_name: productName,
       collection_type: safeCollection,
+      effective_search_gender: effectiveSearchGender,
+      style_intent: effectiveStyleIntent || "",
+      user_message: userMessage,
     });
 
-    const candidates = scoredTop.length ? scoredTop : filtered.slice(0, 15);
-
     return corsHeaders({
-      candidates,
+      candidates: ranked.candidates,
+      style_match_status: ranked.style_match_status,
+      effective_style_intent: ranked.effective_style_intent,
+      anchor_slot: ranked.anchor_slot,
       error: null,
-      scored_top: scoredTop,
+      scored_top: ranked.candidates,
       store_profile: storeProfile,
     });
   } catch (err) {

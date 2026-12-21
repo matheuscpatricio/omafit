@@ -1,3 +1,5 @@
+export type StylistStyleIntent = 'more_formal' | 'more_casual' | 'other_style';
+
 export type StylistFeedbackType =
   | 'none'
   | 'budget_down'
@@ -10,6 +12,7 @@ export type ParsedStylistFeedback = {
   sortPriceAsc: boolean;
   excludePreviousSuggestions: boolean;
   styleKeywords: string[];
+  styleIntent: StylistStyleIntent | null;
 };
 
 const BUDGET_DOWN =
@@ -35,6 +38,7 @@ export function parseStylistFeedback(message: string): ParsedStylistFeedback {
       sortPriceAsc: false,
       excludePreviousSuggestions: false,
       styleKeywords: [],
+      styleIntent: null,
     };
   }
 
@@ -50,10 +54,20 @@ export function parseStylistFeedback(message: string): ParsedStylistFeedback {
     type = 'occasion_gift';
   }
 
+  let styleIntent: StylistStyleIntent | null = null;
+  if (/\b(mais\s+formal|more\s+formal|m[aá]s\s+formal|ocasi[aã]o\s+especial|formal|social|alfaiataria|elegante)\b/i.test(m)) {
+    styleIntent = 'more_formal';
+  } else if (/\b(mais\s+casual|more\s+casual|m[aá]s\s+casual|dia\s+a\s+dia|everyday|casual|descontra[ií]d[oa])\b/i.test(m)) {
+    styleIntent = 'more_casual';
+  } else if (dislike) {
+    styleIntent = 'other_style';
+  }
+
   return {
     type,
     sortPriceAsc: budgetDown,
     excludePreviousSuggestions: dislike,
     styleKeywords,
+    styleIntent,
   };
 }

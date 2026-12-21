@@ -53,6 +53,7 @@ import {
 } from '../utils/mergeShopifyCollectionHandles';
 import { buildWidgetFontStyleBlock } from '../utils/widgetFont';
 import { buildStylistBrief, formatCatalogPrice } from '../utils/stylistContext';
+import type { StylistStyleIntent } from '../utils/stylistFeedbackParser';
 import { resolveAnchorProductPrice } from '../utils/resolveAnchorProductPrice';
 import { evaluateStylistClarification } from '../utils/stylistClarification';
 import {
@@ -389,6 +390,7 @@ export function TryOnWidget({
   const stylistStoreProfileRef = useRef<StoreProfile | null>(null);
   const [pendingSuggestedHandle, setPendingSuggestedHandle] = useState<string | null>(null);
   /** Últimas sugestões do consultor (para "quero experimentar" / try-on automático). */
+  const suggestedHandlesHistoryRef = useRef<string[]>([]);
   const lastStylistSuggestionsRef = useRef<
     Array<{ handle: string; title: string; image_url?: string; rationale?: string }>
   >([]);
@@ -3506,6 +3508,7 @@ const handleSubmit = async (
     setInteractionCount(0);
     setPendingSuggestedHandle(null);
     lastStylistSuggestionsRef.current = [];
+    suggestedHandlesHistoryRef.current = [];
     lastStylistImpressionMetaRef.current = null;
     suggestionAttributionRef.current = null;
     stylistCatalogPrefetchPromiseRef.current = null;
@@ -3838,7 +3841,7 @@ const handleSubmit = async (
     }
   };
 
-  const callGPTAssistant = async (intention: string = 'add_to_cart', complementaryProduct?: any, customMessage?: string) => {
+  const callGPTAssistant = async (intention: string = 'add_to_cart', complementaryProduct?: any, customMessage?: string, explicitStyleIntent?: StylistStyleIntent) => {
     if (intention === 'add_to_cart' && suppressCartGptNudgeRef.current) {
       return;
     }
@@ -3928,6 +3931,7 @@ const handleSubmit = async (
       }
 
       let candidate_products: OmafitCatalogCandidate[] | undefined;
+      let catalogStyleMatchStatus: 'exact' | 'closest_available' | 'no_match' | undefined;
       const { baseUrl: omafitBase, secret: omafitSecret } = getOmafitCatalogRuntimeConfig();
 
       let intencaoForPayload:
@@ -3961,9 +3965,10 @@ const handleSubmit = async (
 
       const buildStylistBriefForSearch = (userMessageForSearch: string) => {
         const anchor = (localProductHandle || productHandle || '').trim().toLowerCase();
-        const previous = lastStylistSuggestionsRef.current
-          .map((s) => String(s.handle || '').trim().toLowerCase())
-          .filter(Boolean);
+        const previous = [
+          ...suggestedHandlesHistoryRef.current,
+          ...lastStylistSuggestionsRef.current.map((s) => String(s.handle || '').trim().toLowerCase()),
+        ].filter(Boolean);
         const excludeHandles = [...new Set([anchor, ...previous].filter(Boolean))];
         return buildStylistBrief({
           shopDomain: effectiveShopDomain,
@@ -3973,6 +3978,7 @@ const handleSubmit = async (
           storeProfile:
             stylistStoreProfileRef.current ?? fallbackStoreProfile(chartGenderScope),
           excludeHandles,
+          styleIntent: explicitStyleIntent ?? null,
         });
       };
 
@@ -4013,6 +4019,9 @@ const handleSubmit = async (
         }
         if (searchRes.store_profile) {
           stylistStoreProfileRef.current = searchRes.store_profile;
+        }
+        if (searchRes.style_match_status) {
+          catalogStyleMatchStatus = searchRes.style_match_status;
         }
         if (searchRes.candidates.length) {
           candidate_products = searchRes.candidates;
@@ -4204,14 +4213,19 @@ const handleSubmit = async (
         ...(previouslySuggestedProducts.length
           ? { previously_suggested_products: previouslySuggestedProducts }
           : {}),
-        ...(stylistEnabled && canOmafitSearch
-          ? {
-              stylist_brief: buildStylistBriefForSearch(
-                String(customMessageForPayload || customMessage || '').trim() ||
-                  `Combinar outfit com ${effectiveProductName || localProductName || 'esta peça'}`
-              ),
-            }
-          : {}),
+        ...(() => {
+          if (!stylistEnabled) return {};
+          const brief = buildStylistBriefForSearch(
+            String(customMessageForPayload || customMessage || '').trim() ||
+              `Combinar outfit com ${effectiveProductName || localProductName || 'esta peça'}`
+          );
+          return {
+            ...(canOmafitSearch ? { stylist_brief: brief } : {}),
+            ...(brief.style_intent ? { style_intent: brief.style_intent } : {}),
+            ...(brief.exclude_handles.length ? { exclude_handles: brief.exclude_handles } : {}),
+            ...(catalogStyleMatchStatus ? { style_match_status: catalogStyleMatchStatus } : {}),
+          };
+        })(),
       };
 
       console.log('🤖 [GPT PAYLOAD] Catálogo enviado para validate-size:');
@@ -4364,12 +4378,7 @@ const handleSubmit = async (
             if (deduped.length >= 3) break;
           }
 
-          suggestedProductsBlock =
-            deduped.length > 0
-              ? deduped
-              : (candidate_products.slice(0, 3).map((c) =>
-                  mapTokenToCard(c.handle)
-                ).filter(Boolean) as NonNullable<ChatMessage['suggestedProducts']>);
+          suggestedProductsBlock = deduped.length > 0 ? deduped : undefined;
         }
 
         let stylistImpressionId: string | undefined;
@@ -4402,6 +4411,12 @@ const handleSubmit = async (
 
         if (stylistEnabled && suggestedProductsBlock?.length) {
           lastStylistSuggestionsRef.current = suggestedProductsBlock;
+          suggestedHandlesHistoryRef.current = [
+            ...new Set([
+              ...suggestedHandlesHistoryRef.current,
+              ...suggestedProductsBlock.map((s) => String(s.handle || '').trim().toLowerCase()).filter(Boolean),
+            ]),
+          ];
           if (stylistImpressionId && anchorForStylistMsg) {
             lastStylistImpressionMetaRef.current = {
               impressionId: stylistImpressionId,
@@ -5534,30 +5549,34 @@ const handleSubmit = async (
                             {
                               label: 'More formal',
                               message: 'I want a more formal look for a special occasion',
+                              styleIntent: 'more_formal' as StylistStyleIntent,
                             },
                             {
-                              label: 'Something else',
-                              message:
-                                "I didn't like those suggestions, show me something else",
+                              label: 'Other style',
+                              message: 'Show me another style different from the previous suggestions',
+                              styleIntent: 'other_style' as StylistStyleIntent,
                             },
                             {
                               label: 'More casual',
                               message: 'Something casual for everyday wear',
+                              styleIntent: 'more_casual' as StylistStyleIntent,
                             },
                           ]
                         : [
                             {
                               label: 'Mais formal',
                               message: 'Quero um look mais formal para ocasião especial',
+                              styleIntent: 'more_formal' as StylistStyleIntent,
                             },
                             {
-                              label: 'Outra opção',
-                              message:
-                                'Não gostei das sugestões, quero outra opção diferente',
+                              label: 'Outro estilo',
+                              message: 'Quero outro estilo diferente das sugestões anteriores',
+                              styleIntent: 'other_style' as StylistStyleIntent,
                             },
                             {
                               label: 'Mais casual',
                               message: 'Quero algo casual para o dia a dia',
+                              styleIntent: 'more_casual' as StylistStyleIntent,
                             },
                           ]
                   ).map((chip) => (
@@ -5570,7 +5589,7 @@ const handleSubmit = async (
                           ...prev,
                           { role: 'user', content: chip.message, timestamp: Date.now() },
                         ]);
-                        void callGPTAssistant('custom', undefined, chip.message);
+                        void callGPTAssistant('custom', undefined, chip.message, chip.styleIntent);
                       }}
                       className="rounded-full bg-black/[0.06] px-3.5 py-1.5 text-xs font-medium text-[#1D1D1F] transition-colors hover:bg-black/10 disabled:cursor-not-allowed disabled:opacity-50"
                     >

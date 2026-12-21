@@ -10,6 +10,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { getShopDomain } from '../utils/getShopDomain';
 import { useAppI18n } from '../contexts/AppI18n';
+import { calculateUsagePercentage } from '../usage-percentage';
 import {
   Page,
   Layout,
@@ -208,7 +209,8 @@ export default function DashboardPage() {
           currency: 'USD',
           usage: {
             percentage: 0,
-            remaining: 0
+            percentageLabel: '0%',
+            effectiveIncluded: 0
           }
         });
         return;
@@ -220,12 +222,11 @@ export default function DashboardPage() {
       const imagesUsedMonth = shopData.images_used_month || 0;
       const imagesIncluded = shopData.images_included || 0;
       const imagesUsed = isOnDemand ? freeImagesUsed + imagesUsedMonth : imagesUsedMonth;
-      const remaining = isOnDemand
-        ? Math.max(0, 50 - Math.min(50, imagesUsed))
-        : Math.max(0, imagesIncluded - imagesUsedMonth);
-      const percentage = imagesIncluded > 0
-        ? Math.min(100, Math.round((imagesUsed / imagesIncluded) * 100))
-        : 0;
+      const { percentage, percentageLabel, effectiveIncluded } = calculateUsagePercentage(
+        imagesUsed,
+        imagesIncluded,
+        isOnDemand
+      );
 
       setDashboardData({
         shop: shopData.shop_domain,
@@ -237,7 +238,8 @@ export default function DashboardPage() {
         currency: shopData.currency || 'USD',
         usage: {
           percentage,
-          remaining
+          percentageLabel,
+          effectiveIncluded
         }
       });
 
@@ -328,7 +330,6 @@ export default function DashboardPage() {
   } = dashboardData;
 
   const statusBadge = getBillingStatusBadge(billingStatus);
-  const extraImages = Math.max(0, imagesUsed - imagesIncluded);
 
   return (
     <Page
@@ -412,38 +413,15 @@ export default function DashboardPage() {
                       {t('dashboard.imagesGenerated')}
                     </Text>
                     <Text variant="bodyLg" fontWeight="bold">
-                      {imagesIncluded === 0
-                        ? imagesUsed
-                        : `${imagesUsed} / ${imagesIncluded}`}
+                      {usage.percentageLabel}
                     </Text>
                   </InlineStack>
 
-                  {imagesIncluded > 0 && (
-                    <>
-                      <ProgressBar
-                        progress={usage.percentage}
-                        tone={usage.percentage > 70 ? 'info' : 'success'}
-                      />
-                      <InlineStack align="space-between" blockAlign="center">
-                        <Text variant="bodyMd" tone="subdued">
-                          {t('dashboard.remaining')}
-                        </Text>
-                        <Text variant="bodyMd">
-                          {usage.remaining} {t('dashboard.imagesUnit')}
-                        </Text>
-                      </InlineStack>
-                    </>
-                  )}
-
-                  {imagesIncluded > 0 && extraImages > 0 && (
-                    <InlineStack align="space-between" blockAlign="center">
-                      <Text variant="bodyMd" tone="subdued">
-                        {t('dashboard.extraImagesLabel')}
-                      </Text>
-                      <Text variant="bodyMd" fontWeight="semibold">
-                        {extraImages} {t('dashboard.imagesUnit')}
-                      </Text>
-                    </InlineStack>
+                  {usage.effectiveIncluded > 0 && (
+                    <ProgressBar
+                      progress={usage.percentage}
+                      tone={usage.percentage > 70 ? 'info' : 'success'}
+                    />
                   )}
                 </BlockStack>
               </BlockStack>

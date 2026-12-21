@@ -31,13 +31,13 @@ export type ShopperProfilePromptProps = RestoreProps | SaveProps;
 export function ShopperProfilePrompt(props: ShopperProfilePromptProps) {
   if (props.mode === 'restore') {
     return (
-      <div className="omafit-shopper-restore w-full rounded-2xl border border-gray-200 bg-white p-3 text-left shadow-sm">
+      <div className="omafit-shopper-restore w-full rounded-[22px] border border-black/[0.08] bg-white/95 p-4 text-left shadow-[0_12px_32px_-12px_rgba(0,0,0,0.08)] backdrop-blur-md">
         <p className="mb-3 text-sm font-medium text-gray-800">{props.t('shopperRestoreTitle')}</p>
         <div className="flex flex-col gap-2">
           <button
             type="button"
             onClick={props.onContinue}
-            className="w-full rounded-lg px-3 py-2.5 text-sm font-medium"
+            className="flex h-12 w-full items-center justify-center rounded-full px-5 text-sm font-semibold transition-all duration-200 hover:brightness-95"
             style={{ backgroundColor: props.primaryColor, color: props.contrastText }}
           >
             {props.t('shopperRestoreContinue')}
@@ -45,7 +45,7 @@ export function ShopperProfilePrompt(props: ShopperProfilePromptProps) {
           <button
             type="button"
             onClick={props.onUpdateMeasurements}
-            className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm font-medium text-gray-800"
+            className="flex h-10 w-full items-center justify-center rounded-full bg-black/[0.06] px-4 text-sm font-medium text-[#1D1D1F] transition-all duration-200 hover:bg-black/10"
           >
             {props.t('shopperRestoreUpdate')}
           </button>
@@ -53,7 +53,7 @@ export function ShopperProfilePrompt(props: ShopperProfilePromptProps) {
             type="button"
             onClick={props.onForget}
             disabled={props.forgetting}
-            className="w-full rounded-lg px-3 py-2 text-xs text-gray-500 disabled:opacity-60"
+            className="w-full rounded-full px-3 py-2 text-xs font-medium text-[#6E6E73] transition-colors hover:text-[#1D1D1F] disabled:opacity-60"
           >
             {props.forgetting ? <Loader2 className="mx-auto h-3.5 w-3.5 animate-spin" /> : props.t('shopperRestoreForget')}
           </button>
@@ -63,7 +63,7 @@ export function ShopperProfilePrompt(props: ShopperProfilePromptProps) {
   }
 
   return (
-    <div className="omafit-shopper-save mx-auto mt-4 w-full max-w-md rounded-2xl border border-gray-200 bg-white p-3 text-left">
+    <div className="omafit-shopper-save mx-auto mt-4 w-full max-w-md rounded-[22px] border border-black/[0.08] bg-white/95 p-4 text-left shadow-[0_12px_32px_-12px_rgba(0,0,0,0.08)] backdrop-blur-md">
       {props.saved ? (
         <p className="text-sm font-medium text-gray-800">{props.t('shopperSaveSaved')}</p>
       ) : (

@@ -4764,177 +4764,83 @@ const handleSubmit = async (
       <style>{`
         ${widgetFontCss}
 
+        .omafit-tryon-apple {
+          font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif;
+          -webkit-font-smoothing: antialiased;
+          -moz-osx-font-smoothing: grayscale;
+        }
+        .omafit-tryon-apple h1,
+        .omafit-tryon-apple h2,
+        .omafit-tryon-apple h3,
+        .omafit-tryon-apple h4 {
+          letter-spacing: -0.025em;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .omafit-tryon-apple *,
+          .omafit-tryon-apple *::before,
+          .omafit-tryon-apple *::after {
+            animation-duration: 0.01ms !important;
+            animation-iteration-count: 1 !important;
+            transition-duration: 0.01ms !important;
+            scroll-behavior: auto !important;
+          }
+        }
+
         .bg-primary { background-color: ${effectivePrimaryColor} !important; }
         .text-primary { color: ${effectivePrimaryColor} !important; }
         .border-primary { border-color: ${effectivePrimaryColor} !important; }
         .hover\\:bg-primary-dark:hover { background-color: ${hoverColor} !important; }
         .hover\\:border-primary:hover { border-color: ${effectivePrimaryColor} !important; }
         .focus\\:ring-primary:focus { --tw-ring-color: ${effectivePrimaryColor} !important; }
+
+        .omafit-apple-block {
+          background-color: #FFFFFF;
+          border: 1px solid rgba(0, 0, 0, 0.08);
+          border-radius: 22px;
+          box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.08);
+          color: #1D1D1F;
+        }
+        .omafit-hero-glass {
+          background-color: rgba(255, 255, 255, 0.84) !important;
+          -webkit-backdrop-filter: blur(22px) saturate(180%);
+          backdrop-filter: blur(22px) saturate(180%);
+          border: 1px solid rgba(255, 255, 255, 0.55) !important;
+          border-radius: 24px;
+          box-shadow: 0 16px 40px -14px rgba(0, 0, 0, 0.14);
+          color: #1D1D1F !important;
+        }
+
         ${
           heroChromeActive
             ? `
-        .omafit-tryon-hero .text-primary { color: #ffffff !important; }
-        .omafit-tryon-hero .text-gray-400,
-        .omafit-tryon-hero .text-gray-500,
-        .omafit-tryon-hero .text-gray-600,
-        .omafit-tryon-hero .text-gray-700,
-        .omafit-tryon-hero .text-gray-800,
-        .omafit-tryon-hero .text-gray-900 { color: rgb(255 255 255 / 0.92) !important; }
-        .omafit-tryon-hero .text-blue-700,
-        .omafit-tryon-hero .text-blue-800,
-        .omafit-tryon-hero .text-blue-900 { color: rgb(255 255 255 / 0.95) !important; }
-        .omafit-tryon-hero .border-blue-200 { border-color: rgb(255 255 255 / 0.35) !important; }
-        .omafit-tryon-hero .border-blue-400 { border-color: rgb(255 255 255 / 0.4) !important; }
-        .omafit-tryon-hero .border-blue-700 { border-color: rgb(255 255 255 / 0.45) !important; }
-        .omafit-tryon-hero .bg-blue-50,
-        .omafit-tryon-hero .from-blue-50 { --tw-gradient-from: rgb(255 255 255 / 0.12) var(--tw-gradient-from-position) !important; }
-        .omafit-tryon-hero .to-blue-100 { --tw-gradient-to: rgb(255 255 255 / 0.08) var(--tw-gradient-to-position) !important; }
-        .omafit-tryon-hero .bg-blue-50 { background-color: rgb(255 255 255 / 0.12) !important; }
-        .omafit-tryon-hero .bg-blue-100 { background-color: rgb(255 255 255 / 0.1) !important; }
-        .omafit-tryon-hero .bg-gray-50 { background-color: rgb(0 0 0 / 0.22) !important; }
-        .omafit-tryon-hero .border-gray-200 { border-color: rgb(255 255 255 / 0.28) !important; }
-        .omafit-tryon-hero .border-gray-300 { border-color: rgb(255 255 255 / 0.35) !important; }
-        .omafit-tryon-hero h3 { color: #ffffff !important; }
-        .omafit-tryon-hero h4 { color: rgb(255 255 255 / 0.96) !important; }
-        .omafit-tryon-hero .bg-primary,
-        .omafit-tryon-hero button.bg-primary { color: ${contrastTextOnHex(localPrimaryColor)} !important; }
-        .omafit-tryon-hero .hover\\:bg-primary-dark:hover { color: ${contrastTextOnHex(hoverColor)} !important; }
-        .omafit-tryon-hero button.omafit-hero-start-now {
-          background-color: #ffffff !important;
-          color: ${localPrimaryColor} !important;
-          border: 2px solid rgba(255, 255, 255, 0.95) !important;
+        .omafit-tryon-hero .omafit-hero-glass,
+        .omafit-tryon-hero .omafit-hero-glass h2,
+        .omafit-tryon-hero .omafit-hero-glass h3,
+        .omafit-tryon-hero .omafit-hero-glass h4,
+        .omafit-tryon-hero .omafit-shopper-account-card,
+        .omafit-tryon-hero .omafit-shopper-account-card h4,
+        .omafit-tryon-hero .omafit-shopper-restore,
+        .omafit-tryon-hero .omafit-shopper-save {
+          color: #1D1D1F !important;
         }
-        .omafit-tryon-hero button.omafit-hero-start-now:hover {
-          background-color: rgb(255 255 255 / 0.92) !important;
-          color: ${localPrimaryColor} !important;
-        }
-        .omafit-tryon-hero button.omafit-hero-calculator-primary-cta {
-          background-color: #ffffff !important;
-          color: ${localPrimaryColor} !important;
-        }
-        .omafit-tryon-hero button.omafit-hero-calculator-primary-cta:hover:not(:disabled) {
-          background-color: rgb(255 255 255 / 0.92) !important;
-          color: ${localPrimaryColor} !important;
-        }
-        .omafit-tryon-hero button.omafit-hero-calculator-primary-cta:disabled {
-          background-color: rgb(255 255 255 / 0.35) !important;
-          color: rgb(255 255 255 / 0.85) !important;
-        }
-        .omafit-tryon-hero button.omafit-hero-calculator-skip-link {
-          color: #ffffff !important;
+        .omafit-tryon-hero .omafit-hero-glass p,
+        .omafit-tryon-hero .omafit-hero-glass label,
+        .omafit-tryon-hero .omafit-shopper-account-card p,
+        .omafit-tryon-hero .omafit-shopper-account-card label {
+          color: #6E6E73;
         }
         .omafit-tryon-hero button.omafit-hero-floating-back {
-          color: ${localPrimaryColor} !important;
+          background-color: rgba(255, 255, 255, 0.84) !important;
+          -webkit-backdrop-filter: blur(16px) saturate(180%);
+          backdrop-filter: blur(16px) saturate(180%);
+          color: #1D1D1F !important;
+          border-color: rgba(255, 255, 255, 0.55) !important;
         }
         .omafit-tryon-hero button.omafit-hero-floating-back:hover {
-          color: ${localPrimaryColor} !important;
-          opacity: 0.88;
+          background-color: rgba(255, 255, 255, 0.96) !important;
         }
         .omafit-tryon-hero button.omafit-product-gallery-arrow {
-          color: ${effectivePrimaryColor} !important;
-        }
-        .omafit-tryon-hero button.omafit-product-gallery-arrow svg {
-          color: ${effectivePrimaryColor} !important;
-          stroke: ${effectivePrimaryColor} !important;
-        }
-        .omafit-tryon-hero .bg-gray-100 { background-color: rgb(243 244 246) !important; }
-        .omafit-tryon-hero .bg-gray-100.text-gray-700,
-        .omafit-tryon-hero .hover\\:bg-gray-200:hover { color: #374151 !important; }
-        .omafit-tryon-hero .hover\\:bg-gray-200:hover { background-color: rgb(229 231 235) !important; }
-        .omafit-tryon-hero .omafit-fit-slider-fill {
-          background-color: ${effectivePrimaryColor} !important;
-        }
-        .omafit-tryon-hero .omafit-fit-slider-dot-active {
-          background-color: ${effectivePrimaryColor} !important;
-          border-color: #ffffff !important;
-        }
-        .omafit-tryon-hero .omafit-shopper-save-compact {
-          background-color: #ffffff !important;
-          border-color: #e5e7eb !important;
-          box-shadow: 0 2px 8px rgb(0 0 0 / 0.12);
-        }
-        .omafit-tryon-hero .omafit-shopper-save-compact-saved {
-          background-color: #f0fdf4 !important;
-          border-color: #bbf7d0 !important;
-        }
-        .omafit-tryon-hero .omafit-shopper-save-compact-title { color: #1f2937 !important; }
-        .omafit-tryon-hero .omafit-shopper-save-compact-consent { color: #6b7280 !important; }
-        .omafit-tryon-hero .omafit-shopper-account-card {
-          background-color: #ffffff !important;
-          border-color: #e5e7eb !important;
-          color: #111827 !important;
-          box-shadow: 0 4px 16px rgb(0 0 0 / 0.16);
-        }
-        .omafit-tryon-hero .omafit-shopper-account-card-saved {
-          background-color: #ecfdf5 !important;
-          border-color: #a7f3d0 !important;
-        }
-        .omafit-tryon-hero .omafit-shopper-account-card h4 { color: #111827 !important; }
-        .omafit-tryon-hero .omafit-shopper-account-card p,
-        .omafit-tryon-hero .omafit-shopper-account-card span,
-        .omafit-tryon-hero .omafit-shopper-account-card label { color: #374151 !important; }
-        .omafit-tryon-hero .omafit-shopper-account-card .text-gray-500,
-        .omafit-tryon-hero .omafit-shopper-account-card .text-gray-600 { color: #4b5563 !important; }
-        .omafit-tryon-hero .omafit-shopper-account-card .text-red-600 { color: #dc2626 !important; }
-        .omafit-tryon-hero .omafit-shopper-account-card .text-emerald-900 { color: #064e3b !important; }
-        .omafit-tryon-hero .omafit-shopper-account-card .text-emerald-800 { color: #065f46 !important; }
-        .omafit-tryon-hero .omafit-shopper-account-card .border-gray-200 { border-color: #e5e7eb !important; }
-        .omafit-tryon-hero .omafit-shopper-account-card .border-gray-300 { border-color: #d1d5db !important; }
-        .omafit-tryon-hero .omafit-shopper-account-card .bg-gray-200 { background-color: #e5e7eb !important; }
-        .omafit-tryon-hero .omafit-shopper-account-card .omafit-shopper-oauth-google {
-          background-color: #ffffff !important;
-          border-color: #d1d5db !important;
-          color: #1f2937 !important;
-        }
-        .omafit-tryon-hero .omafit-shopper-account-card .omafit-shopper-oauth-google span { color: #1f2937 !important; }
-        .omafit-tryon-hero .omafit-shopper-account-card .omafit-shopper-oauth-apple {
-          background-color: #000000 !important;
-          color: #ffffff !important;
-        }
-        .omafit-tryon-hero .omafit-shopper-account-card .omafit-shopper-oauth-apple span { color: #ffffff !important; }
-        .omafit-tryon-hero .omafit-shopper-account-card .omafit-shopper-email-input {
-          background-color: #ffffff !important;
-          border-color: #d1d5db !important;
-          color: #111827 !important;
-        }
-        .omafit-tryon-hero .omafit-shopper-account-card .omafit-shopper-email-input::placeholder { color: #9ca3af !important; }
-        .omafit-tryon-hero .omafit-shopper-account-card .omafit-shopper-skip-btn {
-          background-color: #ffffff !important;
-          border-color: #d1d5db !important;
-          color: #4b5563 !important;
-        }
-        .omafit-tryon-hero .omafit-shopper-account-card button[type="submit"] {
-          color: #ffffff !important;
-        }
-        .omafit-tryon-hero .omafit-shopper-save-compact-dismiss,
-        .omafit-tryon-hero .omafit-shopper-save-compact-spinner { color: #9ca3af !important; }
-        .omafit-tryon-hero .omafit-shopper-save-compact-dismiss:hover { color: #4b5563 !important; }
-        .omafit-tryon-hero .omafit-shopper-save-compact-saved-text { color: #166534 !important; }
-        .omafit-tryon-hero .omafit-shopper-save-compact-error { color: #dc2626 !important; }
-        .omafit-tryon-hero .omafit-shopper-save-compact-checkbox { border-color: #d1d5db !important; }
-        .omafit-tryon-hero .omafit-shopper-restore {
-          background-color: #ffffff !important;
-          border-color: #e5e7eb !important;
-          box-shadow: 0 2px 10px rgb(0 0 0 / 0.14);
-        }
-        .omafit-tryon-hero .omafit-shopper-restore-title,
-        .omafit-tryon-hero .omafit-shopper-restore-title h4 { color: #111827 !important; }
-        .omafit-tryon-hero .omafit-shopper-restore-desc { color: #4b5563 !important; }
-        .omafit-tryon-hero .omafit-shopper-restore-secondary {
-          background-color: #ffffff !important;
-          border-color: #d1d5db !important;
-          color: #374151 !important;
-        }
-        .omafit-tryon-hero .omafit-shopper-restore-secondary:hover {
-          background-color: #f9fafb !important;
-          color: #1f2937 !important;
-        }
-        .omafit-tryon-hero .omafit-shopper-restore-forget { color: #6b7280 !important; }
-        .omafit-tryon-hero .omafit-shopper-restore-forget:hover { color: #374151 !important; }
-        .omafit-tryon-hero .omafit-shopper-restore-loading {
-          background: #ffffff !important;
-          border-color: #e5e7eb !important;
-          color: #4b5563 !important;
+          color: #1D1D1F !important;
         }
         `
             : ''
@@ -5041,7 +4947,7 @@ const handleSubmit = async (
             }`}
           >
             {sizeRecommendation?.fullText && (
-              <div className="rounded-2xl border border-gray-200 bg-white px-4 py-3 text-sm leading-relaxed text-gray-800 shadow-sm">
+              <div className="omafit-apple-block rounded-[22px] border border-black/[0.08] bg-white/95 px-5 py-4 text-sm leading-relaxed text-[#1D1D1F] shadow-[0_12px_32px_-12px_rgba(0,0,0,0.08)] backdrop-blur-md">
                 <p>{sizeRecommendation.fullText}</p>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <span className="w-full text-xs text-gray-500">{t('fitFeedbackPrompt')}</span>
@@ -5055,7 +4961,7 @@ const handleSubmit = async (
                       type="button"
                       disabled={fitFeedbackSent !== null}
                       onClick={() => { void submitFitFeedback(value); }}
-                      className="rounded-full border border-gray-300 px-3 py-1 text-xs text-gray-700 disabled:opacity-60"
+                      className="rounded-full bg-black/[0.06] px-3.5 py-1.5 text-xs font-medium text-[#1D1D1F] transition-colors hover:bg-black/10 disabled:opacity-60"
                     >
                       {t(label)}
                     </button>
@@ -5098,7 +5004,7 @@ const handleSubmit = async (
                       ? 'bg-gray-100 text-gray-900'
                       : 'text-white'
                   }`}
-                  style={message.role === 'user' ? { backgroundColor: localPrimaryColor } : {}}
+                  style={message.role === 'user' ? { backgroundColor: localPrimaryColor, color: getContrastTextColor(localPrimaryColor) } : {}}
                 >
                   {(() => {
                     const suggestedChainLayout =
@@ -5354,7 +5260,7 @@ const handleSubmit = async (
                 type="button"
                 onClick={handleAddToCart}
                 disabled={isAddingToCart}
-                className="w-full mb-3 px-4 py-3 rounded-xl font-semibold transition-all disabled:opacity-60 disabled:cursor-not-allowed"
+                className="omafit-apple-cta-primary mb-3 flex h-12 w-full items-center justify-center rounded-full px-6 text-[15px] font-semibold shadow-sm transition-all duration-200 hover:brightness-95 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
                 style={{
                   backgroundColor: localPrimaryColor,
                   color: getContrastTextColor(localPrimaryColor)
@@ -5435,7 +5341,7 @@ const handleSubmit = async (
                         ]);
                         void callGPTAssistant('custom', undefined, chip.message);
                       }}
-                      className="rounded-full border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 shadow-sm transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+                      className="rounded-full bg-black/[0.06] px-3.5 py-1.5 text-xs font-medium text-[#1D1D1F] transition-colors hover:bg-black/10 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {chip.label}
                     </button>
@@ -5454,7 +5360,7 @@ const handleSubmit = async (
               <div className="flex gap-2 items-stretch">
                 <button
                   type="button"
-                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-gray-300 bg-white text-gray-700 shadow-sm transition hover:bg-gray-50"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-[#1D1D1F] transition-colors hover:bg-black/10"
                   aria-label={t('chatNewPhotoAria')}
                   title={t('chatNewPhotoAria')}
                   onClick={() => chatPhotoInputRef.current?.click()}
@@ -5464,7 +5370,7 @@ const handleSubmit = async (
                 <input
                   type="text"
                   placeholder={stylistEnabled ? t('chatPlaceholderStylist') : t('chatPlaceholder')}
-                  className="flex-1 min-w-0 px-4 py-3 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 transition-all"
+                  className="min-w-0 flex-1 rounded-full border border-black/[0.08] bg-[#F5F5F7] px-4 py-2.5 text-sm text-[#1D1D1F] placeholder:text-[#86868B] transition-all duration-200 focus:border-black/25 focus:bg-white focus:outline-none"
                   style={{ focusRing: localPrimaryColor }}
                   onKeyPress={(e) => {
                     if (e.key === 'Enter' && e.currentTarget.value.trim()) {
@@ -5481,8 +5387,8 @@ const handleSubmit = async (
                 />
                 <button
                   type="button"
-                  className="px-5 py-3 rounded-xl text-white font-medium transition-all hover:shadow-md shrink-0"
-                  style={{ backgroundColor: localPrimaryColor }}
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full font-medium shadow-sm transition-all duration-200 hover:brightness-95"
+                  style={{ backgroundColor: localPrimaryColor, color: getContrastTextColor(localPrimaryColor) }}
                   onClick={(e) => {
                     const wrap = e.currentTarget.parentElement;
                     const input = wrap?.querySelector('input[type="text"]') as HTMLInputElement | null;
@@ -5616,9 +5522,8 @@ const handleSubmit = async (
           }`}
         >
           {error && (
-            <div className="bg-red-500/10 backdrop-blur-sm border border-red-400/30 rounded-lg p-3 mb-4 flex items-start gap-2">
-              <AlertCircle className="w-5 h-5 text-red-400 mt-0.5 flex-shrink-0" />
-              <p className="text-red-200 text-base">{error}</p>
+            <div className="mb-4 rounded-[20px] border border-[#FF3B30]/20 bg-[#FF3B30]/10 px-4 py-3 text-left backdrop-blur-md">
+              <p className="text-sm font-medium text-[#C81E1E]">{error}</p>
             </div>
           )}
 
@@ -5654,15 +5559,18 @@ const handleSubmit = async (
 
             <motion.div
               variants={tryonTextStaggerChild}
-              className={isHeroLayout ? 'w-full max-w-sm text-center' : 'w-full text-center'}
+              className={
+                isHeroLayout
+                  ? 'omafit-hero-glass w-full max-w-sm p-5 text-center'
+                  : 'w-full text-center'
+              }
             >
               <h3
-                className={`mb-1.5 font-semibold ${isHeroLayout ? 'text-xl' : 'text-2xl md:text-3xl'}`}
-                style={{ color: primaryColor }}
+                className={`mb-1.5 font-semibold tracking-[-0.025em] ${isHeroLayout ? 'text-xl text-[#1D1D1F]' : 'text-2xl md:text-3xl text-[#1D1D1F]'}`}
               >
                 {t('visualExperience')}
               </h3>
-              <p className={`text-gray-700 ${isHeroLayout ? 'text-base leading-snug' : 'text-lg md:text-xl'}`}>
+              <p className={`text-[#6E6E73] ${isHeroLayout ? 'text-sm leading-relaxed' : 'text-base md:text-lg leading-relaxed'}`}>
                 {t('visualExperienceDesc')}
               </p>
             </motion.div>
@@ -5711,15 +5619,15 @@ const handleSubmit = async (
                   variants={tryonTextStaggerChild}
                   className={
                     isHeroLayout
-                      ? 'flex w-full min-w-0 max-w-md flex-col items-start gap-3 sm:gap-4'
-                      : 'flex w-full max-w-sm min-w-0 flex-col items-center justify-center gap-3 sm:max-w-md sm:gap-4'
+                      ? 'omafit-hero-glass flex w-full min-w-0 max-w-md flex-col items-start gap-4 p-6'
+                      : 'flex w-full max-w-sm min-w-0 flex-col items-center justify-center gap-4 sm:max-w-md'
                   }
                 >
                   <div className={isHeroLayout ? 'text-left' : ''}>
-                    <h3 className="mb-1 text-xl font-semibold sm:text-2xl" style={{ color: primaryColor }}>
+                    <h3 className="mb-1.5 text-xl font-semibold tracking-[-0.025em] text-[#1D1D1F] sm:text-2xl">
                       {t('visualExperience')}
                     </h3>
-                    <p className="text-sm text-gray-700 sm:text-base">{t('visualExperienceDesc')}</p>
+                    <p className="text-sm leading-relaxed text-[#6E6E73] sm:text-base">{t('visualExperienceDesc')}</p>
                   </div>
                   <TryOnInfoStartActions
                     variant="embed"
@@ -5901,19 +5809,19 @@ const handleSubmit = async (
               </motion.div>
 
               <motion.div
-                className="mb-3 rounded-lg border-2 border-blue-400 bg-gradient-to-r from-blue-50 to-blue-100 p-4 shadow-md"
+                className="mb-3 omafit-apple-block rounded-[20px] border border-black/[0.08] bg-white/90 p-4 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.08)] backdrop-blur-md"
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.36, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
               >
                 <div>
-                  <h4 className="mb-2 flex items-center gap-2 text-base font-bold text-blue-900">
+                  <h4 className="mb-2 flex items-center gap-2 text-base font-bold text-[#1D1D1F]">
                     {t('photoInstructions')}
-                    <span className="rounded-full bg-blue-800 px-2 py-0.5 text-xs font-semibold text-white">
+                    <span className="rounded-full bg-[#1D1D1F] px-2 py-0.5 text-xs font-semibold text-white">
                       {t('importantBadge')}
                     </span>
                   </h4>
-                  <ul className="mb-3 space-y-1.5 text-base text-blue-900">
+                  <ul className="mb-3 space-y-1.5 text-base text-[#1D1D1F]">
                     <li>
                       • <strong>{t('fullBody')}</strong> - {t('fullBodyDesc')}
                     </li>
@@ -5930,20 +5838,19 @@ const handleSubmit = async (
                       • <strong>{t('neutralBackground')}</strong> - {t('neutralBackgroundDesc')}
                     </li>
                   </ul>
-                  <div className="mt-2 rounded border-l-4 border-blue-700 bg-blue-100 p-2">
-                    <p className="text-sm font-semibold text-blue-900">{t('photoInstructionWarning')}</p>
+                  <div className="mt-2 rounded rounded-xl bg-[#F5F5F7] px-3 py-2">
+                    <p className="text-sm font-semibold text-[#1D1D1F]">{t('photoInstructionWarning')}</p>
                   </div>
                 </div>
               </motion.div>
 
               <motion.div
                 onClick={() => fileInputRef.current?.click()}
-                className="cursor-pointer rounded-lg border-2 border-dashed border-gray-300 p-8 text-center transition-all duration-300 hover:border-primary"
+                className="cursor-pointer rounded-[22px] border border-dashed border-black/20 bg-white/90 p-8 text-center shadow-[0_12px_32px_-12px_rgba(0,0,0,0.08)] backdrop-blur-md transition-all duration-200 hover:border-black/40 hover:bg-white"
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.34, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
               >
-                <Camera className="mx-auto mb-4 h-12 w-12 text-gray-400" />
                 <p className="mb-2 text-lg text-gray-700">{t('clickToUpload')}</p>
                 <p className="text-base text-gray-500">{t('imageFormats')}</p>
                 <input
@@ -6051,19 +5958,19 @@ const handleSubmit = async (
                 </motion.div>
 
                 <motion.div
-                  className="bg-gradient-to-r from-blue-50 to-blue-100 border-2 border-blue-400 rounded-lg p-3 mb-3 shadow-md"
+                  className="omafit-apple-block rounded-[20px] border border-black/[0.08] bg-white/90 p-4 mb-3 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.08)] backdrop-blur-md"
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.36, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
                 >
                   <div>
-                    <h4 className="font-bold text-blue-900 mb-1.5 text-sm flex items-center gap-2">
+                    <h4 className="font-bold text-[#1D1D1F] mb-1.5 text-sm flex items-center gap-2">
                       {t('photoInstructions')}
-                      <span className="text-xs bg-blue-800 text-white px-2 py-0.5 rounded-full font-semibold">
+                      <span className="text-xs bg-[#1D1D1F] text-white px-2 py-0.5 rounded-full font-semibold">
                         {t('importantBadge')}
                       </span>
                     </h4>
-                    <ul className="text-sm text-blue-900 space-y-0.5 mb-2">
+                    <ul className="text-sm text-[#1D1D1F] space-y-0.5 mb-2">
                       <li>• <strong>{t('fullBody')}</strong> - {t('fullBodyDesc')}</li>
                       <li>• <strong>{t('frontFacing')}</strong> - {t('frontFacingDesc')}</li>
                       <li>• <strong>{t('noObstacles')}</strong> - {t('noObstaclesDesc')}</li>
@@ -6071,7 +5978,7 @@ const handleSubmit = async (
                       <li>• <strong>{t('neutralBackground')}</strong> - {t('neutralBackgroundDesc')}</li>
                     </ul>
                     <div className="bg-blue-100 border-l-4 border-blue-700 p-2 rounded mt-2">
-                      <p className="text-sm text-blue-900 font-semibold">
+                      <p className="text-sm text-[#1D1D1F] font-semibold">
                          {t('photoInstructionWarning')}
                       </p>
                     </div>
@@ -6085,7 +5992,6 @@ const handleSubmit = async (
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.34, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
                 >
-                  <Camera className="w-12 h-12 text-gray-400 mx-auto mb-3" />
                   <p className="text-gray-700 mb-1 text-lg">{t('clickToUpload')}</p>
                   <p className="text-base text-gray-500">
                     {t('imageFormats')}
@@ -6172,14 +6078,14 @@ const handleSubmit = async (
                       <h3 className="text-sm font-semibold text-primary sm:text-base">{t('yourPhoto')}</h3>
                       <p className="text-[10px] leading-snug text-gray-700 sm:text-[11px]">{t('betterResults')}</p>
                     </div>
-                    <div className="rounded-md border border-blue-400 bg-gradient-to-r from-blue-50 to-blue-100 p-1.5 shadow-sm sm:p-2">
-                      <h4 className="mb-0.5 flex flex-wrap items-center gap-0.5 text-[10px] font-bold leading-tight text-blue-900 sm:text-[11px]">
+                    <div className="rounded-[16px] border border-black/[0.08] bg-white/90 p-2.5 shadow-[0_8px_24px_-12px_rgba(0,0,0,0.08)] backdrop-blur-md sm:p-3">
+                      <h4 className="mb-0.5 flex flex-wrap items-center gap-0.5 text-[10px] font-bold leading-tight text-[#1D1D1F] sm:text-[11px]">
                         {t('photoInstructions')}
-                        <span className="rounded-full bg-blue-800 px-1 py-0.5 text-[8px] font-semibold text-white sm:text-[9px]">
+                        <span className="rounded-full bg-[#1D1D1F] px-1 py-0.5 text-[8px] font-semibold text-white sm:text-[9px]">
                           {t('importantBadge')}
                         </span>
                       </h4>
-                      <ul className="mb-0.5 space-y-0.5 text-[9px] leading-snug text-blue-900 sm:text-[10px]">
+                      <ul className="mb-0.5 space-y-0.5 text-[9px] leading-snug text-[#1D1D1F] sm:text-[10px]">
                         <li>
                           • <strong>{t('fullBody')}</strong> — {t('fullBodyDesc')}
                         </li>
@@ -6196,20 +6102,19 @@ const handleSubmit = async (
                           • <strong>{t('neutralBackground')}</strong> — {t('neutralBackgroundDesc')}
                         </li>
                       </ul>
-                      <div className="rounded border-l-2 border-blue-700 bg-blue-100 p-1">
-                        <p className="text-[9px] font-semibold leading-snug text-blue-900 sm:text-[10px]">
+                      <div className="rounded rounded-lg bg-[#F5F5F7] px-2 py-1.5">
+                        <p className="text-[9px] font-semibold leading-snug text-[#1D1D1F] sm:text-[10px]">
                           {t('photoInstructionWarning')}
                         </p>
                       </div>
                     </div>
                     <motion.div
                       onClick={() => fileInputRef.current?.click()}
-                      className="cursor-pointer rounded-md border-2 border-dashed border-gray-300 p-2 text-center transition-all duration-300 hover:border-primary sm:p-2.5"
+                      className="cursor-pointer rounded-[16px] border border-dashed border-black/20 bg-white/90 p-3 text-center shadow-[0_8px_24px_-12px_rgba(0,0,0,0.08)] backdrop-blur-md transition-all duration-200 hover:border-black/40 hover:bg-white"
                       initial={{ opacity: 0, y: 6 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ duration: 0.3, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
                     >
-                      <Camera className="mx-auto mb-1 h-6 w-6 text-gray-400 sm:mb-1.5 sm:h-7 sm:w-7" />
                       <p className="mb-0.5 text-[11px] font-medium leading-tight text-gray-800 sm:text-xs">{t('clickToUpload')}</p>
                       <p className="text-[9px] leading-tight text-gray-500 sm:text-[10px]">{t('imageFormats')}</p>
                       <input
@@ -6233,7 +6138,7 @@ const handleSubmit = async (
         {/* Processing */}
         {step === 'processing' && (
           <motion.div
-            className="text-center py-10 md:py-12"
+            className={`mx-auto max-w-lg py-8 text-center md:py-10 ${isHeroLayout ? 'omafit-hero-glass my-4 px-5' : 'px-2'}`}
             variants={tryonTextStaggerParent}
             initial="hidden"
             animate="show"
@@ -6270,7 +6175,7 @@ const handleSubmit = async (
                 : processingMessage}
             </motion.h3>
             {resultReadyPendingAccount ? (
-              <motion.div variants={tryonTextStaggerChild} className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 md:p-4">
+              <motion.div variants={tryonTextStaggerChild} className="rounded-[18px] border border-emerald-500/20 bg-emerald-50/90 px-4 py-3 md:p-4">
                 <p className="text-emerald-800 text-sm md:text-base" style={{ color: '#065f46' }}>
                   {currentLanguage === 'en'
                     ? 'Save your account or click Continue without saving to view your result.'
@@ -6280,8 +6185,8 @@ const handleSubmit = async (
                 </p>
               </motion.div>
             ) : (
-              <motion.div variants={tryonTextStaggerChild} className="bg-yellow-50 border border-yellow-200 rounded-lg p-3 md:p-4">
-                <p className="text-yellow-800 text-base md:text-lg">
+              <motion.div variants={tryonTextStaggerChild} className="rounded-[18px] border border-black/[0.08] bg-[#F5F5F7] px-4 py-3 md:p-4">
+                <p className="text-sm font-medium text-[#6E6E73] md:text-base">
                   {t('estimatedTime')}
                 </p>
               </motion.div>

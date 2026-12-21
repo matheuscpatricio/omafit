@@ -2191,7 +2191,7 @@
     iframe.style.cssText =
       (isMobile
         ? 'width: 100vw;max-width: none;height: 100dvh;max-height: none;border-radius: 0;'
-        : 'width: 95vw;max-width: 1000px;height: 85vh;max-height: 800px;border-radius: 16px;') +
+        : 'width: 95vw;max-width: 1000px;height: 85vh;max-height: 800px;border-radius: 24px;') +
       'border: none;' +
       'background: ' +
       (OMAFIT_CONFIG.colors && OMAFIT_CONFIG.colors.background ? OMAFIT_CONFIG.colors.background : '#ffffff') +
@@ -2254,13 +2254,15 @@
       'position: absolute;' +
       'top: 12px;' +
       'right: 12px;' +
-      'width: 36px;' +
-      'height: 36px;' +
-      'border: none;' +
-      'border-radius: 0;' +
-      'background: transparent;' +
-      'color: #333;' +
-      'font-size: 32px;' +
+      'width: 32px;' +
+      'height: 32px;' +
+      'border: 1px solid rgba(0, 0, 0, 0.08);' +
+      'border-radius: 9999px;' +
+      'background: rgba(255, 255, 255, 0.84);' +
+      'backdrop-filter: blur(12px);' +
+      '-webkit-backdrop-filter: blur(12px);' +
+      'color: #1D1D1F;' +
+      'font-size: 20px;' +
       'cursor: pointer;' +
       'display: flex;' +
       'align-items: center;' +

@@ -292,9 +292,15 @@
     }
     try {
       var u = new URL(s);
-      if (u.protocol === 'http:' && /\.shopify\.com$/i.test(u.hostname)) {
-        u.protocol = 'https:';
-        return u.toString();
+      if (u.protocol === 'http:') {
+        var h = u.hostname.toLowerCase();
+        var pageHost = (window.location && window.location.hostname ? window.location.hostname : '').toLowerCase();
+        var isShopifyHost = /(^|\.)(shopify\.com|shopifycdn\.com|myshopify\.com)$/i.test(h);
+        var isStoreHost = !!pageHost && (h === pageHost || h === 'www.' + pageHost || 'www.' + h === pageHost);
+        if (isShopifyHost || isStoreHost) {
+          u.protocol = 'https:';
+          return u.toString();
+        }
       }
     } catch (e) {
       /* ignore */
@@ -539,7 +545,15 @@
       }
     }
 
-    // 2. Meta og:image
+    // 2. Meta og:image:secure_url (sempre https), depois og:image
+    const ogSecureImage = document.querySelector('meta[property="og:image:secure_url"]');
+    if (ogSecureImage) {
+      const secureContent = ogSecureImage.getAttribute('content');
+      if (secureContent) {
+        console.log('✅ Imagem via og:image:secure_url');
+        return normalizeUrl(secureContent);
+      }
+    }
     const ogImage = document.querySelector('meta[property="og:image"]');
     if (ogImage) {
       const content = ogImage.getAttribute('content');

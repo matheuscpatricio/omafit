@@ -35,11 +35,26 @@ Deno.serve(async (req: Request) => {
         throw new Error('Invalid path');
       }
       if (body.path.startsWith('tryon-models/')) {
-        const { data: attached, error: attachedError } = await supabaseClient
+        // tryon_sessions is large (legacy base64 photos in model_image), so an
+        // unbounded ILIKE scan hits the statement timeout. Every tryon-models
+        // upload path starts with its creation time in ms (Date.now()), and a
+        // session can only reference the photo after it was uploaded, so only
+        // scan sessions created from 1 hour before that timestamp onward
+        // (uses idx_tryon_sessions_created_at).
+        const uploadTimestampMatch = body.path.match(/^tryon-models\/(\d{13})-/);
+        let attachedQuery = supabaseClient
           .from('tryon_sessions')
           .select('id')
           .or(`model_image.ilike.%${body.path}%,result_image.ilike.%${body.path}%`)
           .limit(1);
+        if (uploadTimestampMatch) {
+          const uploadedAtMs = Number(uploadTimestampMatch[1]);
+          if (Number.isFinite(uploadedAtMs) && uploadedAtMs > 0) {
+            const scanFrom = new Date(uploadedAtMs - 60 * 60 * 1000).toISOString();
+            attachedQuery = attachedQuery.gte('created_at', scanFrom);
+          }
+        }
+        const { data: attached, error: attachedError } = await attachedQuery;
         if (attachedError) {
           throw new Error(attachedError.message);
         }

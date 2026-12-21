@@ -63,13 +63,13 @@ import{r as i,j as r,R as Ct,_ as Nn}from"./omafit-storefront.js";import{M as Sl
             transform: translateY(0px) rotateX(-22deg) rotateY(0deg) rotateZ(0deg);
           }
           25% {
-            transform: translateY(-7px) rotateX(-12deg) rotateY(90deg) rotateZ(4deg);
+            transform: translateY(-5px) rotateX(-12deg) rotateY(90deg) rotateZ(4deg);
           }
           50% {
             transform: translateY(0px) rotateX(-26deg) rotateY(180deg) rotateZ(0deg);
           }
           75% {
-            transform: translateY(-7px) rotateX(-14deg) rotateY(270deg) rotateZ(-4deg);
+            transform: translateY(-5px) rotateX(-14deg) rotateY(270deg) rotateZ(-4deg);
           }
           100% {
             transform: translateY(0px) rotateX(-22deg) rotateY(360deg) rotateZ(0deg);
@@ -98,8 +98,8 @@ import{r as i,j as r,R as Ct,_ as Nn}from"./omafit-storefront.js";import{M as Sl
         }
         .omafit-prism-stage {
           position: relative;
-          width: 96px;
-          height: 96px;
+          width: 72px;
+          height: 72px;
           margin: 0 auto;
           perspective: 440px;
           display: flex;
@@ -108,8 +108,8 @@ import{r as i,j as r,R as Ct,_ as Nn}from"./omafit-storefront.js";import{M as Sl
         }
         .omafit-prism-aura {
           position: absolute;
-          width: 72px;
-          height: 72px;
+          width: 58px;
+          height: 58px;
           border-radius: 9999px;
           background: radial-gradient(circle, color-mix(in srgb, ${Fe} 24%, transparent) 0%, transparent 72%);
           filter: blur(12px);
@@ -120,8 +120,8 @@ import{r as i,j as r,R as Ct,_ as Nn}from"./omafit-storefront.js";import{M as Sl
         }
         .omafit-prism-cube {
           position: relative;
-          width: 50px;
-          height: 50px;
+          width: 40px;
+          height: 40px;
           transform-style: preserve-3d;
           animation: omafit-prism-orbit 5.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
           will-change: transform;
@@ -134,7 +134,7 @@ import{r as i,j as r,R as Ct,_ as Nn}from"./omafit-storefront.js";import{M as Sl
         .omafit-prism-face {
           position: absolute;
           inset: 0;
-          border-radius: 13px;
+          border-radius: 10px;
           border: 1px solid rgba(255, 255, 255, 0.72);
           background: linear-gradient(
             135deg,
@@ -160,19 +160,19 @@ import{r as i,j as r,R as Ct,_ as Nn}from"./omafit-storefront.js";import{M as Sl
             inset 0 -8px 16px rgba(16, 185, 129, 0.16),
             0 4px 16px rgba(16, 185, 129, 0.12);
         }
-        .omafit-prism-face--front  { transform: translateZ(25px); }
-        .omafit-prism-face--back   { transform: rotateY(180deg) translateZ(25px); }
-        .omafit-prism-face--right  { transform: rotateY(90deg) translateZ(25px); }
-        .omafit-prism-face--left   { transform: rotateY(-90deg) translateZ(25px); }
-        .omafit-prism-face--top    { transform: rotateX(90deg) translateZ(25px); }
-        .omafit-prism-face--bottom { transform: rotateX(-90deg) translateZ(25px); }
+        .omafit-prism-face--front  { transform: translateZ(20px); }
+        .omafit-prism-face--back   { transform: rotateY(180deg) translateZ(20px); }
+        .omafit-prism-face--right  { transform: rotateY(90deg) translateZ(20px); }
+        .omafit-prism-face--left   { transform: rotateY(-90deg) translateZ(20px); }
+        .omafit-prism-face--top    { transform: rotateX(90deg) translateZ(20px); }
+        .omafit-prism-face--bottom { transform: rotateX(-90deg) translateZ(20px); }
         .omafit-prism-core {
           position: absolute;
           top: 50%;
           left: 50%;
-          width: 22px;
-          height: 22px;
-          margin: -11px 0 0 -11px;
+          width: 18px;
+          height: 18px;
+          margin: -9px 0 0 -9px;
           transform-style: preserve-3d;
           animation: omafit-prism-core 4.2s linear infinite;
           will-change: transform;
@@ -185,7 +185,7 @@ import{r as i,j as r,R as Ct,_ as Nn}from"./omafit-storefront.js";import{M as Sl
         .omafit-prism-core-face {
           position: absolute;
           inset: 0;
-          border-radius: 6px;
+          border-radius: 5px;
           background: linear-gradient(145deg, ${Fe}, color-mix(in srgb, ${Fe} 58%, white));
           border: 1px solid rgba(255, 255, 255, 0.55);
           box-shadow: 0 0 12px color-mix(in srgb, ${Fe} 35%, transparent);
@@ -194,18 +194,18 @@ import{r as i,j as r,R as Ct,_ as Nn}from"./omafit-storefront.js";import{M as Sl
           background: linear-gradient(145deg, #10b981, #059669);
           box-shadow: 0 0 14px rgba(16, 185, 129, 0.5);
         }
-        .omafit-prism-core-face--front  { transform: translateZ(11px); }
-        .omafit-prism-core-face--back   { transform: rotateY(180deg) translateZ(11px); }
-        .omafit-prism-core-face--right  { transform: rotateY(90deg) translateZ(11px); }
-        .omafit-prism-core-face--left   { transform: rotateY(-90deg) translateZ(11px); }
-        .omafit-prism-core-face--top    { transform: rotateX(90deg) translateZ(11px); }
-        .omafit-prism-core-face--bottom { transform: rotateX(-90deg) translateZ(11px); }
+        .omafit-prism-core-face--front  { transform: translateZ(9px); }
+        .omafit-prism-core-face--back   { transform: rotateY(180deg) translateZ(9px); }
+        .omafit-prism-core-face--right  { transform: rotateY(90deg) translateZ(9px); }
+        .omafit-prism-core-face--left   { transform: rotateY(-90deg) translateZ(9px); }
+        .omafit-prism-core-face--top    { transform: rotateX(90deg) translateZ(9px); }
+        .omafit-prism-core-face--bottom { transform: rotateX(-90deg) translateZ(9px); }
         .omafit-prism-shadow {
           position: absolute;
-          bottom: 4px;
+          bottom: 2px;
           left: 50%;
-          width: 54px;
-          height: 11px;
+          width: 44px;
+          height: 9px;
           border-radius: 9999px;
           background: radial-gradient(ellipse at center, rgba(15, 23, 42, 0.45) 0%, transparent 72%);
           filter: blur(4px);

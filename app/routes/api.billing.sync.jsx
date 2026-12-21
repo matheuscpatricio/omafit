@@ -14,6 +14,7 @@ import {
   extractPlanHandleFromSubscription,
   PLAN_IMAGES,
   PLAN_PRICE_EXTRA,
+  describeShopifyGraphqlError,
 } from "../billing-sync.server";
 import {
   getArProductsMaxForPlan,
@@ -124,6 +125,7 @@ export async function loader({ request }) {
     }
 
     // Sync autoritativo: se houver assinatura ACTIVE na Shopify, persiste active no Supabase
+    let authoritativeGraphqlError = null;
     try {
       const activeResponse = await admin.graphql(`#graphql
         query BillingSyncActiveSubscription {
@@ -183,7 +185,11 @@ export async function loader({ request }) {
         }
       }
     } catch (authoritativeErr) {
-      console.warn("[api.billing.sync] authoritative active sync failed:", authoritativeErr);
+      authoritativeGraphqlError = await describeShopifyGraphqlError(authoritativeErr);
+      console.warn(
+        "[api.billing.sync] authoritative active sync failed:",
+        authoritativeGraphqlError.summary,
+      );
     }
 
     let result = await syncBillingFromShopify(admin, session.shop);
@@ -205,13 +211,15 @@ export async function loader({ request }) {
         bootstrapErrors: [],
       };
 
-      if (supabaseUrl && supabaseKey) {
+      const hasShopifyHttpError = Boolean(authoritativeGraphqlError?.status);
+      if (supabaseUrl && supabaseKey && !hasShopifyHttpError) {
         diagnostics.bootstrapAttempted = true;
         const headers = {
           apikey: supabaseKey,
           Authorization: `Bearer ${supabaseKey}`,
           "Content-Type": "application/json",
-          Prefer: "resolution=merge-duplicates,return=representation",
+          // Insert-only: never overwrite an existing store's billing_status, plan, or usage counters
+          Prefer: "resolution=ignore-duplicates,return=representation",
         };
         const identifiers = ["shop_domain", "shop", "domain"];
         for (const identifier of identifiers) {
@@ -302,7 +310,8 @@ export async function loader({ request }) {
               forcePlan = normalizeShopifyPlanKey(resolved || "growth");
             }
           } catch (forceCheckErr) {
-            console.warn("[api.billing.sync] force-check active subscription failed:", forceCheckErr);
+            const info = await describeShopifyGraphqlError(forceCheckErr);
+            console.warn("[api.billing.sync] force-check active subscription failed:", info.summary);
           }
 
           if (shopifyHasActive) {
@@ -330,26 +339,33 @@ export async function loader({ request }) {
 
       if (!result) {
         let activeSubscriptionStatus = "unknown";
-        try {
-          const checkResponse = await admin.graphql(`#graphql
-            query BillingDebugSubscriptions {
-              currentAppInstallation {
-                activeSubscriptions {
-                  id
-                  name
-                  status
+        let graphqlHttpStatus = authoritativeGraphqlError?.status ?? null;
+        if (authoritativeGraphqlError?.status) {
+          activeSubscriptionStatus = `${authoritativeGraphqlError.code}: ${authoritativeGraphqlError.summary}`;
+        } else {
+          try {
+            const checkResponse = await admin.graphql(`#graphql
+              query BillingDebugSubscriptions {
+                currentAppInstallation {
+                  activeSubscriptions {
+                    id
+                    name
+                    status
+                  }
                 }
               }
+            `);
+            const checkJson = await checkResponse.json();
+            const active = checkJson?.data?.currentAppInstallation?.activeSubscriptions || [];
+            activeSubscriptionStatus = active.length > 0 ? "has_active_subscription" : "no_active_subscription";
+            if (Array.isArray(checkJson?.errors) && checkJson.errors.length > 0) {
+              activeSubscriptionStatus = `graphql_error: ${checkJson.errors.map((e) => e?.message).filter(Boolean).join("; ")}`;
             }
-          `);
-          const checkJson = await checkResponse.json();
-          const active = checkJson?.data?.currentAppInstallation?.activeSubscriptions || [];
-          activeSubscriptionStatus = active.length > 0 ? "has_active_subscription" : "no_active_subscription";
-          if (Array.isArray(checkJson?.errors) && checkJson.errors.length > 0) {
-            activeSubscriptionStatus = `graphql_error: ${checkJson.errors.map((e) => e?.message).filter(Boolean).join("; ")}`;
+          } catch (checkErr) {
+            const info = await describeShopifyGraphqlError(checkErr);
+            graphqlHttpStatus = info.status;
+            activeSubscriptionStatus = `${info.code}: ${info.summary}`;
           }
-        } catch (checkErr) {
-          activeSubscriptionStatus = `graphql_check_failed: ${checkErr?.message || "unknown"}`;
         }
 
         const bootstrapErrorText = (diagnostics.bootstrapErrors || []).join(" | ");
@@ -364,8 +380,13 @@ export async function loader({ request }) {
           bootstrapErrorText.includes("null value in column \"key\" of relation \"widget_keys\"") ||
           bootstrapErrorText.includes("null value in column \"name\" of relation \"widget_keys\"") ||
           (bootstrapErrorText.includes("widget_keys") && bootstrapErrorText.includes("not-null constraint"));
-        const resolutionHint = needsPgcrypto
-          ? "Detected missing gen_random_bytes in DB runtime. Run SQL file: supabase_compat_gen_random_bytes.sql (then retry sync)."
+        const resolutionHint =
+          graphqlHttpStatus === 403
+            ? "Shopify Admin API rejected the request with HTTP 403. Check the app IP allowlist in Shopify Dev Dashboard or app scopes."
+          : graphqlHttpStatus === 401
+            ? "Shopify Admin API rejected the session token with HTTP 401. Re-open the app from Shopify Admin to refresh the session."
+          : needsPgcrypto
+            ? "Detected missing gen_random_bytes in DB runtime. Run SQL file: supabase_compat_gen_random_bytes.sql (then retry sync)."
           : widgetKeyNotNullError
             ? "Detected widget_keys trigger/constraints blocking shop creation. Run SQL file: supabase_fix_widget_keys_trigger_non_blocking.sql"
           : hasUserIdFkConstraint
@@ -374,18 +395,24 @@ export async function loader({ request }) {
             ? "Detected schema requiring user_id on shopify_shops. Run SQL file: supabase_fix_shopify_shops_user_id_nullable.sql"
             : null;
 
+        const errorMessage =
+          graphqlHttpStatus === 403
+            ? "Shopify Admin API returned HTTP 403 during billing sync. Check the app IP allowlist in Shopify Dev Dashboard or app scopes."
+            : graphqlHttpStatus === 401
+              ? "Shopify Admin API returned HTTP 401 during billing sync. Reload the app in Shopify Admin to refresh authentication."
+              : "Sync did not persist billing. Verify Supabase write permissions (service role/RLS) and Shopify active subscription state.";
+
         return Response.json(
           {
             ok: false,
-            error:
-              "Sync did not persist billing. Verify Supabase write permissions (service role/RLS) and Shopify active subscription state.",
+            error: errorMessage,
             shop: session.shop,
             activeSubscriptionStatus,
             diagnostics,
             resolutionHint,
             detail: diagnostics.bootstrapErrors?.[0] || null,
           },
-          { status: 500 },
+          { status: graphqlHttpStatus === 401 ? 401 : 500 },
         );
       }
     }

@@ -8,6 +8,7 @@ import {
   isOpaqueShopperToken,
   normalizeShopperEmailInput,
   readOpaqueShopperToken,
+  resolveShopperOpenerOrigin,
   saveShopperEmailAsync,
   SHOPPER_SESSION_STORAGE_KEY,
   writeOpaqueShopperToken,
@@ -114,5 +115,29 @@ describe('shopperAccount utils (PR-C)', () => {
     expect(rl.ok).toBe(false);
     expect(rl.status).toBe(429);
     expect(rl.errorCode).toBe('rate_limit_exceeded');
+  });
+
+  it("resolves parent store origin when running inside a Shopify srcdoc iframe (origin === null)", () => {
+    vi.stubGlobal("window", {
+      location: { origin: "null" },
+      parent: { location: { origin: "https://arrascaneta-2.myshopify.com" } },
+    });
+    expect(resolveShopperOpenerOrigin("arrascaneta-2.myshopify.com")).toBe(
+      "https://arrascaneta-2.myshopify.com",
+    );
+
+    vi.stubGlobal("window", {
+      location: { origin: "null", ancestorOrigins: ["https://maroni.com.br"] },
+      parent: null,
+    });
+    expect(resolveShopperOpenerOrigin("arrascaneta-2.myshopify.com")).toBe("https://maroni.com.br");
+
+    vi.stubGlobal("window", {
+      location: { origin: "null" },
+      parent: null,
+    });
+    expect(resolveShopperOpenerOrigin("arrascaneta-2.myshopify.com")).toBe(
+      "https://arrascaneta-2.myshopify.com",
+    );
   });
 });

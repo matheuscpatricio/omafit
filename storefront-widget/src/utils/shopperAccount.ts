@@ -139,6 +139,58 @@ export function getShopperOAuthOrigin(): string {
   return new URL(getShopperOAuthCallbackUrl()).origin;
 }
 
+
+function parseValidHttpOrigin(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === "null") return null;
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    if (!u.origin || u.origin === "null") return null;
+    return u.origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolves the real store origin for OAuth popup postMessage targetOrigin.
+ * Inside Shopify unsandboxed about:srcdoc iframes, window.location.origin is "null"
+ * while the document inherits window.parent.location.origin.
+ */
+export function resolveShopperOpenerOrigin(shopDomain?: string | null): string {
+  if (typeof window !== "undefined") {
+    const own = parseValidHttpOrigin(window.location?.origin);
+    if (own) return own;
+    try {
+      const parentOrigin = parseValidHttpOrigin(window.parent?.location?.origin);
+      if (parentOrigin) return parentOrigin;
+    } catch {
+      // Cross-origin parent
+    }
+    try {
+      const ancestors = (window.location as unknown as { ancestorOrigins?: ArrayLike<string> })?.ancestorOrigins;
+      if (ancestors && ancestors.length > 0) {
+        const ancestor = parseValidHttpOrigin(ancestors[0]);
+        if (ancestor) return ancestor;
+      }
+    } catch {
+      // Not supported
+    }
+  }
+  if (typeof document !== "undefined") {
+    const refOrigin = parseValidHttpOrigin(document.referrer);
+    if (refOrigin) return refOrigin;
+  }
+  const cleanDomain = String(shopDomain || "").trim().replace(/^https?:\/\//i, "").replace(/\/.*$/, "");
+  if (cleanDomain) {
+    const fallback = parseValidHttpOrigin("https://" + cleanDomain);
+    if (fallback) return fallback;
+  }
+  return "";
+}
+
 export function generateOAuthNonce(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);

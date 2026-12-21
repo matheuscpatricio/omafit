@@ -597,9 +597,67 @@ export async function syncBillingFromShopify(admin, shop) {
     }
     return saved;
   } catch (err) {
-    console.error("[Billing Sync] Error:", err);
+    const info = await describeShopifyGraphqlError(err);
+    console.error("[Billing Sync] Error:", info.summary);
     return null;
   }
+}
+
+
+/**
+ * Extrai status HTTP e mensagem legível de erros do admin.graphql()
+ * (o SDK Shopify lança objetos Response em 401/403/5xx, que não têm .message).
+ */
+export async function describeShopifyGraphqlError(err) {
+  if (err && typeof err === "object" && typeof err.status === "number") {
+    let bodySnippet = "";
+    try {
+      if (typeof err.clone === "function" && !err.bodyUsed) {
+        bodySnippet = (await err.clone().text()).trim();
+      } else if (typeof err.text === "function" && !err.bodyUsed) {
+        bodySnippet = (await err.text()).trim();
+      }
+    } catch (_readErr) {
+      // ignore body read failures
+    }
+    let parsedError = "";
+    if (bodySnippet) {
+      try {
+        const parsed = JSON.parse(bodySnippet);
+        if (typeof parsed?.errors === "string") {
+          parsedError = parsed.errors;
+        } else if (Array.isArray(parsed?.errors)) {
+          parsedError = parsed.errors
+            .map((e) => (typeof e === "string" ? e : e?.message))
+            .filter(Boolean)
+            .join("; ");
+        } else if (typeof parsed?.error === "string") {
+          parsedError = parsed.error;
+        } else if (typeof parsed?.message === "string") {
+          parsedError = parsed.message;
+        } else {
+          parsedError = bodySnippet;
+        }
+      } catch (_parseErr) {
+        parsedError = bodySnippet;
+      }
+    }
+    const detail = (parsedError || err.statusText || "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 220);
+    return {
+      status: err.status,
+      code: `graphql_http_${err.status}`,
+      summary: detail ? `HTTP ${err.status}: ${detail}` : `HTTP ${err.status}`,
+    };
+  }
+  const message = String(err?.message || "").trim();
+  return {
+    status: null,
+    code: "graphql_check_failed",
+    summary: message || "unknown",
+  };
 }
 
 export {

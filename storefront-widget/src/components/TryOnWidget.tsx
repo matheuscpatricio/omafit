@@ -4800,175 +4800,227 @@ const handleSubmit = async (
           box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.08);
           color: #1D1D1F;
         }
-        @keyframes omafit-prism-orbit {
+        @keyframes omafit-scan-float {
           0% {
-            transform: translateY(0px) rotateX(-22deg) rotateY(0deg) rotateZ(0deg);
-          }
-          25% {
-            transform: translateY(-5px) rotateX(-12deg) rotateY(90deg) rotateZ(4deg);
+            transform: translateY(0px) rotateX(5deg) rotateY(-12deg);
           }
           50% {
-            transform: translateY(0px) rotateX(-26deg) rotateY(180deg) rotateZ(0deg);
-          }
-          75% {
-            transform: translateY(-5px) rotateX(-14deg) rotateY(270deg) rotateZ(-4deg);
+            transform: translateY(-5px) rotateX(-4deg) rotateY(12deg);
           }
           100% {
-            transform: translateY(0px) rotateX(-22deg) rotateY(360deg) rotateZ(0deg);
+            transform: translateY(0px) rotateX(5deg) rotateY(-12deg);
           }
         }
-        @keyframes omafit-prism-core {
+        @keyframes omafit-scan-sweep {
           0% {
-            transform: rotateX(45deg) rotateY(45deg) rotateZ(0deg) scale(0.96);
+            transform: translateY(-8px) translateZ(14px);
+            opacity: 0;
+          }
+          12% {
+            opacity: 1;
           }
           50% {
-            transform: rotateX(225deg) rotateY(-135deg) rotateZ(180deg) scale(1.06);
+            transform: translateY(84px) translateZ(14px);
+            opacity: 1;
+          }
+          88% {
+            opacity: 1;
           }
           100% {
-            transform: rotateX(405deg) rotateY(-315deg) rotateZ(360deg) scale(0.96);
+            transform: translateY(-8px) translateZ(14px);
+            opacity: 0;
           }
         }
-        @keyframes omafit-prism-shadow {
-          0%, 50%, 100% {
+        @keyframes omafit-scan-ring-pulse {
+          0%, 100% {
+            transform: translate(-50%, -50%) rotateX(74deg) scale(0.94);
+            opacity: 0.34;
+          }
+          50% {
+            transform: translate(-50%, -50%) rotateX(74deg) scale(1.06);
+            opacity: 0.72;
+          }
+        }
+        @keyframes omafit-scan-shadow {
+          0%, 100% {
             transform: translateX(-50%) scale(1);
             opacity: 0.24;
           }
-          25%, 75% {
-            transform: translateX(-50%) scale(0.8);
+          50% {
+            transform: translateX(-50%) scale(0.84);
             opacity: 0.14;
           }
         }
-        .omafit-prism-stage {
+        .omafit-scan-stage {
           position: relative;
-          width: 72px;
-          height: 72px;
+          width: 132px;
+          height: 112px;
           margin: 0 auto;
-          perspective: 440px;
+          perspective: 680px;
           display: flex;
           align-items: center;
           justify-content: center;
         }
-        .omafit-prism-aura {
+        .omafit-scan-aura {
           position: absolute;
-          width: 58px;
-          height: 58px;
+          width: 96px;
+          height: 96px;
           border-radius: 9999px;
-          background: radial-gradient(circle, color-mix(in srgb, ${effectivePrimaryColor} 24%, transparent) 0%, transparent 72%);
-          filter: blur(12px);
+          background: radial-gradient(circle, color-mix(in srgb, ${effectivePrimaryColor} 22%, transparent) 0%, transparent 72%);
+          filter: blur(14px);
           pointer-events: none;
         }
-        .omafit-prism-stage--complete .omafit-prism-aura {
-          background: radial-gradient(circle, rgba(16, 185, 129, 0.34) 0%, transparent 72%);
+        .omafit-scan-stage--complete .omafit-scan-aura {
+          background: radial-gradient(circle, rgba(16, 185, 129, 0.32) 0%, transparent 72%);
         }
-        .omafit-prism-cube {
+        .omafit-scan-rig {
           position: relative;
-          width: 40px;
-          height: 40px;
+          width: 74px;
+          height: 94px;
           transform-style: preserve-3d;
-          animation: omafit-prism-orbit 5.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+          animation: omafit-scan-float 4.8s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
           will-change: transform;
         }
-        .omafit-prism-stage--complete .omafit-prism-cube {
+        .omafit-scan-stage--complete .omafit-scan-rig {
           animation: none;
-          transform: translateY(-2px) rotateX(-24deg) rotateY(38deg);
-          transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+          transform: translateY(-2px) rotateX(0deg) rotateY(0deg);
+          transition: transform 480ms cubic-bezier(0.22, 1, 0.36, 1);
         }
-        .omafit-prism-face {
+        .omafit-scan-ring {
           position: absolute;
-          inset: 0;
-          border-radius: 10px;
-          border: 1px solid rgba(255, 255, 255, 0.72);
-          background: linear-gradient(
-            135deg,
-            rgba(255, 255, 255, 0.74) 0%,
-            rgba(255, 255, 255, 0.28) 52%,
-            color-mix(in srgb, ${effectivePrimaryColor} 16%, transparent) 100%
-          );
-          box-shadow:
-            inset 0 1px 1px rgba(255, 255, 255, 0.85),
-            inset 0 -8px 16px color-mix(in srgb, ${effectivePrimaryColor} 12%, transparent),
-            0 4px 16px rgba(15, 23, 42, 0.06);
-          backface-visibility: visible;
-        }
-        .omafit-prism-stage--complete .omafit-prism-face {
-          background: linear-gradient(
-            135deg,
-            rgba(255, 255, 255, 0.78) 0%,
-            rgba(236, 253, 245, 0.55) 55%,
-            rgba(16, 185, 129, 0.24) 100%
-          );
-          box-shadow:
-            inset 0 1px 1px rgba(255, 255, 255, 0.9),
-            inset 0 -8px 16px rgba(16, 185, 129, 0.16),
-            0 4px 16px rgba(16, 185, 129, 0.12);
-        }
-        .omafit-prism-face--front  { transform: translateZ(20px); }
-        .omafit-prism-face--back   { transform: rotateY(180deg) translateZ(20px); }
-        .omafit-prism-face--right  { transform: rotateY(90deg) translateZ(20px); }
-        .omafit-prism-face--left   { transform: rotateY(-90deg) translateZ(20px); }
-        .omafit-prism-face--top    { transform: rotateX(90deg) translateZ(20px); }
-        .omafit-prism-face--bottom { transform: rotateX(-90deg) translateZ(20px); }
-        .omafit-prism-core {
-          position: absolute;
-          top: 50%;
           left: 50%;
-          width: 18px;
-          height: 18px;
-          margin: -9px 0 0 -9px;
-          transform-style: preserve-3d;
-          animation: omafit-prism-core 4.2s linear infinite;
-          will-change: transform;
-        }
-        .omafit-prism-stage--complete .omafit-prism-core {
-          animation: none;
-          transform: rotateX(35deg) rotateY(45deg) scale(1);
-          transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
-        }
-        .omafit-prism-core-face {
-          position: absolute;
-          inset: 0;
-          border-radius: 5px;
-          background: linear-gradient(145deg, ${effectivePrimaryColor}, color-mix(in srgb, ${effectivePrimaryColor} 58%, white));
-          border: 1px solid rgba(255, 255, 255, 0.55);
-          box-shadow: 0 0 12px color-mix(in srgb, ${effectivePrimaryColor} 35%, transparent);
-        }
-        .omafit-prism-stage--complete .omafit-prism-core-face {
-          background: linear-gradient(145deg, #10b981, #059669);
-          box-shadow: 0 0 14px rgba(16, 185, 129, 0.5);
-        }
-        .omafit-prism-core-face--front  { transform: translateZ(9px); }
-        .omafit-prism-core-face--back   { transform: rotateY(180deg) translateZ(9px); }
-        .omafit-prism-core-face--right  { transform: rotateY(90deg) translateZ(9px); }
-        .omafit-prism-core-face--left   { transform: rotateY(-90deg) translateZ(9px); }
-        .omafit-prism-core-face--top    { transform: rotateX(90deg) translateZ(9px); }
-        .omafit-prism-core-face--bottom { transform: rotateX(-90deg) translateZ(9px); }
-        .omafit-prism-shadow {
-          position: absolute;
-          bottom: 2px;
-          left: 50%;
-          width: 44px;
-          height: 9px;
+          width: 112px;
+          height: 112px;
           border-radius: 9999px;
-          background: radial-gradient(ellipse at center, rgba(15, 23, 42, 0.45) 0%, transparent 72%);
-          filter: blur(4px);
-          animation: omafit-prism-shadow 5.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+          border: 1.5px solid color-mix(in srgb, ${effectivePrimaryColor} 45%, rgba(255, 255, 255, 0.65));
+          box-shadow: 0 0 12px color-mix(in srgb, ${effectivePrimaryColor} 22%, transparent);
+          pointer-events: none;
+          animation: omafit-scan-ring-pulse 3.2s ease-in-out infinite;
+        }
+        .omafit-scan-ring--upper {
+          top: 34%;
+        }
+        .omafit-scan-ring--lower {
+          top: 68%;
+          width: 102px;
+          height: 102px;
+          animation-delay: -1.6s;
+        }
+        .omafit-scan-stage--complete .omafit-scan-ring {
+          animation: none;
+          border-color: rgba(16, 185, 129, 0.5);
+          box-shadow: 0 0 14px rgba(16, 185, 129, 0.25);
+          transform: translate(-50%, -50%) rotateX(74deg) scale(1);
+          opacity: 0.6;
+        }
+        .omafit-scan-card {
+          position: relative;
+          width: 100%;
+          height: 100%;
+          border-radius: 18px;
+          overflow: hidden;
+          border: 1px solid rgba(255, 255, 255, 0.85);
+          background: linear-gradient(
+            155deg,
+            rgba(255, 255, 255, 0.92) 0%,
+            rgba(245, 245, 247, 0.82) 100%
+          );
+          box-shadow:
+            0 14px 28px -12px rgba(15, 23, 42, 0.24),
+            inset 0 1px 1px rgba(255, 255, 255, 0.95);
+          transform: translateZ(4px);
+        }
+        .omafit-scan-stage--complete .omafit-scan-card {
+          border-color: rgba(16, 185, 129, 0.55);
+          box-shadow:
+            0 14px 28px -10px rgba(16, 185, 129, 0.28),
+            inset 0 1px 1px rgba(255, 255, 255, 0.95);
+        }
+        .omafit-scan-garment {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          display: block;
+          filter: saturate(0.95) contrast(1.02);
+        }
+        .omafit-scan-garment-fallback {
+          width: 100%;
+          height: 100%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          background: radial-gradient(circle at 50% 35%, rgba(255,255,255,0.9), color-mix(in srgb, ${effectivePrimaryColor} 12%, #f5f5f7));
+        }
+        .omafit-scan-silhouette {
+          width: 44px;
+          height: 54px;
+          border-radius: 12px 12px 10px 10px;
+          background: linear-gradient(180deg, color-mix(in srgb, ${effectivePrimaryColor} 32%, white), color-mix(in srgb, ${effectivePrimaryColor} 16%, #e5e7eb));
+          clip-path: polygon(28% 0%, 72% 0%, 100% 24%, 84% 38%, 76% 28%, 76% 100%, 24% 100%, 24% 28%, 16% 38%, 0% 24%);
+        }
+        .omafit-scan-grid {
+          position: absolute;
+          inset: 0;
+          background-image:
+            linear-gradient(to right, rgba(255, 255, 255, 0.24) 1px, transparent 1px),
+            linear-gradient(to bottom, rgba(255, 255, 255, 0.24) 1px, transparent 1px);
+          background-size: 16px 16px;
           pointer-events: none;
         }
-        .omafit-prism-stage--complete .omafit-prism-shadow {
+        .omafit-scan-beam {
+          position: absolute;
+          left: -6px;
+          right: -6px;
+          top: 0;
+          height: 22px;
+          background: linear-gradient(
+            180deg,
+            transparent 0%,
+            color-mix(in srgb, ${effectivePrimaryColor} 32%, transparent) 48%,
+            ${effectivePrimaryColor} 52%,
+            color-mix(in srgb, ${effectivePrimaryColor} 28%, transparent) 58%,
+            transparent 100%
+          );
+          filter: drop-shadow(0 0 8px color-mix(in srgb, ${effectivePrimaryColor} 65%, transparent));
+          animation: omafit-scan-sweep 2.8s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+          pointer-events: none;
+          will-change: transform, opacity;
+        }
+        .omafit-scan-stage--complete .omafit-scan-beam {
+          display: none;
+        }
+        .omafit-scan-shadow {
+          position: absolute;
+          bottom: 0;
+          left: 50%;
+          width: 66px;
+          height: 10px;
+          border-radius: 9999px;
+          background: radial-gradient(ellipse at center, rgba(15, 23, 42, 0.42) 0%, transparent 72%);
+          filter: blur(4px);
+          animation: omafit-scan-shadow 4.8s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+          pointer-events: none;
+        }
+        .omafit-scan-stage--complete .omafit-scan-shadow {
           animation: none;
-          transform: translateX(-50%) scale(0.92);
+          transform: translateX(-50%) scale(0.95);
           opacity: 0.2;
         }
         @media (prefers-reduced-motion: reduce) {
-          .omafit-prism-cube {
+          .omafit-scan-rig {
             animation: none;
-            transform: rotateX(-24deg) rotateY(36deg);
+            transform: rotateX(4deg) rotateY(-8deg);
           }
-          .omafit-prism-core {
+          .omafit-scan-ring {
             animation: none;
-            transform: rotateX(35deg) rotateY(45deg);
+            opacity: 0.45;
           }
-          .omafit-prism-shadow {
+          .omafit-scan-beam {
+            animation: none;
+            transform: translateY(36px) translateZ(14px);
+            opacity: 0.65;
+          }
+          .omafit-scan-shadow {
             animation: none;
             transform: translateX(-50%) scale(0.95);
             opacity: 0.2;
@@ -6327,29 +6379,32 @@ const handleSubmit = async (
               <div
                 className={
                   resultReadyPendingAccount
-                    ? 'omafit-prism-stage omafit-prism-stage--complete'
-                    : 'omafit-prism-stage'
+                    ? 'omafit-scan-stage omafit-scan-stage--complete'
+                    : 'omafit-scan-stage'
                 }
                 aria-hidden="true"
               >
-                <div className="omafit-prism-aura" />
-                <div className="omafit-prism-cube">
-                  <span className="omafit-prism-face omafit-prism-face--front" />
-                  <span className="omafit-prism-face omafit-prism-face--back" />
-                  <span className="omafit-prism-face omafit-prism-face--right" />
-                  <span className="omafit-prism-face omafit-prism-face--left" />
-                  <span className="omafit-prism-face omafit-prism-face--top" />
-                  <span className="omafit-prism-face omafit-prism-face--bottom" />
-                  <div className="omafit-prism-core">
-                    <span className="omafit-prism-core-face omafit-prism-core-face--front" />
-                    <span className="omafit-prism-core-face omafit-prism-core-face--back" />
-                    <span className="omafit-prism-core-face omafit-prism-core-face--right" />
-                    <span className="omafit-prism-core-face omafit-prism-core-face--left" />
-                    <span className="omafit-prism-core-face omafit-prism-core-face--top" />
-                    <span className="omafit-prism-core-face omafit-prism-core-face--bottom" />
+                <div className="omafit-scan-aura" />
+                <div className="omafit-scan-rig">
+                  <span className="omafit-scan-ring omafit-scan-ring--upper" />
+                  <span className="omafit-scan-ring omafit-scan-ring--lower" />
+                  <div className="omafit-scan-card">
+                    {(selectedProductImage || garmentImage) ? (
+                      <img
+                        src={selectedProductImage || garmentImage}
+                        alt=""
+                        className="omafit-scan-garment"
+                      />
+                    ) : (
+                      <div className="omafit-scan-garment-fallback">
+                        <span className="omafit-scan-silhouette" />
+                      </div>
+                    )}
+                    <div className="omafit-scan-grid" />
                   </div>
+                  <div className="omafit-scan-beam" />
                 </div>
-                <div className="omafit-prism-shadow" />
+                <div className="omafit-scan-shadow" />
               </div>
             </motion.div>
             <motion.h3 variants={tryonTextStaggerChild} className="text-2xl md:text-3xl font-semibold text-primary mb-3">

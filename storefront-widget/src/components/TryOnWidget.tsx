@@ -4800,6 +4800,232 @@ const handleSubmit = async (
           box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.08);
           color: #1D1D1F;
         }
+        @keyframes omafit-scan-float {
+          0% {
+            transform: translateY(0px) rotateX(5deg) rotateY(-12deg);
+          }
+          50% {
+            transform: translateY(-5px) rotateX(-4deg) rotateY(12deg);
+          }
+          100% {
+            transform: translateY(0px) rotateX(5deg) rotateY(-12deg);
+          }
+        }
+        @keyframes omafit-scan-sweep {
+          0% {
+            transform: translateY(-8px) translateZ(14px);
+            opacity: 0;
+          }
+          12% {
+            opacity: 1;
+          }
+          50% {
+            transform: translateY(84px) translateZ(14px);
+            opacity: 1;
+          }
+          88% {
+            opacity: 1;
+          }
+          100% {
+            transform: translateY(-8px) translateZ(14px);
+            opacity: 0;
+          }
+        }
+        @keyframes omafit-scan-ring-pulse {
+          0%, 100% {
+            transform: translate(-50%, -50%) rotateX(74deg) scale(0.94);
+            opacity: 0.34;
+          }
+          50% {
+            transform: translate(-50%, -50%) rotateX(74deg) scale(1.06);
+            opacity: 0.72;
+          }
+        }
+        @keyframes omafit-scan-shadow {
+          0%, 100% {
+            transform: translateX(-50%) scale(1);
+            opacity: 0.24;
+          }
+          50% {
+            transform: translateX(-50%) scale(0.84);
+            opacity: 0.14;
+          }
+        }
+        .omafit-scan-stage {
+          position: relative;
+          width: 132px;
+          height: 112px;
+          margin: 0 auto;
+          perspective: 680px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
+        .omafit-scan-aura {
+          position: absolute;
+          width: 96px;
+          height: 96px;
+          border-radius: 9999px;
+          background: radial-gradient(circle, color-mix(in srgb, ${effectivePrimaryColor} 22%, transparent) 0%, transparent 72%);
+          filter: blur(14px);
+          pointer-events: none;
+        }
+        .omafit-scan-stage--complete .omafit-scan-aura {
+          background: radial-gradient(circle, rgba(16, 185, 129, 0.32) 0%, transparent 72%);
+        }
+        .omafit-scan-rig {
+          position: relative;
+          width: 74px;
+          height: 94px;
+          transform-style: preserve-3d;
+          animation: omafit-scan-float 4.8s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+          will-change: transform;
+        }
+        .omafit-scan-stage--complete .omafit-scan-rig {
+          animation: none;
+          transform: translateY(-2px) rotateX(0deg) rotateY(0deg);
+          transition: transform 480ms cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .omafit-scan-ring {
+          position: absolute;
+          left: 50%;
+          width: 112px;
+          height: 112px;
+          border-radius: 9999px;
+          border: 1.5px solid color-mix(in srgb, ${effectivePrimaryColor} 45%, rgba(255, 255, 255, 0.65));
+          box-shadow: 0 0 12px color-mix(in srgb, ${effectivePrimaryColor} 22%, transparent);
+          pointer-events: none;
+          animation: omafit-scan-ring-pulse 3.2s ease-in-out infinite;
+        }
+        .omafit-scan-ring--upper {
+          top: 34%;
+        }
+        .omafit-scan-ring--lower {
+          top: 68%;
+          width: 102px;
+          height: 102px;
+          animation-delay: -1.6s;
+        }
+        .omafit-scan-stage--complete .omafit-scan-ring {
+          animation: none;
+          border-color: rgba(16, 185, 129, 0.5);
+          box-shadow: 0 0 14px rgba(16, 185, 129, 0.25);
+          transform: translate(-50%, -50%) rotateX(74deg) scale(1);
+          opacity: 0.6;
+        }
+        .omafit-scan-card {
+          position: relative;
+          width: 100%;
+          height: 100%;
+          border-radius: 18px;
+          overflow: hidden;
+          border: 1px solid rgba(255, 255, 255, 0.85);
+          background: linear-gradient(
+            155deg,
+            rgba(255, 255, 255, 0.92) 0%,
+            rgba(245, 245, 247, 0.82) 100%
+          );
+          box-shadow:
+            0 14px 28px -12px rgba(15, 23, 42, 0.24),
+            inset 0 1px 1px rgba(255, 255, 255, 0.95);
+          transform: translateZ(4px);
+        }
+        .omafit-scan-stage--complete .omafit-scan-card {
+          border-color: rgba(16, 185, 129, 0.55);
+          box-shadow:
+            0 14px 28px -10px rgba(16, 185, 129, 0.28),
+            inset 0 1px 1px rgba(255, 255, 255, 0.95);
+        }
+        .omafit-scan-garment {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          display: block;
+          filter: saturate(0.95) contrast(1.02);
+        }
+        .omafit-scan-garment-fallback {
+          width: 100%;
+          height: 100%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          background: radial-gradient(circle at 50% 35%, rgba(255,255,255,0.9), color-mix(in srgb, ${effectivePrimaryColor} 12%, #f5f5f7));
+        }
+        .omafit-scan-silhouette {
+          width: 44px;
+          height: 54px;
+          border-radius: 12px 12px 10px 10px;
+          background: linear-gradient(180deg, color-mix(in srgb, ${effectivePrimaryColor} 32%, white), color-mix(in srgb, ${effectivePrimaryColor} 16%, #e5e7eb));
+          clip-path: polygon(28% 0%, 72% 0%, 100% 24%, 84% 38%, 76% 28%, 76% 100%, 24% 100%, 24% 28%, 16% 38%, 0% 24%);
+        }
+        .omafit-scan-grid {
+          position: absolute;
+          inset: 0;
+          background-image:
+            linear-gradient(to right, rgba(255, 255, 255, 0.24) 1px, transparent 1px),
+            linear-gradient(to bottom, rgba(255, 255, 255, 0.24) 1px, transparent 1px);
+          background-size: 16px 16px;
+          pointer-events: none;
+        }
+        .omafit-scan-beam {
+          position: absolute;
+          left: -6px;
+          right: -6px;
+          top: 0;
+          height: 22px;
+          background: linear-gradient(
+            180deg,
+            transparent 0%,
+            color-mix(in srgb, ${effectivePrimaryColor} 32%, transparent) 48%,
+            ${effectivePrimaryColor} 52%,
+            color-mix(in srgb, ${effectivePrimaryColor} 28%, transparent) 58%,
+            transparent 100%
+          );
+          filter: drop-shadow(0 0 8px color-mix(in srgb, ${effectivePrimaryColor} 65%, transparent));
+          animation: omafit-scan-sweep 2.8s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+          pointer-events: none;
+          will-change: transform, opacity;
+        }
+        .omafit-scan-stage--complete .omafit-scan-beam {
+          display: none;
+        }
+        .omafit-scan-shadow {
+          position: absolute;
+          bottom: 0;
+          left: 50%;
+          width: 66px;
+          height: 10px;
+          border-radius: 9999px;
+          background: radial-gradient(ellipse at center, rgba(15, 23, 42, 0.42) 0%, transparent 72%);
+          filter: blur(4px);
+          animation: omafit-scan-shadow 4.8s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+          pointer-events: none;
+        }
+        .omafit-scan-stage--complete .omafit-scan-shadow {
+          animation: none;
+          transform: translateX(-50%) scale(0.95);
+          opacity: 0.2;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .omafit-scan-rig {
+            animation: none;
+            transform: rotateX(4deg) rotateY(-8deg);
+          }
+          .omafit-scan-ring {
+            animation: none;
+            opacity: 0.45;
+          }
+          .omafit-scan-beam {
+            animation: none;
+            transform: translateY(36px) translateZ(14px);
+            opacity: 0.65;
+          }
+          .omafit-scan-shadow {
+            animation: none;
+            transform: translateX(-50%) scale(0.95);
+            opacity: 0.2;
+          }
+        }
         .omafit-hero-glass {
           background-color: rgba(255, 255, 255, 0.84) !important;
           -webkit-backdrop-filter: blur(22px) saturate(180%);
@@ -4946,30 +5172,6 @@ const handleSubmit = async (
               embed ? 'px-3 pb-2 pt-3 pl-14 md:px-4 md:pb-2 md:pt-3 md:pl-14' : 'p-3'
             }`}
           >
-            {sizeRecommendation?.fullText && (
-              <div className="omafit-apple-block rounded-[22px] border border-black/[0.08] bg-white/95 px-5 py-4 text-sm leading-relaxed text-[#1D1D1F] shadow-[0_12px_32px_-12px_rgba(0,0,0,0.08)] backdrop-blur-md">
-                <p>{sizeRecommendation.fullText}</p>
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <span className="w-full text-xs text-gray-500">{t('fitFeedbackPrompt')}</span>
-                  {([
-                    ['small', 'fitFeedbackSmall'],
-                    ['good', 'fitFeedbackGood'],
-                    ['large', 'fitFeedbackLarge'],
-                  ] as const).map(([value, label]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      disabled={fitFeedbackSent !== null}
-                      onClick={() => { void submitFitFeedback(value); }}
-                      className="rounded-full bg-black/[0.06] px-3.5 py-1.5 text-xs font-medium text-[#1D1D1F] transition-colors hover:bg-black/10 disabled:opacity-60"
-                    >
-                      {t(label)}
-                    </button>
-                  ))}
-                  {fitFeedbackSent && <span className="text-xs text-gray-500">{t('fitFeedbackThanks')}</span>}
-                </div>
-              </div>
-            )}
             <AnimatePresence initial={false}>
             {chatMessages.map((message, index) => {
               if (
@@ -5244,6 +5446,30 @@ const handleSubmit = async (
               </motion.div>
             )}
             </AnimatePresence>
+
+            {!gptLoading && sizeRecommendation?.fullText && (
+              <div className="omafit-apple-block rounded-[22px] border border-black/[0.08] bg-white/95 px-5 py-3.5 text-sm leading-relaxed text-[#1D1D1F] shadow-[0_12px_32px_-12px_rgba(0,0,0,0.08)] backdrop-blur-md">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="w-full text-xs text-gray-500">{t('fitFeedbackPrompt')}</span>
+                  {([
+                    ['small', 'fitFeedbackSmall'],
+                    ['good', 'fitFeedbackGood'],
+                    ['large', 'fitFeedbackLarge'],
+                  ] as const).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      disabled={fitFeedbackSent !== null}
+                      onClick={() => { void submitFitFeedback(value); }}
+                      className="rounded-full bg-black/[0.06] px-3.5 py-1.5 text-xs font-medium text-[#1D1D1F] transition-colors hover:bg-black/10 disabled:opacity-60"
+                    >
+                      {t(label)}
+                    </button>
+                  ))}
+                  {fitFeedbackSent && <span className="text-xs text-gray-500">{t('fitFeedbackThanks')}</span>}
+                </div>
+              </div>
+            )}
 
             <div ref={chatEndRef} />
           </div>
@@ -6143,31 +6369,43 @@ const handleSubmit = async (
             initial="hidden"
             animate="show"
           >
-            <motion.div variants={tryonTextStaggerChild} className="flex items-center justify-center gap-2 mb-6">
-              <span
-                className="inline-block w-3 h-3 md:w-4 md:h-4 rounded-full animate-bounce"
-                style={{
-                  backgroundColor: effectivePrimaryColor,
-                  animationDelay: '0ms',
-                  animationDuration: '1.4s'
-                }}
-              />
-              <span
-                className="inline-block w-3 h-3 md:w-4 md:h-4 rounded-full animate-bounce"
-                style={{
-                  backgroundColor: effectivePrimaryColor,
-                  animationDelay: '200ms',
-                  animationDuration: '1.4s'
-                }}
-              />
-              <span
-                className="inline-block w-3 h-3 md:w-4 md:h-4 rounded-full animate-bounce"
-                style={{
-                  backgroundColor: effectivePrimaryColor,
-                  animationDelay: '400ms',
-                  animationDuration: '1.4s'
-                }}
-              />
+            <motion.div
+              variants={tryonTextStaggerChild}
+              className="mb-5 flex flex-col items-center justify-center"
+              role="status"
+              aria-live="polite"
+              aria-label={resultReadyPendingAccount ? 'Pronto' : processingMessage}
+            >
+              <div
+                className={
+                  resultReadyPendingAccount
+                    ? 'omafit-scan-stage omafit-scan-stage--complete'
+                    : 'omafit-scan-stage'
+                }
+                aria-hidden="true"
+              >
+                <div className="omafit-scan-aura" />
+                <div className="omafit-scan-rig">
+                  <span className="omafit-scan-ring omafit-scan-ring--upper" />
+                  <span className="omafit-scan-ring omafit-scan-ring--lower" />
+                  <div className="omafit-scan-card">
+                    {(selectedProductImage || garmentImage) ? (
+                      <img
+                        src={selectedProductImage || garmentImage}
+                        alt=""
+                        className="omafit-scan-garment"
+                      />
+                    ) : (
+                      <div className="omafit-scan-garment-fallback">
+                        <span className="omafit-scan-silhouette" />
+                      </div>
+                    )}
+                    <div className="omafit-scan-grid" />
+                  </div>
+                  <div className="omafit-scan-beam" />
+                </div>
+                <div className="omafit-scan-shadow" />
+              </div>
             </motion.div>
             <motion.h3 variants={tryonTextStaggerChild} className="text-2xl md:text-3xl font-semibold text-primary mb-3">
               {resultReadyPendingAccount

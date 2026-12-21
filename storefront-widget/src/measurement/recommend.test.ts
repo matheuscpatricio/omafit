@@ -113,3 +113,43 @@ describe('recommendSize abstention', () => {
     }
   });
 });
+
+describe('localized region fit connectors', () => {
+  it('uses English connectors without leaking Portuguese "mas"', () => {
+    const tightChart = [
+      { size: 'P', peito: 80, cintura: 72, quadril: 88 },
+      { size: 'M', peito: 84, cintura: 76, quadril: 92 },
+      { size: 'G', peito: 90, cintura: 80, quadril: 96 },
+    ];
+    const estimate = estimateBody({ heightCm: 183, weightKg: 77, gender: 'male', ageYears: 24 });
+    const rec = recommendSize({ estimate, chart: tightChart, elasticity: 'structured', locale: 'en' });
+    expect(rec.breakdown).not.toMatch(/\bmas\b/i);
+    expect(rec.breakdown).toMatch(/\bbut\b|\band\b/);
+  });
+
+  it('uses Spanish connectors without leaking Portuguese "mas"', () => {
+    const tightChart = [
+      { size: 'P', peito: 80, cintura: 72, quadril: 88 },
+      { size: 'M', peito: 84, cintura: 76, quadril: 92 },
+      { size: 'G', peito: 90, cintura: 80, quadril: 96 },
+    ];
+    const estimate = estimateBody({ heightCm: 183, weightKg: 77, gender: 'male', ageYears: 24 });
+    const rec = recommendSize({ estimate, chart: tightChart, elasticity: 'structured', locale: 'es' });
+    expect(rec.breakdown).not.toMatch(/\bmas\b/i);
+    expect(rec.breakdown).toMatch(/\bpero\b|\by\b/);
+  });
+
+  it('uses Portuguese "mas" only on polarity contrast', () => {
+    const tightChart = [
+      { size: 'P', peito: 80, cintura: 72, quadril: 88 },
+      { size: 'M', peito: 84, cintura: 76, quadril: 92 },
+      { size: 'G', peito: 90, cintura: 80, quadril: 96 },
+    ];
+    const estimate = estimateBody({ heightCm: 183, weightKg: 77, gender: 'male', ageYears: 24 });
+    const rec = recommendSize({ estimate, chart: tightChart, elasticity: 'structured', locale: 'pt' });
+    expect(rec.breakdown).toMatch(/G:.*mas/);
+    // M is tight everywhere (chest, waist, hip) so it should NOT use "mas"
+    const mClause = rec.breakdown.split('M:')[1] || '';
+    expect(mClause).not.toMatch(/\bmas\b/);
+  });
+});

@@ -1,8 +1,6 @@
 // MediaPipe Pose Landmarker - Adaptado para Deno Edge Function
 // Baseado no código oficial: https://developers.google.com/mediapipe/solutions/vision/pose_landmarker
 
-import { isAllowedTryOnImageUrl } from '../_shared/image-fetch-allowlist.ts';
-
 interface PoseLandmark {
   x: number;
   y: number;
@@ -375,34 +373,9 @@ export async function extractBodyMeasurements(
       console.log('✅ Usando landmarks detectados no FRONTEND (MediaPipe real)');
       landmarks = frontendLandmarks;
     } else {
-      console.log('⏳ Landmarks não fornecidos pelo frontend, detectando no backend...');
-
-      if (!isAllowedTryOnImageUrl(imageUrl)) {
-        console.warn('⚠️ URL de imagem fora da lista permitida. Medição no servidor ignorada.');
-        return null;
-      }
-
-      const imageResponse = await fetch(imageUrl);
-      if (!imageResponse.ok) {
-        throw new Error(`Failed to fetch image: ${imageResponse.status}`);
-      }
-
-      const imageBlob = await imageResponse.arrayBuffer();
-      const imageBase64 = btoa(
-        new Uint8Array(imageBlob).reduce((data, byte) => data + String.fromCharCode(byte), '')
-      );
-
-      console.log('✅ Imagem baixada:', imageBlob.byteLength, 'bytes');
-
-      // Detectar landmarks no backend (fallback)
-      landmarks = await detectPoseLandmarks(imageBase64);
-
-      if (!landmarks || landmarks.length === 0) {
-        console.warn('⚠️ Nenhum pose landmark detectado na imagem');
-        return null;
-      }
-
-      console.log('✅ Landmarks detectados no backend:', landmarks.length);
+      // Sem detector de pose server-side configurado: retornar rapidamente sem baixar a imagem.
+      console.log('ℹ️ Sem landmarks do frontend e sem detector server-side; seguindo com estimativa IMC.');
+      return null;
     }
 
     const measurements = calculateMeasurementsFromLandmarks(

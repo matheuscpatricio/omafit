@@ -86,6 +86,7 @@ export interface PreparedPoseAnalysis {
   detectedLandmarks: Array<{ x: number; y: number; z: number; visibility?: number }> | null;
   detectedMeasurements: Record<string, unknown> | null;
   validationMessage: string | null;
+  mediapipeError?: string | null;
 }
 
 /** Linha de carrinho derivada de um try-on concluído (variante ≈ tamanho algorítmico na altura do resultado). */

@@ -99,10 +99,10 @@ export const loader = async ({ request }) => {
         }
 
         const consents = [
-          { purpose: 'account_profile_storage', granted: true, text_version: 'v1' }
+          { scope: 'account_profile_storage', status: 'granted', consent_version: 'v1', platform: cfg.platform, source: 'widget' }
         ];
         if (cfg.agentic) {
-          consents.push({ purpose: 'agentic_measurements_share', granted: true, text_version: 'v1' });
+          consents.push({ scope: 'agentic_measurements_share', status: 'granted', consent_version: 'v1', platform: cfg.platform, source: 'widget' });
         }
 
         const resp = await fetch(cfg.supabaseUrl + '/functions/v1/shopper-account', {

@@ -7,6 +7,7 @@ import {
   getShopperOAuthOrigin,
   isOpaqueShopperToken,
   normalizeShopperEmailInput,
+  resolveShopperOpenerOrigin,
   saveShopperEmailAsync,
   writeOpaqueShopperToken,
   type ShopperAuthProviders,
@@ -209,7 +210,7 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
       locale: language === 'en' ? 'en-US' : language === 'es' ? 'es-ES' : 'pt-BR',
       agenticShareChecked: agenticShare,
       tryonSessionId,
-      openerOrigin: typeof window !== 'undefined' ? window.location.origin : '*',
+      openerOrigin: resolveShopperOpenerOrigin(shopDomain),
       oauthNonce: nonce,
     });
     const w = 500;

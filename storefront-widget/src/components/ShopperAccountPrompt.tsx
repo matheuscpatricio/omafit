@@ -118,7 +118,7 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
     email: true,
   });
   const [email, setEmail] = useState('');
-  const [agenticShare, setAgenticShare] = useState(false); // Unchecked by default (AC-2)
+  const agenticShare = false; // Agentic sharing stays off without explicit opt-in
   const [savedEmailMasked, setSavedEmailMasked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -362,19 +362,6 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
               {busy ? c.saving : c.saveEmail}
             </button>
           </div>
-
-          <label className="flex cursor-pointer select-none items-start gap-2 text-xs leading-snug text-[#6E6E73]">
-            <input
-              type="checkbox"
-              checked={agenticShare}
-              onChange={(e) => setAgenticShare(e.target.checked)}
-              disabled={busy}
-              className="mt-0.5 h-4 w-4 shrink-0 rounded border-black/20"
-              style={{ accentColor: primaryColor }}
-              data-testid="agentic-consent-checkbox"
-            />
-            <span>{c.agenticLabel}</span>
-          </label>
 
           {errorMsg ? <p className="text-xs font-medium text-[#FF3B30]">{errorMsg}</p> : null}
 

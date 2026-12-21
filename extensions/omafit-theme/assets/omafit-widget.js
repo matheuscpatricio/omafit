@@ -2118,8 +2118,79 @@
     });
   }
 
+  function ensureOmafitModalStyles() {
+    if (document.getElementById('omafit-modal-responsive-style')) return;
+    const style = document.createElement('style');
+    style.id = 'omafit-modal-responsive-style';
+    style.textContent =
+      '@media (max-width: 768px) {' +
+      '  .omafit-modal-overlay {' +
+      '    position: fixed !important;' +
+      '    inset: 0 !important;' +
+      '    width: 100% !important;' +
+      '    height: 100vh !important;' +
+      '    height: 100dvh !important;' +
+      '    max-width: none !important;' +
+      '    max-height: none !important;' +
+      '    margin: 0 !important;' +
+      '    padding: 0 !important;' +
+      '    background: #ffffff !important;' +
+      '    backdrop-filter: none !important;' +
+      '    -webkit-backdrop-filter: none !important;' +
+      '  }' +
+      '  .omafit-modal-overlay > .omafit-iframe-container,' +
+      '  .omafit-modal-overlay > div:not([style*="transform: translate"]) {' +
+      '    position: fixed !important;' +
+      '    inset: 0 !important;' +
+      '    width: 100% !important;' +
+      '    height: 100% !important;' +
+      '    max-width: none !important;' +
+      '    max-height: none !important;' +
+      '    margin: 0 !important;' +
+      '    padding: 0 !important;' +
+      '    border-radius: 0 !important;' +
+      '    background: #ffffff !important;' +
+      '  }' +
+      '  .omafit-modal-overlay iframe {' +
+      '    display: block !important;' +
+      '    width: 100% !important;' +
+      '    height: 100% !important;' +
+      '    max-width: none !important;' +
+      '    max-height: none !important;' +
+      '    margin: 0 !important;' +
+      '    padding: 0 !important;' +
+      '    border-radius: 0 !important;' +
+      '    box-shadow: none !important;' +
+      '    transform: none !important;' +
+      '  }' +
+      '  .omafit-byline {' +
+      '    left: 12px !important;' +
+      '    bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important;' +
+      '    z-index: 2 !important;' +
+      '  }' +
+      '  .omafit-modal-overlay > div > button {' +
+      '    position: fixed !important;' +
+      '    top: calc(12px + env(safe-area-inset-top, 0px)) !important;' +
+      '    right: 12px !important;' +
+      '    z-index: 1000002 !important;' +
+      '    background: rgba(255, 255, 255, 0.92) !important;' +
+      '    border-radius: 9999px !important;' +
+      '    width: 36px !important;' +
+      '    height: 36px !important;' +
+      '    box-shadow: 0 2px 8px rgba(0,0,0,0.18) !important;' +
+      '  }' +
+      '}' +
+      '.omafit-try-on-link:focus,' +
+      '.omafit-try-on-cta:focus {' +
+      '  outline: 2px solid ' + (OMAFIT_CONFIG?.colors?.primary || OMAFIT_CONFIG?.colors?.text || '#810707') + ';' +
+      '  outline-offset: 2px;' +
+      '}';
+    document.head.appendChild(style);
+  }
+
   // Função que abre o modal do Omafit
   window.openOmafitModal = async function () {
+    ensureOmafitModalStyles();
     if (isOmafitArEyewearPage() && !getOmafitArGlbUrlFromDom()) {
       if (OMAFIT_DEBUG) {
         console.log('Omafit: modal de roupa bloqueado (AR óculos sem GLB no DOM).');
@@ -2160,26 +2231,27 @@
       return;
     }
 
-    const isMobile = window.innerWidth <= 768;
+    const isMobile =
+      (typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 768px)').matches) ||
+      window.innerWidth <= 768;
+    const modalBg =
+      OMAFIT_CONFIG.colors && OMAFIT_CONFIG.colors.background ? OMAFIT_CONFIG.colors.background : '#ffffff';
 
     // Modal visível de imediato (spinner no overlay). Dados e iframe.src vêm em seguida — sem splash extra.
     const overlay = document.createElement('div');
     overlay.className = 'omafit-modal-overlay';
     overlay.style.cssText =
       'position: fixed;' +
-      'top: 0;' +
-      'left: 0;' +
+      'inset: 0;' +
       'width: 100%;' +
-      'height: 100%;' +
-      'background: rgba(0, 0, 0, 0);' +
+      (isMobile ? 'height: 100vh;height: 100dvh;background: ' + modalBg + ';padding: 0;' : 'height: 100%;background: rgba(0, 0, 0, 0);padding: 20px;') +
       'z-index: 999999;' +
       'display: flex;' +
       'align-items: center;' +
       'justify-content: center;' +
-      (isMobile ? 'padding: 0;' : 'padding: 20px;') +
       'box-sizing: border-box;' +
       'backdrop-filter: blur(0px);' +
-      'transition: all 0.4s ease-in-out;' +
+      (isMobile ? 'transition: opacity 0.25s ease-out;' : 'transition: all 0.4s ease-in-out;') +
       'opacity: 0;';
 
     const iframe = document.createElement('iframe');
@@ -2190,16 +2262,11 @@
     })();
     iframe.style.cssText =
       (isMobile
-        ? 'width: 100vw;max-width: none;height: 100dvh;max-height: none;border-radius: 0;'
-        : 'width: 95vw;max-width: 1000px;height: 85vh;max-height: 800px;border-radius: 24px;') +
+        ? 'display: block;width: 100%;max-width: none;height: 100%;max-height: none;border-radius: 0;box-shadow: none;transform: none;transition: opacity 0.25s ease-out;'
+        : 'display: block;width: 95vw;max-width: 1000px;height: 85vh;max-height: 800px;border-radius: 24px;box-shadow: 0 25px 50px rgba(0, 0, 0, 0.5);transform: scale(0.9);transition: all 0.4s ease-in-out;') +
       'border: none;' +
-      'background: ' +
-      (OMAFIT_CONFIG.colors && OMAFIT_CONFIG.colors.background ? OMAFIT_CONFIG.colors.background : '#ffffff') +
-      ';' +
-      'box-shadow: 0 25px 50px rgba(0, 0, 0, 0.5);' +
-      'transform: scale(0.9);' +
-      'opacity: 0;' +
-      'transition: all 0.4s ease-in-out;';
+      'background: ' + modalBg + ';' +
+      'opacity: 0;';
 
     const loadingContainer = document.createElement('div');
     loadingContainer.style.cssText =
@@ -2242,11 +2309,11 @@
     }
 
     const iframeContainer = document.createElement('div');
+    iframeContainer.className = 'omafit-iframe-container';
     iframeContainer.style.cssText =
-      'position: relative;' +
       (isMobile
-        ? 'width: 100vw;max-width: none;height: 100dvh;max-height: none;'
-        : 'width: 95vw;max-width: 1000px;height: 85vh;max-height: 800px;');
+        ? 'position: fixed;inset: 0;width: 100%;max-width: none;height: 100%;max-height: none;margin: 0;padding: 0;'
+        : 'position: relative;width: 95vw;max-width: 1000px;height: 85vh;max-height: 800px;');
 
     const closeButton = document.createElement('button');
     closeButton.innerHTML = '×';
@@ -2274,6 +2341,9 @@
       'transition: opacity 0.2s;' +
       'opacity: 0.7;';
 
+    let prevBodyOverflow = '';
+    let prevHtmlOverflow = '';
+
     const closeModal = function () {
       window.__OMAFIT_MODAL_LOCK = false;
       window.removeEventListener('message', onEmbedReady);
@@ -2287,7 +2357,8 @@
         setTimeout(function () {
           if (document.body.contains(overlay)) {
             document.body.removeChild(overlay);
-            document.body.style.overflow = '';
+            document.body.style.overflow = prevBodyOverflow || '';
+            document.documentElement.style.overflow = prevHtmlOverflow || '';
             if (OMAFIT_ACTIVE_IFRAME === iframe) OMAFIT_ACTIVE_IFRAME = null;
             scheduleOmafitWidgetWarmup();
             omafitOfferEmailCapture().catch(function () {});
@@ -2369,8 +2440,11 @@
     iframeContainer.appendChild(byOmafit);
     overlay.appendChild(loadingContainer);
     overlay.appendChild(iframeContainer);
+    prevBodyOverflow = document.body.style.overflow;
+    prevHtmlOverflow = document.documentElement.style.overflow;
     document.body.appendChild(overlay);
     document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
 
     requestAnimationFrame(function () {
       if (!isMobile) {
@@ -4116,9 +4190,9 @@
     }
     return (
       '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">' +
-      '<meta name="viewport" content="width=device-width, initial-scale=1">' +
+      '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">' +
       '<meta http-equiv="Permissions-Policy" content="camera=*, microphone=*, fullscreen=*">' +
-      '<style>body{margin:0}' +
+      '<style>html,body,#root{width:100%;height:100%;margin:0;padding:0}' +
       (fontStack && String(fontStack).trim() && String(fontStack).trim() !== 'inherit'
         ? 'html,body,#root,#root *{font-family:' + String(fontStack).replace(/[<>]/g, '') + ' !important}'
         : 'body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}') +
@@ -4481,52 +4555,7 @@
       console.log('✅ Widget inserido no body (último recurso)');
     }
 
-    // CSS extra para mobile e foco
-    const style = document.createElement('style');
-    style.textContent =
-      '@media (max-width: 768px) {' +
-      '  .omafit-modal-overlay {' +
-      '    background: transparent !important;' +
-      '    backdrop-filter: none !important;' +
-      '  }' +
-      '  .omafit-modal-overlay > div:not([style*="transform: translate"]) {' +
-      '    width: 100vw !important;' +
-      '    height: 100dvh !important;' +
-      '    max-width: none !important;' +
-      '    max-height: none !important;' +
-      '    background: #ffffff !important;' +
-      '  }' +
-      '  .omafit-modal-overlay,' +
-      '  .omafit-modal-overlay iframe {' +
-      '    width: 100vw !important;' +
-      '    height: 100dvh !important;' +
-      '    max-width: none !important;' +
-      '    max-height: none !important;' +
-      '    border-radius: 0 !important;' +
-      '  }' +
-      '  .omafit-byline {' +
-      '    left: 12px !important;' +
-      '    bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important;' +
-      '    z-index: 2 !important;' +
-      '  }' +
-      '  .omafit-modal-overlay > div > button {' +
-      '    position: fixed !important;' +
-      '    top: 20px !important;' +
-      '    right: 16px !important;' +
-      '    z-index: 1000002 !important;' +
-      '    background: white !important;' +
-      '    border-radius: 50% !important;' +
-      '    width: 40px !important;' +
-      '    height: 40px !important;' +
-      '    box-shadow: 0 2px 8px rgba(0,0,0,0.2) !important;' +
-      '  }' +
-      '}' +
-      '.omafit-try-on-link:focus,' +
-      '.omafit-try-on-cta:focus {' +
-      '  outline: 2px solid ' + (OMAFIT_CONFIG.colors?.primary || OMAFIT_CONFIG.colors?.text || '#810707') + ';' +
-      '  outline-offset: 2px;' +
-      '}';
-    document.head.appendChild(style);
+    ensureOmafitModalStyles();
   }
 
   // Inicializar assim que a página e configuração estiverem prontas
@@ -4547,6 +4576,7 @@
         loadOmafitConfigOnce();
       }
       ensureDefaultOmafitConfig();
+      ensureOmafitModalStyles();
       bindVisibleOmafitCtas();
       openQueuedOmafitModal();
 

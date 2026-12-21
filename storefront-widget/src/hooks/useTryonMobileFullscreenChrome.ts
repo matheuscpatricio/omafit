@@ -1,12 +1,10 @@
-import { useIsMdUp } from './useMediaQuery';
-import { isTryonWidgetEmbedded } from '../utils/isTryonWidgetEmbedded';
+import { useMediaQuery } from './useMediaQuery';
 
 /**
- * Chrome de viewport inteira no iframe mobile (Shopify).
- * Hero/sidebar já usam h-dvh; layout default também deve preencher o modal.
+ * Chrome de viewport inteira no mobile (<= 768px) e nos layouts sidebar/hero.
+ * Alinhado ao breakpoint `@media (max-width: 768px)` do modal nas lojas (Shopify e Nuvemshop).
  */
 export function useTryonMobileFullscreenChrome(sidebarOrHeroChrome: boolean): boolean {
-  const isMdUp = useIsMdUp();
-  if (sidebarOrHeroChrome) return true;
-  return isTryonWidgetEmbedded() && !isMdUp;
+  const isMobile = useMediaQuery('(max-width: 768px)');
+  return sidebarOrHeroChrome || isMobile;
 }

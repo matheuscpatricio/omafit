@@ -12,6 +12,7 @@ import {
   evaluateReengagementEligibility,
   deriveLatestConsentStatus,
   isContactUnsubscribed,
+  matchShopperByDeviceTimestamp,
 } from "./reengagement-utils.js";
 import {
   hashContactValue,
@@ -33,6 +34,7 @@ export {
   evaluateReengagementEligibility,
   deriveLatestConsentStatus,
   isContactUnsubscribed,
+  matchShopperByDeviceTimestamp,
   hashContactValue,
   decryptPiiNode,
   createUnsubscribeToken,
@@ -164,31 +166,53 @@ export async function saveReengagementSettings(shopDomain, input = {}) {
  * Materializes recent completed try-ons with shopper contacts past the abandonment window into `abandoned_tryons`.
  * Insert-only on conflict so existing recovered/unsubscribed statuses are never overwritten.
  */
-export async function syncAbandonedTryonsForShop(shopDomain, windowHours = 24) {
+export async function syncAbandonedTryonsForShop(shopDomain, windowHours = DEFAULT_REENGAGEMENT_SETTINGS.abandonmentWindowHours) {
   const shop = normalizeShopDomain(shopDomain);
-  const cutoffIso = new Date(Date.now() - Math.max(1, Number(windowHours || 24)) * 3600 * 1000).toISOString();
+  const effectiveHours = Math.max(1, Number(windowHours || DEFAULT_REENGAGEMENT_SETTINGS.abandonmentWindowHours));
+  const cutoffIso = new Date(Date.now() - effectiveHours * 3600 * 1000).toISOString();
   const lookbackIso = new Date(Date.now() - 90 * 24 * 3600 * 1000).toISOString();
+
+  // Pull existing abandoned_tryons keys for idempotent insert (avoids partial unique index 42P10 on PostgREST upsert)
+  const existingRes = await sb(
+    `/rest/v1/abandoned_tryons?shop_domain=eq.${encodeURIComponent(shop)}&select=tryon_session_id,shopper_id,contact_email_hash,contact_phone_hash&limit=500`,
+  );
+  const existingRows = existingRes.ok ? (await readBody(existingRes)) || [] : [];
+  const existingSessionIds = new Set(existingRows.map((r) => r.tryon_session_id).filter(Boolean));
+  const existingShopperIds = new Set(existingRows.map((r) => r.shopper_id).filter(Boolean));
+  const existingEmailHashes = new Set(existingRows.map((r) => r.contact_email_hash).filter(Boolean));
+  const existingPhoneHashes = new Set(existingRows.map((r) => r.contact_phone_hash).filter(Boolean));
+
+  // Fetch shopper_devices linked to this shop (recovers shopper_id when tryon_sessions.shopper_id was null)
+  const devRes = await sb(
+    `/rest/v1/shopper_devices?shop_domain=eq.${encodeURIComponent(shop)}&select=shopper_id,device_id,linked_at&order=linked_at.desc&limit=200`,
+  );
+  const deviceRows = devRes.ok ? (await readBody(devRes)) || [] : [];
 
   // Pull session_analytics for this shop within the last 90d and older than cutoff
   const saRes = await sb(
     `/rest/v1/session_analytics?shop_domain=eq.${encodeURIComponent(shop)}&completed=eq.true&created_at=lte.${encodeURIComponent(cutoffIso)}&created_at=gte.${encodeURIComponent(lookbackIso)}&select=tryon_session_id,product_id,product_name,recommended_size,created_at&order=created_at.desc&limit=200`,
   );
-  if (!saRes.ok) return;
-  const saRows = await readBody(saRes);
-  if (!Array.isArray(saRows) || !saRows.length) return;
+  const saRows = saRes.ok ? (await readBody(saRes)) || [] : [];
 
-  const sessionIds = saRows.map((r) => r.tryon_session_id).filter(Boolean);
-  if (!sessionIds.length) return;
-
-  const tsRes = await sb(
-    `/rest/v1/tryon_sessions?id=in.(${sessionIds.map(encodeURIComponent).join(",")})&select=id,shopper_id,customer_email,product_id,created_at`,
-  );
-  if (!tsRes.ok) return;
-  const tsRows = await readBody(tsRes);
-  if (!Array.isArray(tsRows) || !tsRows.length) return;
+  const sessionIds = Array.isArray(saRows) ? saRows.map((r) => r.tryon_session_id).filter(Boolean) : [];
+  let tsRows = [];
+  if (sessionIds.length) {
+    const tsRes = await sb(
+      `/rest/v1/tryon_sessions?id=in.(${sessionIds.map(encodeURIComponent).join(",")})&select=id,shopper_id,customer_email,product_id,created_at`,
+    );
+    if (tsRes.ok) {
+      const parsed = await readBody(tsRes);
+      if (Array.isArray(parsed)) tsRows = parsed;
+    }
+  }
 
   const tsById = new Map(tsRows.map((r) => [r.id, r]));
-  const shopperIds = [...new Set(tsRows.map((r) => r.shopper_id).filter(Boolean))];
+  const shopperIds = [
+    ...new Set([
+      ...tsRows.map((r) => r.shopper_id).filter(Boolean),
+      ...(Array.isArray(deviceRows) ? deviceRows.map((r) => r.shopper_id).filter(Boolean) : []),
+    ]),
+  ];
 
   const shoppersById = new Map();
   if (shopperIds.length) {
@@ -203,18 +227,38 @@ export async function syncAbandonedTryonsForShop(shopDomain, windowHours = 24) {
     }
   }
 
-  // Also check orders for this shop to mark matching items as recovered right away
+  // Orders for this shop to mark matching items as recovered right away
   const ordersRes = await sb(
     `/rest/v1/order_analytics_omafit?shop_domain=eq.${encodeURIComponent(shop)}&order_created_at=gte.${encodeURIComponent(lookbackIso)}&select=order_id,order_created_at,customer_email_hash,customer_phone_hash,shopper_id&limit=500`,
   );
   const orderRows = ordersRes.ok ? (await readBody(ordersRes)) || [] : [];
 
+  function findOrderMatch({ shopperId, emailHash, phoneHash, tryonAt }) {
+    if (!Array.isArray(orderRows)) return null;
+    return (
+      orderRows.find((o) => {
+        if (!o?.order_created_at || String(o.order_created_at) < String(tryonAt)) return false;
+        if (shopperId && o.shopper_id && o.shopper_id === shopperId) return true;
+        if (emailHash && o.customer_email_hash && o.customer_email_hash === emailHash) return true;
+        if (phoneHash && o.customer_phone_hash && o.customer_phone_hash === phoneHash) return true;
+        return false;
+      }) || null
+    );
+  }
+
   const toInsert = [];
-  for (const sa of saRows) {
+  const matchedShoppersInBatch = new Set();
+
+  // Source 1: completed session_analytics + tryon_sessions (matching shopper_id directly or via shopper_devices timestamp)
+  for (const sa of Array.isArray(saRows) ? saRows : []) {
+    if (!sa?.tryon_session_id || existingSessionIds.has(sa.tryon_session_id)) continue;
     const ts = tsById.get(sa.tryon_session_id);
     if (!ts) continue;
 
-    const shopper = ts.shopper_id ? shoppersById.get(ts.shopper_id) : null;
+    const tryonAt = sa.created_at || ts.created_at;
+    const resolvedShopperId =
+      ts.shopper_id || matchShopperByDeviceTimestamp(tryonAt, deviceRows) || null;
+    const shopper = resolvedShopperId ? shoppersById.get(resolvedShopperId) : null;
     const rawEmail = normalizeEmail(shopper?.email || ts.customer_email);
     const decryptedPhone = shopper?.phone_e164_encrypted
       ? normalizePhoneE164(decryptPiiNode(shopper.phone_e164_encrypted))
@@ -225,24 +269,16 @@ export async function syncAbandonedTryonsForShop(shopDomain, windowHours = 24) {
     const emailMasked = rawEmail ? maskEmail(rawEmail) : null;
     const phoneMasked = shopper?.phone_masked || (decryptedPhone ? maskPhone(decryptedPhone) : null);
 
-    // Only sessions with at least one contact channel (email or phone) enter abandoned_tryons
     if (!emailMasked && !phoneMasked) continue;
 
-    const tryonAt = sa.created_at || ts.created_at;
-    const matchingOrder = Array.isArray(orderRows)
-      ? orderRows.find((o) => {
-          if (!o?.order_created_at || String(o.order_created_at) < String(tryonAt)) return false;
-          if (ts.shopper_id && o.shopper_id && o.shopper_id === ts.shopper_id) return true;
-          if (emailHash && o.customer_email_hash && o.customer_email_hash === emailHash) return true;
-          if (phoneHash && o.customer_phone_hash && o.customer_phone_hash === phoneHash) return true;
-          return false;
-        })
-      : null;
+    const matchingOrder = findOrderMatch({ shopperId: resolvedShopperId, emailHash, phoneHash, tryonAt });
+    existingSessionIds.add(sa.tryon_session_id);
+    if (resolvedShopperId) matchedShoppersInBatch.add(resolvedShopperId);
 
     toInsert.push({
       shop_domain: shop,
       tryon_session_id: sa.tryon_session_id,
-      shopper_id: ts.shopper_id || null,
+      shopper_id: resolvedShopperId,
       contact_email_hash: emailHash,
       contact_phone_hash: phoneHash,
       email_masked: emailMasked,
@@ -257,11 +293,95 @@ export async function syncAbandonedTryonsForShop(shopDomain, windowHours = 24) {
     });
   }
 
+  // Source 2: shoppers linked to this shop via shopper_devices past cutoff who have not yet entered abandoned_tryons
+  for (const dev of Array.isArray(deviceRows) ? deviceRows : []) {
+    const sid = dev?.shopper_id;
+    if (!sid || existingShopperIds.has(sid) || matchedShoppersInBatch.has(sid)) continue;
+    if (dev.linked_at && String(dev.linked_at) > cutoffIso) continue;
+    const shopper = shoppersById.get(sid);
+    if (!shopper) continue;
+
+    const rawEmail = normalizeEmail(shopper.email);
+    const decryptedPhone = shopper.phone_e164_encrypted
+      ? normalizePhoneE164(decryptPiiNode(shopper.phone_e164_encrypted))
+      : "";
+    const emailHash = rawEmail ? hashContactValue(rawEmail) : null;
+    const phoneHash = decryptedPhone ? hashContactValue(decryptedPhone) : null;
+    const emailMasked = rawEmail ? maskEmail(rawEmail) : null;
+    const phoneMasked = shopper.phone_masked || (decryptedPhone ? maskPhone(decryptedPhone) : null);
+    if (!emailMasked && !phoneMasked) continue;
+
+    const tryonAt = dev.linked_at || new Date().toISOString();
+    const latestSa = Array.isArray(saRows) && saRows.length ? saRows[0] : null;
+    const matchingOrder = findOrderMatch({ shopperId: sid, emailHash, phoneHash, tryonAt });
+    matchedShoppersInBatch.add(sid);
+    existingShopperIds.add(sid);
+
+    toInsert.push({
+      shop_domain: shop,
+      tryon_session_id: null,
+      shopper_id: sid,
+      contact_email_hash: emailHash,
+      contact_phone_hash: phoneHash,
+      email_masked: emailMasked,
+      phone_masked: phoneMasked,
+      product_id: latestSa?.product_id || null,
+      product_title: latestSa?.product_name || null,
+      recommended_size: latestSa?.recommended_size || null,
+      tryon_at: tryonAt,
+      status: matchingOrder ? "recovered" : "abandoned",
+      recovered_order_id: matchingOrder?.order_id || null,
+      recovered_at: matchingOrder?.order_created_at || null,
+    });
+  }
+
+  // Source 3: legacy shopper_shop_profiles on this shop with email or phone_e164
+  const profRes = await sb(
+    `/rest/v1/shopper_shop_profiles?shop_domain=eq.${encodeURIComponent(shop)}&select=id,shopper_id,email,phone_e164,updated_at&limit=100`,
+  );
+  if (profRes.ok) {
+    const profRows = await readBody(profRes);
+    for (const p of Array.isArray(profRows) ? profRows : []) {
+      if (p.updated_at && String(p.updated_at) > cutoffIso) continue;
+      const rawEmail = normalizeEmail(p.email);
+      const decryptedPhone = p.phone_e164 ? normalizePhoneE164(decryptPiiNode(p.phone_e164)) : "";
+      const emailHash = rawEmail ? hashContactValue(rawEmail) : null;
+      const phoneHash = decryptedPhone ? hashContactValue(decryptedPhone) : null;
+      const emailMasked = rawEmail ? maskEmail(rawEmail) : null;
+      const phoneMasked = decryptedPhone ? maskPhone(decryptedPhone) : null;
+      if (!emailMasked && !phoneMasked) continue;
+      if (emailHash && existingEmailHashes.has(emailHash)) continue;
+      if (phoneHash && existingPhoneHashes.has(phoneHash)) continue;
+
+      const tryonAt = p.updated_at || new Date().toISOString();
+      const matchingOrder = findOrderMatch({ shopperId: p.shopper_id || null, emailHash, phoneHash, tryonAt });
+      if (emailHash) existingEmailHashes.add(emailHash);
+      if (phoneHash) existingPhoneHashes.add(phoneHash);
+
+      toInsert.push({
+        shop_domain: shop,
+        tryon_session_id: null,
+        shopper_id: p.shopper_id || null,
+        contact_email_hash: emailHash,
+        contact_phone_hash: phoneHash,
+        email_masked: emailMasked,
+        phone_masked: phoneMasked,
+        product_id: null,
+        product_title: null,
+        recommended_size: null,
+        tryon_at: tryonAt,
+        status: matchingOrder ? "recovered" : "abandoned",
+        recovered_order_id: matchingOrder?.order_id || null,
+        recovered_at: matchingOrder?.order_created_at || null,
+      });
+    }
+  }
+
   if (!toInsert.length) return;
 
-  await sb(`/rest/v1/abandoned_tryons?on_conflict=shop_domain,tryon_session_id`, {
+  await sb(`/rest/v1/abandoned_tryons`, {
     method: "POST",
-    prefer: "resolution=ignore-duplicates",
+    prefer: "return=minimal",
     body: toInsert,
   });
 }

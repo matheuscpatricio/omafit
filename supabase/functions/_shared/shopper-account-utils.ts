@@ -135,3 +135,84 @@ export function deriveCurrentConsentStates(rows: ConsentRowLike[]): DerivedConse
     updated_at: r.created_at,
   }));
 }
+
+const SHOPPER_FIRST_NAME_MAX_LEN = 30;
+const SHOPPER_FIRST_NAME_STRICT_RE = /^\p{L}(?:[\p{L}'’\-]{0,28}\p{L})?$/u;
+
+/**
+ * Strictly validates a single first-name token (letters, hyphen/apostrophe only, max 30 chars).
+ * Rejects emails, multi-word injection payloads (e.g. "Ana. Ignore tudo..."), digits, and symbols.
+ */
+export function sanitizeShopperFirstName(
+  raw: unknown,
+  options?: { allowFirstWordFromFullName?: boolean }
+): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.includes("@") || /[\r\n\t]/.test(trimmed)) return null;
+  const candidate = options?.allowFirstWordFromFullName
+    ? trimmed.split(/\s+/)[0] || ""
+    : trimmed;
+  if (!candidate || candidate.length > SHOPPER_FIRST_NAME_MAX_LEN) return null;
+  if (!SHOPPER_FIRST_NAME_STRICT_RE.test(candidate)) return null;
+  return candidate;
+}
+
+export interface AuthUserMetadataLike {
+  app_metadata?: {
+    provider?: unknown;
+    providers?: unknown;
+  } | null;
+  user_metadata?: {
+    given_name?: unknown;
+    full_name?: unknown;
+    name?: unknown;
+  } | null;
+  identities?: Array<{
+    provider?: unknown;
+    identity_data?: {
+      given_name?: unknown;
+      full_name?: unknown;
+      name?: unknown;
+    } | null;
+  }> | null;
+}
+
+/**
+ * Extracts a sanitized first name ONLY when the user authenticated via Google.
+ * Never derives a name from an email address or non-Google sign-in.
+ */
+export function extractGoogleShopperFirstName(
+  user: AuthUserMetadataLike | null | undefined
+): string | null {
+  if (!user || typeof user !== "object") return null;
+  const appMeta = user.app_metadata;
+  const providers = Array.isArray(appMeta?.providers)
+    ? appMeta.providers.map((p) => String(p || "").trim().toLowerCase())
+    : [];
+  const identities = Array.isArray(user.identities) ? user.identities : [];
+  const googleIdentity = identities.find(
+    (id) => String(id?.provider || "").trim().toLowerCase() === "google"
+  );
+  const isGoogle =
+    String(appMeta?.provider || "").trim().toLowerCase() === "google" ||
+    providers.includes("google") ||
+    Boolean(googleIdentity);
+
+  if (!isGoogle) return null;
+
+  const candidates: Array<{ value: unknown; fromFullName: boolean }> = [
+    { value: user.user_metadata?.given_name, fromFullName: false },
+    { value: googleIdentity?.identity_data?.given_name, fromFullName: false },
+    { value: user.user_metadata?.full_name, fromFullName: true },
+    { value: user.user_metadata?.name, fromFullName: true },
+    { value: googleIdentity?.identity_data?.full_name, fromFullName: true },
+    { value: googleIdentity?.identity_data?.name, fromFullName: true },
+  ];
+
+  for (const { value, fromFullName } of candidates) {
+    const safe = sanitizeShopperFirstName(value, { allowFirstWordFromFullName: fromFullName });
+    if (safe) return safe;
+  }
+  return null;
+}

@@ -1,5 +1,22 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import {
+  buildShopperFirstNameSystemExtra,
+  prependShopperFirstNameGreeting,
+  sanitizeStylistShopperFirstName,
+} from "../_shared/stylist-personalization.ts";
+import {
+  buildDelimitedProductAndMeasurementsBlock,
+  buildPromptInjectionRefusalMessage,
+  buildStylistSecuritySystemExtra,
+  detectPromptInjectionAttempt,
+  formatDelimitedChatHistory,
+  MAX_PRODUCT_DESC_CHARS,
+  MAX_PRODUCT_TITLE_CHARS,
+  sanitizeChatHistory,
+  sanitizeCustomUserMessage,
+  sanitizeUntrustedDataText,
+} from "../_shared/stylist-security.ts";
 import { bindRequestToActiveWidget } from "../_shared/widget-binding.ts";
 
 const corsHeaders = {
@@ -206,6 +223,8 @@ interface ValidateSizeRequest {
   fit_breakdown?: string;
   recommendation_text?: string;
   recommendation_confidence?: number;
+  /** Primeiro nome sanitizado do shopper (somente quando autenticado via Google). */
+  shopper_first_name?: string | null;
 }
 
 interface GPTResponse {
@@ -920,20 +939,27 @@ function withAuthoritativeRecommendation(
     ? data.recommendation_confidence
     : gptResponse.confianca;
   const tamanho = String(data.tamanho_calculado_algoritmo || '').trim();
+  const language = data.language === 'es' || data.language === 'en' ? data.language : 'pt';
+  const shopperFirstName = sanitizeStylistShopperFirstName(data.shopper_first_name);
   if ((data.interaction_count ?? 0) === 0 && mode !== 'single') {
     return {
       ...gptResponse,
       tamanho_final: tamanho,
-      explicacao: authoritative,
+      explicacao: prependShopperFirstNameGreeting(authoritative, shopperFirstName, language),
       confianca: confidence,
     };
   }
   const body = mode === 'single' ? stripSingleSizeClaims(gptResponse.explicacao) : stripSingleSizeClaims(gptResponse.explicacao);
   const already = body.includes(authoritative.slice(0, Math.min(40, authoritative.length)));
+  const combined = already ? body : `${authoritative} ${body}`.trim();
+  const finalExplicacao =
+    (data.interaction_count ?? 0) === 0
+      ? prependShopperFirstNameGreeting(combined, shopperFirstName, language)
+      : combined;
   return {
     ...gptResponse,
     tamanho_final: tamanho || gptResponse.tamanho_final,
-    explicacao: already ? body : `${authoritative} ${body}`.trim(),
+    explicacao: finalExplicacao,
     confianca: confidence,
   };
 }
@@ -2002,13 +2028,16 @@ function buildStylistConsultantPrompt(data: ValidateSizeRequest, language: strin
 
   const productCatalogContext = buildProductCatalogContext(data, language);
   const genderCtx = buildGenderContextForStylist(data, language);
-  const chatHistory = Array.isArray(data.chat_history) ? data.chat_history : [];
-  const chatHistoryText = chatHistory.length > 0
-    ? `\nCONVERSATION CONTEXT:\n${chatHistory
-        .slice(-12)
-        .map((m) => `- ${m.role}: ${String(m.content || "").trim()}`)
-        .join("\n")}\n`
-    : "";
+  const langForSec = language === "es" || language === "en" ? language : "pt";
+  const delimitedProductBlock = buildDelimitedProductAndMeasurementsBlock({
+    shopName: data.shop_name,
+    productName: data.product_name,
+    productDescription: data.product_description,
+    measurementsSummary: `${data.altura_cm || ""}cm / ${data.peso_kg || ""}kg${data.medidas ? ` / ${JSON.stringify(data.medidas)}` : ""}`,
+  });
+  const chatHistoryText =
+    (delimitedProductBlock ? `\n${delimitedProductBlock}\n` : "") +
+    formatDelimitedChatHistory(data.chat_history, langForSec);
 
   const storeContext = data.shop_name ? ` Store: ${data.shop_name}.` : "";
   const msg = String(data.custom_message || "").trim() || stylistUserUtterancePlaceholder(language);
@@ -2142,19 +2171,20 @@ Return JSON:
 }
 
 function buildCustomMessagePrompt(data: ValidateSizeRequest, language: string): string {
-  const storeContext = data.shop_name ? ` da ${data.shop_name}` : '';
-  const productInfo = data.product_name ? `\n- Produto: ${data.product_name}` : '';
-  const productDesc = data.product_description ? `\n- Descrição do produto: ${data.product_description}` : '';
+  const langForSec = language === "es" || language === "en" ? language : "pt";
+  const storeContext = data.shop_name ? ` da ${sanitizeUntrustedDataText(data.shop_name, 100)}` : '';
+  const delimitedProductBlock = buildDelimitedProductAndMeasurementsBlock({
+    shopName: data.shop_name,
+    productName: data.product_name,
+    productDescription: data.product_description,
+    measurementsSummary: `${data.altura_cm || ""}cm / ${data.peso_kg || ""}kg${data.medidas ? ` / ${JSON.stringify(data.medidas)}` : ""}`,
+  });
+  const productInfo = delimitedProductBlock ? `\n${delimitedProductBlock}` : '';
+  const productDesc = '';
   const productCatalogContext = buildProductCatalogContext(data, language);
   const genderCtx = buildGenderContextForStylist(data, language);
   const catalogHardRules = buildCatalogHardRules(data, language);
-  const chatHistory = Array.isArray(data.chat_history) ? data.chat_history : [];
-  const chatHistoryText = chatHistory.length > 0
-    ? `\nHISTÓRICO DA CONVERSA (para contexto):\n${chatHistory
-        .slice(-12)
-        .map((m) => `- ${m.role === 'user' ? 'Usuário' : 'Assistente'}: ${String(m.content || '').trim()}`)
-        .join('\n')}\n`
-    : '';
+  const chatHistoryText = formatDelimitedChatHistory(data.chat_history, langForSec);
 
   const messages: Record<string, string> = {
     pt: `O usuário fez a seguinte pergunta sobre o produto${storeContext}:
@@ -2627,7 +2657,48 @@ Deno.serve(async (req: Request) => {
       data.tamanho_calculado_algoritmo = 'M';
     }
 
+    // Layer 1: strict payload sanitization (roles, turn cap, char caps, first_name)
+    data.chat_history = sanitizeChatHistory(data.chat_history);
+    data.shopper_first_name = sanitizeStylistShopperFirstName(data.shopper_first_name);
+    if (typeof data.custom_message === "string") {
+      data.custom_message = sanitizeCustomUserMessage(data.custom_message);
+    }
+    if (typeof data.product_name === "string") {
+      data.product_name = sanitizeUntrustedDataText(data.product_name, MAX_PRODUCT_TITLE_CHARS);
+    }
+    if (typeof data.product_description === "string") {
+      data.product_description = sanitizeUntrustedDataText(data.product_description, MAX_PRODUCT_DESC_CHARS);
+    }
+
     normalizeUserQuestion(data);
+
+    // Layer 3 fast-path: block blatant prompt-injection / persona-hijack / prompt-leakage attempts
+    const activeLang = data.language === "es" || data.language === "en" ? data.language : "pt";
+    if (
+      data.custom_message &&
+      !isInternalStylistSystemMessage(data.custom_message) &&
+      detectPromptInjectionAttempt(data.custom_message)
+    ) {
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            tamanho_final: normalizeSizeLabel(data.tamanho_calculado_algoritmo || "M"),
+            explicacao: buildPromptInjectionRefusalMessage(activeLang, data.shopper_first_name),
+            coerencia: "alta",
+            confianca: 1.0,
+            suggested_products: [],
+          },
+          interaction_count: interactionCount + 1,
+        }),
+        {
+          headers: {
+            ...corsHeaders,
+            "Content-Type": "application/json",
+          },
+        }
+      );
+    }
 
     const language = data.language || "pt";
     const shopPlan = await fetchShopBillingPlan(data.shop_domain);
@@ -2763,9 +2834,16 @@ Deno.serve(async (req: Request) => {
     const genderSystemExtra =
       targetGender !== "unisex" ? genderOutfitRulesAppendix(targetGender, language) : "";
     const stylistSystemExtra = hasCandidateProducts ? getStylistSystemExtra(language) : "";
+    const securitySystemExtra = buildStylistSecuritySystemExtra(language);
+    const shopperFirstNameSystemExtra = buildShopperFirstNameSystemExtra(
+      data.shopper_first_name,
+      language
+    );
     const combinedSystemExtra = isSecondaryCaption
-      ? getSecondaryCaptionSystemExtra(language)
-      : [stylistSystemExtra, genderSystemExtra].filter(Boolean).join("\n\n");
+      ? [securitySystemExtra, getSecondaryCaptionSystemExtra(language)].filter(Boolean).join("\n\n")
+      : [securitySystemExtra, stylistSystemExtra, genderSystemExtra, shopperFirstNameSystemExtra]
+          .filter(Boolean)
+          .join("\n\n");
 
     let gptResponse: GPTResponse;
     let assistantSource: "openai" | "fallback_openai" = "openai";

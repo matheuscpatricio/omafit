@@ -5,6 +5,8 @@ import { encryptPhoneE164 } from "../_shared/pii-crypto.ts";
 import { maskPhoneE164, normalizePhoneE164 } from "../_shared/merchant-store-auth.ts";
 import {
   deriveCurrentConsentStates,
+  extractGoogleShopperFirstName,
+  sanitizeShopperFirstName,
   generateOpaqueSessionToken,
   hmacSha256Hex,
   isDisposableEmailDomain,
@@ -342,6 +344,7 @@ async function upsertVerifiedShopperAndCreateSession(
     deviceId: string;
     phoneE164?: string | null;
     locale?: string | null;
+    firstName?: string | null;
     tryonSessionId?: string | null;
     consents?: ConsentInput[];
     platform: string;
@@ -467,6 +470,7 @@ async function upsertVerifiedShopperAndCreateSession(
       email_masked: maskEmail(params.email),
       phone_masked: phoneMasked,
       locale,
+      first_name: sanitizeShopperFirstName(params.firstName),
       verified: true,
     },
     consents,
@@ -524,12 +528,14 @@ Deno.serve(async (req: Request) => {
         return jsonResponse({ error: "invalid_oauth_token" }, 401);
       }
 
+      const googleFirstName = extractGoogleShopperFirstName(userData.user);
       const result = await upsertVerifiedShopperAndCreateSession(supabase, {
         authUserId: userData.user.id,
         email,
         shopDomain,
         deviceId,
         locale: body.locale ? String(body.locale) : null,
+        firstName: googleFirstName,
         tryonSessionId: body.tryon_session_id ? String(body.tryon_session_id) : null,
         consents: Array.isArray(body.consents) ? (body.consents as ConsentInput[]) : [],
         platform: String(body.platform || "shopify"),
@@ -732,6 +738,7 @@ Deno.serve(async (req: Request) => {
         deviceId,
         phoneE164: body.phone_e164 ? String(body.phone_e164) : null,
         locale: body.locale ? String(body.locale) : null,
+        firstName: null,
         tryonSessionId: body.tryon_session_id ? String(body.tryon_session_id) : null,
         consents: Array.isArray(body.consents) ? (body.consents as ConsentInput[]) : [],
         platform: String(body.platform || "shopify"),
@@ -751,12 +758,22 @@ Deno.serve(async (req: Request) => {
 
       const { data: shopper } = await supabase
         .from("shoppers")
-        .select("id, email, phone_masked, locale, email_verified_at, deleted_at")
+        .select("id, auth_user_id, email, phone_masked, locale, email_verified_at, deleted_at")
         .eq("id", session.shopperId)
         .maybeSingle();
 
       if (!shopper || shopper.deleted_at) {
         return jsonResponse({ ok: false, authenticated: false }, 401);
+      }
+
+      let firstName: string | null = null;
+      if (shopper.auth_user_id) {
+        try {
+          const { data: authUserData } = await supabase.auth.admin.getUserById(shopper.auth_user_id);
+          firstName = extractGoogleShopperFirstName(authUserData?.user);
+        } catch {
+          firstName = null;
+        }
       }
 
       if (body.tryon_session_id) {
@@ -776,6 +793,7 @@ Deno.serve(async (req: Request) => {
           email_masked: maskEmail(shopper.email),
           phone_masked: shopper.phone_masked,
           locale: shopper.locale,
+          first_name: firstName,
           verified: Boolean(shopper.email_verified_at),
         },
         consents,

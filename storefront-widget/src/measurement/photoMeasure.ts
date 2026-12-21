@@ -61,38 +61,103 @@ export interface RowSpan {
   leftPx: number;
   rightPx: number;
   widthPx: number;
-  /** Largura da transição 0.2–0.8, em pixels da máscara. Borda borrada fica larga. */
+  /** Largura da transição 0.2–0.8 nas bordas do tronco, em pixels da máscara. */
   softPx: number;
 }
 
-export function spanAtNormalizedY(mask: SegmentationMask, yNorm: number, threshold = 0.5): RowSpan | null {
-  if (!mask.width || !mask.height) return null;
-  const center = Math.max(0, Math.min(mask.height - 1, Math.round(yNorm * (mask.height - 1))));
-  let best: RowSpan | null = null;
-  for (let delta = -1; delta <= 1; delta += 1) {
-    const y = Math.max(0, Math.min(mask.height - 1, center + delta));
-    const span = spanOfRow(mask, y, threshold);
-    if (!span) continue;
-    if (!best || span.widthPx > best.widthPx) best = span;
-  }
-  return best;
+export interface SpanOptions {
+  threshold?: number;
+  /** Posição horizontal normalizada (0–1) esperada do eixo central do tronco nesta linha. */
+  centerXNorm?: number;
 }
 
-function spanOfRow(mask: SegmentationMask, y: number, threshold: number): RowSpan | null {
+export function spanAtNormalizedY(
+  mask: SegmentationMask,
+  yNorm: number,
+  options?: number | SpanOptions
+): RowSpan | null {
+  if (!mask.width || !mask.height) return null;
+  const threshold = typeof options === 'number' ? options : (options?.threshold ?? 0.5);
+  const centerXNorm = typeof options === 'object' ? options?.centerXNorm : undefined;
+  const centerPx =
+    typeof centerXNorm === 'number' && Number.isFinite(centerXNorm)
+      ? Math.max(0, Math.min(mask.width - 1, Math.round(centerXNorm * (mask.width - 1))))
+      : null;
+
+  const centerY = Math.max(0, Math.min(mask.height - 1, Math.round(yNorm * (mask.height - 1))));
+  const spans: RowSpan[] = [];
+  for (let delta = -1; delta <= 1; delta += 1) {
+    const y = Math.max(0, Math.min(mask.height - 1, centerY + delta));
+    const span = spanOfRow(mask, y, threshold, centerPx);
+    if (span) spans.push(span);
+  }
+  if (!spans.length) return null;
+  spans.sort((a, b) => a.widthPx - b.widthPx);
+  return spans[Math.floor(spans.length / 2)];
+}
+
+function spanOfRow(
+  mask: SegmentationMask,
+  y: number,
+  threshold: number,
+  centerPx: number | null
+): RowSpan | null {
   const offset = y * mask.width;
-  let left = -1;
-  let right = -1;
-  let soft = 0;
+  const runs: Array<{ left: number; right: number }> = [];
+  let runStart = -1;
+
   for (let x = 0; x < mask.width; x += 1) {
     const value = Number(mask.data[offset + x] ?? 0);
     if (value >= threshold) {
-      if (left < 0) left = x;
-      right = x;
+      if (runStart < 0) runStart = x;
+    } else if (runStart >= 0) {
+      runs.push({ left: runStart, right: x - 1 });
+      runStart = -1;
     }
+  }
+  if (runStart >= 0) {
+    runs.push({ left: runStart, right: mask.width - 1 });
+  }
+
+  if (!runs.length) return null;
+
+  let chosen: { left: number; right: number } | null = null;
+  if (centerPx != null) {
+    chosen = runs.find((run) => run.left <= centerPx && centerPx <= run.right) ?? null;
+    if (!chosen) {
+      const maxTolerancePx = Math.max(4, Math.round(mask.width * 0.08));
+      let bestDist = Infinity;
+      for (const run of runs) {
+        const dist = centerPx < run.left ? run.left - centerPx : centerPx - run.right;
+        if (dist <= maxTolerancePx && dist < bestDist) {
+          bestDist = dist;
+          chosen = run;
+        }
+      }
+    }
+  } else {
+    chosen = runs.reduce((widest, run) => (run.right - run.left > widest.right - widest.left ? run : widest), runs[0]);
+  }
+
+  if (!chosen || chosen.right <= chosen.left) return null;
+
+  // Conta pixels de transição suave apenas na vizinhança das bordas do tronco escolhido,
+  // evitando que bordas de braços ou objetos laterais disparem falso positivo de blurry_edges.
+  const edgePad = 6;
+  const softStart = Math.max(0, chosen.left - edgePad);
+  const softEnd = Math.min(mask.width - 1, chosen.right + edgePad);
+  let soft = 0;
+  for (let x = softStart; x <= softEnd; x += 1) {
+    const value = Number(mask.data[offset + x] ?? 0);
     if (value > 0.2 && value < 0.8) soft += 1;
   }
-  if (left < 0 || right <= left) return null;
-  return { leftPx: left, rightPx: right, widthPx: right - left, softPx: soft };
+
+  return {
+    leftPx: chosen.left,
+    rightPx: chosen.right,
+    widthPx: chosen.right - chosen.left,
+    softPx: soft,
+  };
 }
 
 export interface BodyScale {
@@ -175,14 +240,38 @@ export function measurementLevels(landmarks: NormalizedLandmark[]): { shoulderY:
   };
 }
 
+function torsoCenterXAt(landmarks: NormalizedLandmark[], yNorm: number): number | undefined {
+  const leftShoulder = landmarkAt(landmarks, POSE.leftShoulder);
+  const rightShoulder = landmarkAt(landmarks, POSE.rightShoulder);
+  const leftHip = landmarkAt(landmarks, POSE.leftHip);
+  const rightHip = landmarkAt(landmarks, POSE.rightHip);
+  if (!leftShoulder || !rightShoulder || !leftHip || !rightHip) return undefined;
+  const shoulderX = (leftShoulder.x + rightShoulder.x) / 2;
+  const shoulderY = (leftShoulder.y + rightShoulder.y) / 2;
+  const hipX = (leftHip.x + rightHip.x) / 2;
+  const hipY = (leftHip.y + rightHip.y) / 2;
+  const dy = hipY - shoulderY;
+  if (Math.abs(dy) < 1e-4) return (shoulderX + hipX) / 2;
+  const t = Math.max(0, Math.min(1, (yNorm - shoulderY) / dy));
+  return shoulderX + (hipX - shoulderX) * t;
+}
+
 export function widthsFromMask(photo: PhotoCapture): LevelWidths | null {
   if (!photo.mask) return null;
   const levels = measurementLevels(photo.landmarks);
   if (!levels) return null;
-  const shoulder = spanAtNormalizedY(photo.mask, levels.shoulderY);
-  const chest = spanAtNormalizedY(photo.mask, levels.chestY);
-  const waist = spanAtNormalizedY(photo.mask, levels.waistY);
-  const hip = spanAtNormalizedY(photo.mask, levels.hipY);
+  const shoulder = spanAtNormalizedY(photo.mask, levels.shoulderY, {
+    centerXNorm: torsoCenterXAt(photo.landmarks, levels.shoulderY),
+  });
+  const chest = spanAtNormalizedY(photo.mask, levels.chestY, {
+    centerXNorm: torsoCenterXAt(photo.landmarks, levels.chestY),
+  });
+  const waist = spanAtNormalizedY(photo.mask, levels.waistY, {
+    centerXNorm: torsoCenterXAt(photo.landmarks, levels.waistY),
+  });
+  const hip = spanAtNormalizedY(photo.mask, levels.hipY, {
+    centerXNorm: torsoCenterXAt(photo.landmarks, levels.hipY),
+  });
   if (!shoulder || !chest || !waist || !hip) return null;
   return { ...levels, shoulder, chest, waist, hip };
 }

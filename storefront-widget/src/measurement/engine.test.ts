@@ -200,3 +200,135 @@ describe('ellipse circumference', () => {
     expect(ellipseCircumference(40, 40)).toBeCloseTo(Math.PI * 40, 1);
   });
 });
+
+describe('torso-isolated mask width and pose quality checks', () => {
+  function torsoWithArmsMask(includeArms: boolean, armGapPx = 10, armWidthPx = 16): SegmentationMask {
+    const width = 360;
+    const height = 480;
+    const data = new Float32Array(width * height);
+    const cx = 180;
+    for (let y = 0; y < height; y += 1) {
+      const yn = y / (height - 1);
+      let halfW = 0;
+      if (yn >= 0.2 && yn < 0.28) halfW = 50;
+      else if (yn >= 0.28 && yn < 0.4) halfW = 40;
+      else if (yn >= 0.4 && yn < 0.5) halfW = 34;
+      else if (yn >= 0.5 && yn < 0.62) halfW = 41;
+      if (halfW > 0) {
+        for (let x = cx - halfW; x <= cx + halfW; x += 1) {
+          data[y * width + x] = 1;
+        }
+        if (includeArms && yn >= 0.26 && yn <= 0.58) {
+          const leftArmRight = cx - halfW - armGapPx;
+          const leftArmLeft = leftArmRight - armWidthPx;
+          const rightArmLeft = cx + halfW + armGapPx;
+          const rightArmRight = rightArmLeft + armWidthPx;
+          for (let x = leftArmLeft; x <= leftArmRight; x += 1) data[y * width + x] = 1;
+          for (let x = rightArmLeft; x <= rightArmRight; x += 1) data[y * width + x] = 1;
+        }
+      }
+    }
+    return { width, height, data };
+  }
+
+  it('isolates the torso run in A-pose and does not inflate measurements with arms', () => {
+    const landmarks = frontalLandmarks();
+    const torsoOnly = estimateBody({
+      heightCm: 180,
+      weightKg: 78,
+      gender: 'male',
+      ageYears: 28,
+      photo: { landmarks, imageWidth: 720, imageHeight: 960, mask: torsoWithArmsMask(false) },
+    });
+    const withArms = estimateBody({
+      heightCm: 180,
+      weightKg: 78,
+      gender: 'male',
+      ageYears: 28,
+      photo: { landmarks, imageWidth: 720, imageHeight: 960, mask: torsoWithArmsMask(true, 10, 18) },
+    });
+
+    expect(torsoOnly.photoUsed).toBe(true);
+    expect(withArms.photoUsed).toBe(true);
+    expect(withArms.measurements.chest.cm).toBeCloseTo(torsoOnly.measurements.chest.cm, 1);
+    expect(withArms.measurements.waist.cm).toBeCloseTo(torsoOnly.measurements.waist.cm, 1);
+    expect(withArms.measurements.hip.cm).toBeCloseTo(torsoOnly.measurements.hip.cm, 1);
+  });
+
+  it('isolates torso width even with narrow 2px arm gaps (arms-down pose)', () => {
+    const landmarks = frontalLandmarks();
+    const torsoOnly = estimateBody({
+      heightCm: 170,
+      weightKg: 65,
+      gender: 'female',
+      ageYears: 26,
+      photo: { landmarks, imageWidth: 720, imageHeight: 960, mask: torsoWithArmsMask(false) },
+    });
+    const armsDown = estimateBody({
+      heightCm: 170,
+      weightKg: 65,
+      gender: 'female',
+      ageYears: 26,
+      photo: { landmarks, imageWidth: 720, imageHeight: 960, mask: torsoWithArmsMask(true, 2, 14) },
+    });
+
+    expect(armsDown.photoUsed).toBe(true);
+    expect(armsDown.measurements.chest.cm).toBeCloseTo(torsoOnly.measurements.chest.cm, 1);
+    expect(armsDown.measurements.waist.cm).toBeCloseTo(torsoOnly.measurements.waist.cm, 1);
+  });
+
+  it('does not falsely reject a frontal photo when MediaPipe Z depth is noisy', () => {
+    const landmarks = frontalLandmarks();
+    landmarks[11] = { ...landmarks[11], z: -0.18 };
+    landmarks[12] = { ...landmarks[12], z: 0.18 };
+    const estimate = estimateBody({
+      heightCm: 180,
+      weightKg: 78,
+      gender: 'male',
+      ageYears: 30,
+      photo: { landmarks, imageWidth: 360, imageHeight: 480, mask: torsoWithArmsMask(false) },
+    });
+    expect(estimate.quality.flags).not.toContain('not_frontal');
+    expect(estimate.photoUsed).toBe(true);
+  });
+
+  it('rejects a genuinely turned pose via 2D symmetry', () => {
+    const landmarks = frontalLandmarks();
+    landmarks[11] = { x: 0.48, y: 0.22, z: 0, visibility: 0.95 };
+    landmarks[12] = { x: 0.53, y: 0.22, z: 0, visibility: 0.95 };
+    const estimate = estimateBody({
+      heightCm: 180,
+      weightKg: 78,
+      gender: 'male',
+      ageYears: 30,
+      photo: { landmarks, imageWidth: 360, imageHeight: 480, mask: torsoWithArmsMask(false) },
+    });
+    expect(estimate.photoUsed).toBe(false);
+    expect(estimate.quality.flags).toContain('not_frontal');
+  });
+
+  it('flags distant full-body photos as too_far and asks the user to step closer', () => {
+    const landmarks = frontalLandmarks();
+    landmarks[27] = { x: 0.44, y: 0.58, z: 0, visibility: 0.95 };
+    landmarks[28] = { x: 0.56, y: 0.58, z: 0, visibility: 0.95 };
+    const pt = estimateBody({
+      heightCm: 180,
+      weightKg: 78,
+      gender: 'male',
+      locale: 'pt',
+      photo: { landmarks, imageWidth: 360, imageHeight: 480, mask: torsoWithArmsMask(false) },
+    });
+    const en = estimateBody({
+      heightCm: 180,
+      weightKg: 78,
+      gender: 'male',
+      locale: 'en',
+      photo: { landmarks, imageWidth: 360, imageHeight: 480, mask: torsoWithArmsMask(false) },
+    });
+    expect(pt.photoUsed).toBe(false);
+    expect(pt.quality.flags).toContain('too_far');
+    expect(pt.quality.flags).not.toContain('body_cut_off');
+    expect(pt.quality.retakeMessage).toMatch(/aproxime-se/i);
+    expect(en.quality.retakeMessage).toMatch(/step closer/i);
+  });
+});

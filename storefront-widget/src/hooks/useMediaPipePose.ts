@@ -63,23 +63,41 @@ function attachSegmentationMask(result: PoseLandmarkerResult | null): (PoseLandm
   return { ...result, segmentationMask };
 }
 
+const MAIN_THREAD_INIT_TIMEOUT_MS = 25000;
+
+function classifyMediaPipeError(err: unknown, stage: 'init' | 'detect'): string {
+  const raw = err instanceof Error ? err.message : String(err || 'unknown_error');
+  const lower = raw.toLowerCase();
+  if (lower.includes('timeout')) return `${stage}_timeout: ${raw}`;
+  if (lower.includes('wasm') || lower.includes('csp') || lower.includes('content security policy') || lower.includes('import')) {
+    return `wasm_or_csp_load_failed: ${raw}`;
+  }
+  if (lower.includes('fetch') || lower.includes('network') || lower.includes('failed to load') || lower.includes('pose_landmarker')) {
+    return `model_fetch_failed: ${raw}`;
+  }
+  return `${stage}_failed: ${raw}`;
+}
+
 export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
   const enabled = options?.enabled ?? true;
   const useWorker = options?.useWorker ?? true;
   const silentNoPose = options?.silentNoPose ?? false;
   const MIN_LANDMARK_VISIBILITY = 0.3;
   const workerRef = useRef<Worker | null>(null);
-  const mainThreadPoseLandmarkerRef = useRef<{ detect: (img: HTMLImageElement) => Promise<PoseLandmarkerResult>; close: () => void } | null>(null);
+  const mainThreadPoseLandmarkerRef = useRef<{ detect: (img: HTMLImageElement) => PoseLandmarkerResult; close: () => void } | null>(null);
   const mainThreadInitPromiseRef = useRef<Promise<void> | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [useMainThreadFallback, setUseMainThreadFallback] = useState(false);
+  const [useMainThreadFallback, setUseMainThreadFallback] = useState(!useWorker);
+  const useMainThreadRef = useRef(!useWorker);
+  const lastErrorRef = useRef<string | null>(null);
   const isInitializedRef = useRef(false);
   const initTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
     if (!enabled) return;
     if (!useWorker) {
+      useMainThreadRef.current = true;
       setUseMainThreadFallback(true);
       isInitializedRef.current = false;
       return () => {
@@ -114,8 +132,10 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
           console.error('❌ Erro no Worker:', workerError);
           if (String(workerError || '').includes('self.import is not a function')) {
             console.warn('⚠️ Worker incompatível com MediaPipe neste ambiente. Ativando fallback para main thread.');
+            useMainThreadRef.current = true;
             setUseMainThreadFallback(true);
             setError(null);
+            lastErrorRef.current = null;
           } else {
             setError(workerError);
           }
@@ -155,23 +175,45 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
     setIsLoading(true);
     const initPromise = (async () => {
       console.log('🔧 [MainThreadFallback] Inicializando MediaPipe no main thread...');
-      const { FilesetResolver, PoseLandmarker } = await import('@mediapipe/tasks-vision');
-      const vision = await FilesetResolver.forVisionTasks(
-        'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32/wasm'
-      );
-
-      const landmarker = await PoseLandmarker.createFromOptions(vision, {
-        baseOptions: {
-          modelAssetPath: poseLandmarkerModelUrl(),
-          delegate: 'CPU'
-        },
-        ...POSE_LANDMARKER_OPTIONS,
+      let timeoutId: ReturnType<typeof setTimeout> | null = null;
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(() => {
+          reject(new Error(`MediaPipe main-thread initialization timeout after ${MAIN_THREAD_INIT_TIMEOUT_MS / 1000}s`));
+        }, MAIN_THREAD_INIT_TIMEOUT_MS);
       });
-      mainThreadPoseLandmarkerRef.current = {
-        detect: (img: HTMLImageElement) => landmarker.detect(img),
-        close: () => landmarker.close()
-      };
-      console.log('✅ [MainThreadFallback] MediaPipe pronto no main thread');
+      try {
+        const landmarker = await Promise.race([
+          (async () => {
+            const { FilesetResolver, PoseLandmarker } = await import('@mediapipe/tasks-vision');
+            const vision = await FilesetResolver.forVisionTasks(
+              'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.32/wasm'
+            );
+            return PoseLandmarker.createFromOptions(vision, {
+              baseOptions: {
+                modelAssetPath: poseLandmarkerModelUrl(),
+                delegate: 'CPU'
+              },
+              ...POSE_LANDMARKER_OPTIONS,
+            });
+          })(),
+          timeoutPromise,
+        ]);
+        mainThreadPoseLandmarkerRef.current = {
+          detect: (img: HTMLImageElement) => landmarker.detect(img),
+          close: () => landmarker.close()
+        };
+        lastErrorRef.current = null;
+        setError(null);
+        console.log('✅ [MainThreadFallback] MediaPipe pronto no main thread');
+      } catch (err) {
+        const reason = classifyMediaPipeError(err, 'init');
+        lastErrorRef.current = reason;
+        setError(reason);
+        console.error('❌ [MainThreadFallback] Falha na inicialização do MediaPipe:', reason);
+        throw err;
+      } finally {
+        if (timeoutId) clearTimeout(timeoutId);
+      }
     })();
 
     mainThreadInitPromiseRef.current = initPromise;
@@ -186,7 +228,11 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
 
   useEffect(() => {
     if (!enabled || useWorker) return;
-    void initializeMainThreadPoseLandmarker();
+    initializeMainThreadPoseLandmarker().catch((err) => {
+      const reason = classifyMediaPipeError(err, 'init');
+      lastErrorRef.current = reason;
+      setError(reason);
+    });
   }, [enabled, useWorker, initializeMainThreadPoseLandmarker]);
 
   const hasGoodLandmarkVisibility = useCallback((landmarks: PoseLandmark[] | undefined): boolean => {
@@ -263,23 +309,27 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
     console.log('   - Worker inicializado:', isInitializedRef.current);
     console.log('   - Worker disponível:', !!workerRef.current);
 
-    if (useMainThreadFallback) {
+    if (useMainThreadRef.current || useMainThreadFallback) {
       try {
         await initializeMainThreadPoseLandmarker();
         const result = mainThreadPoseLandmarkerRef.current?.detect(imageElement) || null;
         if (!result?.landmarks?.length) {
+          lastErrorRef.current = 'no_pose_detected';
           if (!silentNoPose) {
             console.warn('⚠️ [MainThreadFallback] Nenhuma pose detectada na imagem');
           }
           return null;
         }
+        lastErrorRef.current = null;
         if (!hasGoodLandmarkVisibility(result.landmarks[0] as unknown as PoseLandmark[])) {
           console.warn('⚠️ [MainThreadFallback] Pose com baixa visibilidade. A medida explica o que refazer.');
         }
         return attachSegmentationMask(result);
       } catch (err) {
-        console.error('❌ [MainThreadFallback] Falha na detecção:', err);
-        setError(err instanceof Error ? err.message : 'Main thread fallback failed');
+        const reason = classifyMediaPipeError(err, 'detect');
+        lastErrorRef.current = reason;
+        console.error('❌ [MainThreadFallback] Falha na detecção:', reason);
+        setError(reason);
         return null;
       }
     }
@@ -455,9 +505,12 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
     return measurements;
   };
 
+  const getLastError = useCallback(() => lastErrorRef.current, []);
+
   return {
     isLoading,
     error,
+    getLastError,
     detectPose,
     calculateBodyMeasurements
   };

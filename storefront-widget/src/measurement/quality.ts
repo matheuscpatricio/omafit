@@ -17,6 +17,11 @@ const RETAKE: Record<Exclude<QualityFlag, 'side_ignored'>, Record<MeasurementLoc
     es: 'El cuerpo no está completo en la foto. Aléjate hasta que se vean la cabeza y los dos pies, con un margen, e inténtalo de nuevo.',
     en: 'The whole body is not in the photo. Step back until your head and both feet are visible, with some margin, and try again.',
   },
+  too_far: {
+    pt: 'Você está muito longe da câmera. Aproxime-se até ocupar a maior parte da foto, mantendo cabeça e pés visíveis, e tente de novo.',
+    es: 'Estás demasiado lejos de la cámara. Acércate hasta ocupar la mayor parte de la foto, manteniendo visibles la cabeza y los pies, e inténtalo de nuevo.',
+    en: 'You are too far from the camera. Step closer so your body fills most of the frame, keeping head and feet visible, and try again.',
+  },
   not_frontal: {
     pt: 'A foto não está de frente. Fique de frente para a câmera, ombros paralelos, braços um pouco afastados do corpo, e tire outra.',
     es: 'La foto no está de frente. Ponte de frente a la cámara, con los hombros paralelos y los brazos un poco separados, y toma otra.',
@@ -48,6 +53,7 @@ const PRIORITY: Array<Exclude<QualityFlag, 'side_ignored'>> = [
   'no_pose',
   'low_visibility',
   'body_cut_off',
+  'too_far',
   'not_frontal',
   'camera_tilt',
   'loose_clothing',
@@ -96,8 +102,12 @@ export function assessFrontPhoto(photo: PhotoCapture | null | undefined, locale:
 
   const footY = Math.max(leftAnkle?.y ?? 0, rightAnkle?.y ?? 0);
   const headCut = !nose || nose.y < 0.02;
-  const feetCut = !leftAnkle || !rightAnkle || visibility(leftAnkle) < 0.4 || visibility(rightAnkle) < 0.4 || footY > 0.985 || footY < 0.62;
-  if (headCut || feetCut) flags.push('body_cut_off');
+  const feetCut = !leftAnkle || !rightAnkle || visibility(leftAnkle) < 0.4 || visibility(rightAnkle) < 0.4 || footY > 0.985;
+  if (headCut || feetCut) {
+    flags.push('body_cut_off');
+  } else if (footY < 0.62) {
+    flags.push('too_far');
+  }
 
   if (leftShoulder && rightShoulder && nose) {
     const roll = Math.abs(rollDegrees(leftShoulder, rightShoulder, photo.imageWidth, photo.imageHeight));
@@ -106,12 +116,11 @@ export function assessFrontPhoto(photo: PhotoCapture | null | undefined, locale:
       : 0;
     if (roll > 12 || hipRoll > 14) flags.push('camera_tilt');
 
-    const yaw = Math.abs((leftShoulder.z ?? 0) - (rightShoulder.z ?? 0));
-    const minX = Math.min(leftShoulder.x, rightShoulder.x);
-    const maxX = Math.max(leftShoulder.x, rightShoulder.x);
-    const span = Math.max(0.02, maxX - minX);
-    const noseOutside = nose.x < minX - span * 0.2 || nose.x > maxX + span * 0.2;
-    if (yaw > 0.18 || noseOutside) flags.push('not_frontal');
+    // Checagem 2D de simetria frontal (o eixo Z monocular do MediaPipe oscila muito em fotos frontais).
+    const shoulderMidX = (leftShoulder.x + rightShoulder.x) / 2;
+    const shoulderSpanX = Math.abs(rightShoulder.x - leftShoulder.x);
+    const noseOffsetRatio = Math.abs(nose.x - shoulderMidX) / Math.max(0.02, shoulderSpanX);
+    if (shoulderSpanX < 0.1 || noseOffsetRatio > 0.45) flags.push('not_frontal');
   }
 
   const widths = photo.mask ? widthsFromMask(photo) : null;

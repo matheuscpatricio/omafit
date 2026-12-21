@@ -24,6 +24,7 @@ export type QualityFlag =
   | 'no_pose'
   | 'low_visibility'
   | 'body_cut_off'
+  | 'too_far'
   | 'not_frontal'
   | 'camera_tilt'
   | 'loose_clothing'

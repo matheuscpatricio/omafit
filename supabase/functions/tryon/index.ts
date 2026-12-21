@@ -27,12 +27,21 @@ function buildImmediateBodyMeasurements(userMeasurements: any, detectedMeasureme
       chestCircumference: detectedMeasurements.chest || detectedMeasurements.chestCircumference || 0,
       waistCircumference: detectedMeasurements.waist || detectedMeasurements.waistCircumference || 0,
       hipCircumference: detectedMeasurements.hip || detectedMeasurements.hipCircumference || 0,
-      bodyHeight: detectedMeasurements.bodyHeight || userMeasurements?.height || 0,
+      bodyHeight: detectedMeasurements.bodyHeight || detectedMeasurements.height || userMeasurements?.height || 0,
       armLength: detectedMeasurements.armLength || Math.round((userMeasurements?.height || 170) * 0.38),
       legLength: detectedMeasurements.legLength || Math.round((userMeasurements?.height || 170) * 0.47),
       confidence: Number.isFinite(Number(detectedMeasurements.confidence))
         ? Number(detectedMeasurements.confidence)
         : null,
+      measurement_method: detectedMeasurements.measurement_method || userMeasurements?.measurement_method || null,
+      photo_used: typeof detectedMeasurements.photo_used === 'boolean'
+        ? detectedMeasurements.photo_used
+        : (typeof userMeasurements?.photo_used === 'boolean' ? userMeasurements.photo_used : null),
+      uncertainty_cm: detectedMeasurements.uncertainty_cm || userMeasurements?.uncertainty_cm || null,
+      quality_flags: Array.isArray(detectedMeasurements.quality_flags)
+        ? detectedMeasurements.quality_flags
+        : (Array.isArray(userMeasurements?.quality_flags) ? userMeasurements.quality_flags : null),
+      mediapipe_error: userMeasurements?.mediapipe_error || null,
       userInput: userMeasurements || null,
       source: 'frontend_mediapipe',
     };
@@ -43,6 +52,11 @@ function buildImmediateBodyMeasurements(userMeasurements: any, detectedMeasureme
       source: 'user_input',
       userInput: userMeasurements,
       confidence: 0,
+      measurement_method: userMeasurements.measurement_method || 'imc_only',
+      photo_used: Boolean(userMeasurements.photo_used),
+      uncertainty_cm: userMeasurements.uncertainty_cm || null,
+      quality_flags: Array.isArray(userMeasurements.quality_flags) ? userMeasurements.quality_flags : null,
+      mediapipe_error: userMeasurements.mediapipe_error || null,
     };
   }
 
@@ -739,12 +753,6 @@ Deno.serve(async (req: Request) => {
           Array.isArray(pose_landmarks) &&
           pose_landmarks.length > 0;
 
-        // Regra solicitada: nunca pular o MediaPipe backend.
-        // Mesmo quando o frontend envia landmarks/medidas, rodamos o processamento aqui
-        // para garantir consistência e validação das medidas.
-        console.log('═══════════════════════════════════════════════════════');
-        console.log('🤖 MEDIAPIPE: Iniciando análise de pose em background... (frontendProvided=' + frontendProvidedLandmarksAndMeasurements + ')');
-        console.log('═══════════════════════════════════════════════════════');
         const startTime = Date.now();
 
         try {
@@ -753,8 +761,16 @@ Deno.serve(async (req: Request) => {
           const userGender = user_measurements?.gender;
 
           if (!userHeight || !userWeight) {
-            console.log('❌ MEDIAPIPE: Altura e peso são obrigatórios!');
+            console.log('ℹ️ MEDIAPIPE: Altura e peso ausentes, pulando análise em background.');
             debugInfo.mediapipe_status = 'skipped';
+            debugInfo.mediapipe_source = user_measurements ? 'user_input' : 'none';
+          } else if (!frontendProvidedLandmarksAndMeasurements && (!Array.isArray(pose_landmarks) || pose_landmarks.length === 0)) {
+            console.log('ℹ️ MEDIAPIPE: Sem landmarks do frontend (sem detector server-side); seguindo com estimativa IMC.', {
+              mediapipe_error: user_measurements?.mediapipe_error || null,
+              quality_flags: user_measurements?.quality_flags || null,
+            });
+            debugInfo.mediapipe_status = 'skipped_no_frontend_landmarks';
+            debugInfo.mediapipe_returned = false;
             debugInfo.mediapipe_source = user_measurements ? 'user_input' : 'none';
           } else {
             const bodyMeasurements = await extractBodyMeasurements(

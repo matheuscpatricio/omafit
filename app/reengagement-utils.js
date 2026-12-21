@@ -2,7 +2,7 @@ export const ALLOWED_WINDOW_HOURS = [1, 24, 72];
 
 export const DEFAULT_REENGAGEMENT_SETTINGS = Object.freeze({
   enabled: false,
-  abandonmentWindowHours: 24,
+  abandonmentWindowHours: 1,
   couponCode: "",
   emailSubject: "Você provou {{produto}} — seu tamanho {{tamanho}} está esperando",
   emailMessage:
@@ -164,4 +164,26 @@ export function isContactUnsubscribed(unsubRows, { shopperId, emailHash, phoneHa
     if (phoneHash && row.contact_phone_hash && row.contact_phone_hash === phoneHash) return true;
   }
   return false;
+}
+
+/**
+ * Matches a tryon_session timestamp against shopper_devices.linked_at for the same shop within a tolerance window.
+ * Used when tryon_sessions.shopper_id was not yet persisted at try-on creation time.
+ */
+export function matchShopperByDeviceTimestamp(tryonAtIso, deviceRows, maxDeltaMs = 10 * 60 * 1000) {
+  const targetMs = Date.parse(String(tryonAtIso || ""));
+  if (!Number.isFinite(targetMs) || !Array.isArray(deviceRows) || !deviceRows.length) return null;
+  let best = null;
+  let bestDelta = Infinity;
+  for (const row of deviceRows) {
+    if (!row?.shopper_id || !row?.linked_at) continue;
+    const linkedMs = Date.parse(String(row.linked_at));
+    if (!Number.isFinite(linkedMs)) continue;
+    const delta = Math.abs(targetMs - linkedMs);
+    if (delta <= maxDeltaMs && delta < bestDelta) {
+      bestDelta = delta;
+      best = row.shopper_id;
+    }
+  }
+  return best;
 }

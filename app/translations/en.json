@@ -12,7 +12,7 @@
     "widget": "Widget",
     "sizeChart": "Size Charts",
     "analytics": "Analytics",
-    "tryOnMarketing": "Email",
+    "tryOnMarketing": "Recovery",
     "arEyewear": "Accessories"
   },
   "common": {
@@ -676,7 +676,7 @@
     "enterprise": "Enterprise"
   },
   "tryOnMarketing": {
-    "title": "Email marketing",
+    "title": "Recovery",
     "subtitle": "The try-on asks for an email and sends the contact to your store's Klaviyo account.",
     "introHelp": "The try-on photo is not stored. Klaviyo receives the email and the product so you can run sales recovery.",
     "pilotLocked": "Email capture is not available for this store yet.",
@@ -810,7 +810,7 @@
       "cancelled": "Cancelled"
     },
     "reengagement": {
-      "pageTitle": "Email",
+      "pageTitle": "Recovery",
       "pageSubtitle": "Recover abandoned try-ons via Email and WhatsApp with opt-in and frequency controls.",
       "tabEmail": "Email",
       "tabWhatsapp": "WhatsApp",
@@ -857,8 +857,8 @@
       "settingsTitle": "Reengagement settings",
       "settingsEnabled": "Enable abandonment recovery for this store",
       "windowLabel": "Abandonment window",
-      "window1h": "1 hour",
-      "window24h": "24 hours (default)",
+      "window1h": "1 hour (default)",
+      "window24h": "24 hours",
       "window72h": "72 hours",
       "couponLabel": "Coupon (optional)",
       "max7dLabel": "Max per 7 days",

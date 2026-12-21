@@ -9,6 +9,8 @@ import {
   evaluateReengagementEligibility,
   deriveLatestConsentStatus,
   isContactUnsubscribed,
+  matchShopperByDeviceTimestamp,
+  DEFAULT_REENGAGEMENT_SETTINGS,
 } from "../app/reengagement-utils.js";
 import {
   createUnsubscribeToken,
@@ -181,6 +183,16 @@ test("derives per-shop consent and per-shop vs global unsubscribe accurately", (
     isContactUnsubscribed(unsubsGlobal, { shopperId: "s1", emailHash, shopDomain: "loja-b.myshopify.com", channel: "whatsapp" }),
     true,
   );
+});
+
+test("matches shopper_id via shopper_devices linked_at within tolerance and defaults window to 1h", () => {
+  assert.equal(DEFAULT_REENGAGEMENT_SETTINGS.abandonmentWindowHours, 1);
+  const devices = [
+    { shopper_id: "shopper-a", linked_at: "2026-12-21T12:41:06.736Z" },
+    { shopper_id: "shopper-b", linked_at: "2026-12-21T10:00:00.000Z" },
+  ];
+  assert.equal(matchShopperByDeviceTimestamp("2026-12-21T12:41:04.398Z", devices), "shopper-a");
+  assert.equal(matchShopperByDeviceTimestamp("2026-12-21T18:00:00.000Z", devices), null);
 });
 
 console.log(`\nAll ${passed} reengagement tests passed.`);

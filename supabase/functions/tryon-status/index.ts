@@ -1,5 +1,10 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.49.1';
-import { getTryOnStatus, resolveTryOnProvider } from '../_shared/tryon-provider.ts';
+import {
+  decodeProviderRequestId,
+  getTryOnStatus,
+  resolveFalApiKey,
+  resolveTryOnProvider,
+} from '../_shared/tryon-provider.ts';
 import { signSupabaseStorageObjectUrlIfNeeded } from '../_shared/supabase-storage-sign.ts';
 
 const corsHeaders = {
@@ -101,7 +106,8 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    const tryOnProvider = resolveTryOnProvider();
+    const defaultProvider = resolveTryOnProvider();
+    const { provider: tryOnProvider } = decodeProviderRequestId(predictionId, defaultProvider);
     let falApiKey: string | null = null;
 
     if (tryOnProvider === 'fal') {
@@ -111,26 +117,8 @@ Deno.serve(async (req: Request) => {
         .eq('id', sessionData.product_id)
         .maybeSingle();
 
-      const userId = productData?.user_id;
-
-      const { data: globalApiConfig } = await supabase
-        .from('api_config')
-        .select('key_value')
-        .eq('key_name', 'global_fal_api_key')
-        .maybeSingle();
-
-      falApiKey = globalApiConfig?.key_value ?? null;
-
-      if (!falApiKey) {
-        const { data: userApiConfigs } = await supabase
-          .from('api_config')
-          .select('key_value')
-          .eq('user_id', userId)
-          .in('key_name', ['fal_api_key', 'fashn_api_key'])
-          .maybeSingle();
-
-        falApiKey = userApiConfigs?.key_value ?? null;
-      }
+      const userId = productData?.user_id ?? null;
+      falApiKey = await resolveFalApiKey(supabase, userId);
 
       if (!falApiKey) {
         console.error('❌ FAL API key not configured');

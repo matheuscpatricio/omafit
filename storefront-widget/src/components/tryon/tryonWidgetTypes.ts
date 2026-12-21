@@ -43,6 +43,10 @@ export interface TryOnWidgetProps {
   stylistModeEnabled?: boolean;
   /** Device ID persistido no domínio da loja (Shopify) — evita perda no iframe. */
   shopperDeviceId?: string;
+  /** True quando idioma e primaryColor já vieram resolvidos no bootstrap/cache (sem cold load). */
+  initialConfigHydrated?: boolean;
+  /** True quando o idioma inicial já veio da loja (bootstrap/URL/cache), não de fallback. */
+  initialLanguageResolved?: boolean;
 }
 
 export type CatalogVariant = {

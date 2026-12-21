@@ -753,8 +753,8 @@
 
   function resolveStorefrontLanguage(adminLocale) {
     return (
-      normalizeLanguageTag(detectStorefrontExplicitLanguage()) ||
       normalizeLanguageTag(adminLocale) ||
+      normalizeLanguageTag(detectStorefrontExplicitLanguage()) ||
       normalizeLanguageTag(typeof navigator !== 'undefined' ? navigator.language : '') ||
       'pt-BR'
     );
@@ -1495,6 +1495,7 @@
         tryon_layout_background_image: config?.tryon_layout_background_image || '',
         billingPlan: shopBillingPlan,
         stylistModeEnabled: stylistModeEnabled,
+        configResolved: true,
       };
       mappedConfig.storeName = ensureStoreName(mappedConfig);
       if (flagsPromise) {
@@ -1536,6 +1537,7 @@
         fallbackName = (nameRoot && nameRoot.getAttribute('data-shop-name')) || '';
       } catch (_nameErr) {}
       return {
+        configResolved: false,
         publicId: 'wgt_pub_default',
         linkText: 'Experimentar virtualmente',
         storeName: fallbackName,
@@ -2693,6 +2695,8 @@
       '&shopDomain=' + encodeURIComponent(shopDomain) +
       '&language=' + encodeURIComponent(storeLanguage) +
       '&locale=' + encodeURIComponent(storeLanguage) +
+      (OMAFIT_CONFIG && OMAFIT_CONFIG.adminLocale ? '&adminLocale=' + encodeURIComponent(String(OMAFIT_CONFIG.adminLocale).trim()) : '') +
+      '&configResolved=' + (OMAFIT_CONFIG && OMAFIT_CONFIG.configResolved !== false && OMAFIT_CONFIG.publicId && OMAFIT_CONFIG.publicId !== 'wgt_pub_default' ? '1' : '0') +
       '&tryon_layout=' + encodeURIComponent(omafitIframeTryonLayout) +
       '&tryonLayout=' + encodeURIComponent(omafitIframeTryonLayout);
     if (omafitShopperDeviceId) {
@@ -2922,7 +2926,24 @@
       }
     });
     OMAFIT_ACTIVE_IFRAME = iframe;
-    iframe.srcdoc = buildOmafitStorefrontSrcdoc(widgetUrl, widgetPath, config.fontFamily || detectedFontFamily);
+    var omafitBootstrapResolved = Boolean(
+      OMAFIT_CONFIG &&
+        OMAFIT_CONFIG.configResolved !== false &&
+        OMAFIT_CONFIG.publicId &&
+        OMAFIT_CONFIG.publicId !== 'wgt_pub_default'
+    );
+    iframe.srcdoc = buildOmafitStorefrontSrcdoc(
+      widgetUrl,
+      widgetPath,
+      config.fontFamily || detectedFontFamily,
+      {
+        shopDomain: shopDomain,
+        language: storeLanguage,
+        adminLocale: (OMAFIT_CONFIG && OMAFIT_CONFIG.adminLocale) || '',
+        primaryColor: config.primaryColor || '',
+        configResolved: omafitBootstrapResolved
+      }
+    );
 
     // Buscas restantes (imagens, catálogo, descrição, contexto) — agora correm
     // em paralelo ao boot do iframe e seguem por postMessage quando prontas.
@@ -4177,7 +4198,7 @@
     return JSON.stringify(value == null ? '' : value).replace(/</g, '\\u003c');
   }
 
-  function buildOmafitStorefrontSrcdoc(widgetUrl, widgetPath, fontStack) {
+  function buildOmafitStorefrontSrcdoc(widgetUrl, widgetPath, fontStack, bootstrapConfig) {
     var root = document.getElementById('omafit-widget-root');
     var jsUrl = (root && root.getAttribute('data-storefront-js')) || '';
     var cssUrl = (root && root.getAttribute('data-storefront-css')) || '';
@@ -4201,6 +4222,7 @@
       '</head><body><div id="root"></div><script>' +
       'window.__OMAFIT_SEARCH__=' + jsonForInlineScript(search) + ';' +
       'window.__OMAFIT_PATH__=' + jsonForInlineScript(widgetPath || '/widget') + ';' +
+      'window.__OMAFIT_BOOTSTRAP__=' + jsonForInlineScript(bootstrapConfig || null) + ';' +
       'window.__OMAFIT_AR_MODULE_URL__=' + jsonForInlineScript(arUrl) + ';' +
       'window.__OMAFIT_WIDGET_API_BASE__=' + jsonForInlineScript('/apps/omafit') + ';' +
       '</script><script type="module" src="' + String(jsUrl).replace(/"/g, '') + '"></script></body></html>'

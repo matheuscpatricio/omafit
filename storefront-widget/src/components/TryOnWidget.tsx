@@ -105,6 +105,13 @@ import {
 } from './tryon/tryonWidgetConstants';
 import { logVerboseTryOn } from './tryon/tryonWidgetDebug';
 import { readTryonLayoutFromSession, writeTryonLayoutToSession } from './tryon/tryonLayoutSession';
+import {
+  WIDGET_CONFIG_COLD_LOAD_TIMEOUT_MS,
+  normalizeHexColor,
+  readWidgetConfigFromSession,
+  resolveInitialTryOnWidgetConfig,
+  writeWidgetConfigToSession,
+} from '../utils/widgetConfigBootstrap';
 import type {
   OptimizedModelImage,
   PreparedPoseAnalysis,
@@ -168,6 +175,8 @@ export function TryOnWidget({
   onTryonLayoutChange,
   stylistModeEnabled = false,
   shopperDeviceId: shopperDeviceIdProp = '',
+  initialConfigHydrated,
+  initialLanguageResolved,
 }: TryOnWidgetProps) {
   const [stylistPlanFromDb, setStylistPlanFromDb] = useState<boolean | null>(null);
   const stylistEnabled = stylistModeEnabled === true || stylistPlanFromDb === true;
@@ -202,8 +211,22 @@ export function TryOnWidget({
   console.log('   - 🎁 recommendedProductName:', recommendedProductName || 'não fornecido');
   console.log('   - 🎁 recommendedProductUrl:', recommendedProductUrl || 'não fornecido');
 
-  // Detectar idioma
-  const [currentLanguage, setCurrentLanguage] = useState<'pt' | 'es' | 'en'>(detectWidgetLanguage(language));
+  const initialWidgetConfigRef = useRef<ReturnType<typeof resolveInitialTryOnWidgetConfig> | null>(null);
+  if (initialWidgetConfigRef.current === null) {
+    initialWidgetConfigRef.current = resolveInitialTryOnWidgetConfig({
+      shopDomain,
+      language,
+      primaryColor,
+      initialConfigHydrated,
+      initialLanguageResolved,
+    });
+  }
+  const initialWidgetConfig = initialWidgetConfigRef.current;
+
+  // Detectar idioma e gate de cold load para evitar flash de idioma/cor
+  const [currentLanguage, setCurrentLanguage] = useState<'pt' | 'es' | 'en'>(initialWidgetConfig.language);
+  const [languageResolved, setLanguageResolved] = useState<boolean>(initialWidgetConfig.languageResolved);
+  const [widgetConfigPending, setWidgetConfigPending] = useState<boolean>(initialWidgetConfig.widgetConfigPending);
   const t = (key: WidgetTranslationKey): string => {
     const translation =
       widgetTranslations[currentLanguage][key] ?? widgetTranslations['en'][key] ?? key;
@@ -504,7 +527,7 @@ export function TryOnWidget({
 
   // Estados locais para configurações que podem ser atualizadas
   const [localStoreLogo, setLocalStoreLogo] = useState<string>(storeLogo || '');
-  const [localPrimaryColor, setLocalPrimaryColor] = useState<string>(primaryColor);
+  const [localPrimaryColor, setLocalPrimaryColor] = useState<string>(initialWidgetConfig.primaryColor);
   const [localFontFamily, setLocalFontFamily] = useState<string>(fontFamily);
   const [localStoreName, setLocalStoreName] = useState<string>(resolveStoreName());
   const [localCollectionType, setLocalCollectionType] = useState<'upper' | 'lower' | 'full' | undefined>(collectionType);
@@ -591,6 +614,33 @@ export function TryOnWidget({
         .catch(() => {});
     }
   }, [chatMessages, effectiveShopDomain, publicId, stylistEnabled]);
+
+  /** Timeout curto de segurança para nunca travar em cold load se a rede demorar. */
+  useEffect(() => {
+    if (!widgetConfigPending) return;
+    const timer = window.setTimeout(() => {
+      setWidgetConfigPending(false);
+    }, WIDGET_CONFIG_COLD_LOAD_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [widgetConfigPending]);
+
+  /** Quando `shopDomain` / `localShopDomain` fica disponível, aplicar cache de idioma/cor e sair de pending. */
+  useEffect(() => {
+    const sd = (localShopDomain || shopDomain || '').trim();
+    if (!sd) return;
+    const cached = readWidgetConfigFromSession(sd);
+    if (!cached) return;
+    if (cached.language) {
+      setCurrentLanguage(cached.language);
+      setLanguageResolved(true);
+    }
+    if (cached.primaryColor) {
+      setLocalPrimaryColor(cached.primaryColor);
+    }
+    if (cached.language && cached.primaryColor) {
+      setWidgetConfigPending(false);
+    }
+  }, [shopDomain, localShopDomain]);
 
   /** Quando `shopDomain` / `localShopDomain` fica disponível, aplicar cache e sair de `pending` sem flash. */
   React.useEffect(() => {
@@ -1578,8 +1628,23 @@ export function TryOnWidget({
         const eventLanguage = normalizeWidgetLanguage(
           event.data.adminLocale || event.data.admin_locale || event.data.language
         );
+        const eventColor = normalizeHexColor(event.data.primaryColor || event.data.primary_color);
+        const eventShop = String(event.data.shopDomain || event.data.shop_domain || localShopDomain || shopDomain || '').trim();
         if (eventLanguage) {
           setCurrentLanguage(eventLanguage);
+          setLanguageResolved(true);
+        }
+        if (eventColor) {
+          setLocalPrimaryColor(eventColor);
+        }
+        if (eventShop && (eventLanguage || eventColor)) {
+          writeWidgetConfigToSession(eventShop, {
+            language: eventLanguage || undefined,
+            primaryColor: eventColor || undefined,
+          });
+        }
+        if (eventLanguage && eventColor) {
+          setWidgetConfigPending(false);
         }
       }
 
@@ -1696,6 +1761,7 @@ export function TryOnWidget({
       if (!effectiveShopDomain) {
         console.log('⚠️ Não há shopDomain para buscar configurações');
         setHeroBackgroundResolved(true);
+        setWidgetConfigPending(false);
         if (layoutFromUrl === undefined && tryonLayoutOverride === undefined && !isTryonWidgetEmbedded()) {
           setTryonLayout((p) => (p === 'pending' ? 'default' : p));
         }
@@ -1713,6 +1779,7 @@ export function TryOnWidget({
         if (error) {
           console.error('❌ Erro ao buscar configurações do widget:', error);
           setHeroBackgroundResolved(true);
+          setWidgetConfigPending(false);
           if (layoutFromUrl === undefined && tryonLayoutOverride === undefined) {
             setTryonLayout((p) => (p === 'pending' ? 'default' : p));
           }
@@ -1754,21 +1821,32 @@ export function TryOnWidget({
 
           // Fonte de verdade do idioma: admin_locale salvo no Supabase.
           const adminLocale = normalizeWidgetLanguage(config.admin_locale);
+          const resolvedColor = normalizeHexColor(config.primary_color);
           if (adminLocale) {
             console.log('🌍 Idioma definido via widget_configurations.admin_locale:', adminLocale);
             setCurrentLanguage(adminLocale);
+            setLanguageResolved(true);
           }
-        } else if (
-          layoutFromUrl === undefined &&
-          tryonLayoutOverride === undefined &&
-          !isTryonWidgetEmbedded()
-        ) {
-          setTryonLayout('default');
-          writeTryonLayoutToSession(effectiveShopDomain, 'default');
+          writeWidgetConfigToSession(effectiveShopDomain, {
+            language: adminLocale || undefined,
+            primaryColor: resolvedColor || undefined,
+          });
+          setWidgetConfigPending(false);
+        } else {
+          setWidgetConfigPending(false);
+          if (
+            layoutFromUrl === undefined &&
+            tryonLayoutOverride === undefined &&
+            !isTryonWidgetEmbedded()
+          ) {
+            setTryonLayout('default');
+            writeTryonLayoutToSession(effectiveShopDomain, 'default');
+          }
         }
       } catch (error) {
         console.error('❌ Erro ao buscar configurações:', error);
         setHeroBackgroundResolved(true);
+        setWidgetConfigPending(false);
         if (
           layoutFromUrl === undefined &&
           tryonLayoutOverride === undefined &&
@@ -4741,11 +4819,14 @@ const handleSubmit = async (
     );
   }
 
-  /** Evita layout default antes do fetch ao Supabase / postMessage (iframe). */
-  if (tryonLayout === 'pending') {
+  /** Evita layout default e flash de idioma/cor antes do fetch inicial do widget_config. */
+  if (tryonLayout === 'pending' || widgetConfigPending) {
     return (
       <div className="omafit-tryon-root h-full min-h-0 w-full flex-1" onContextMenu={(e) => e.preventDefault()}>
-        <TryonLayoutPendingSplash primaryColor={localPrimaryColor} label={t('loadingProduct')} />
+        <TryonLayoutPendingSplash
+          primaryColor={localPrimaryColor}
+          label={languageResolved ? t('loadingProduct') : ''}
+        />
       </div>
     );
   }

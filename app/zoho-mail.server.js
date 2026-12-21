@@ -53,7 +53,7 @@ function withTimeout(promise, ms, errorCode) {
   ]);
 }
 
-async function sendZohoMailViaZeptoMail({ to, subject, text, html, replyTo }) {
+async function sendZohoMailViaZeptoMail({ to, subject, text, html, replyTo, headers }) {
   if (!hasZeptoMailToken()) {
     throw new Error("zoho_zeptomail_not_configured");
   }
@@ -78,6 +78,7 @@ async function sendZohoMailViaZeptoMail({ to, subject, text, html, replyTo }) {
         htmlbody: html || undefined,
         textbody: text || undefined,
         reply_to: replyTo ? [{ address: replyTo, name: ZOHO_MAIL_FROM_NAME }] : undefined,
+        mime_headers: headers && Object.keys(headers).length ? headers : undefined,
       }),
     });
 
@@ -132,7 +133,7 @@ function getSmtpTransporter() {
   return transporterPromise;
 }
 
-async function sendZohoMailViaSmtp({ to, subject, text, html, replyTo }) {
+async function sendZohoMailViaSmtp({ to, subject, text, html, replyTo, headers }) {
   if (isRailwayHosting() && !hasZeptoMailToken()) {
     throw new Error("railway_smtp_blocked");
   }
@@ -148,6 +149,7 @@ async function sendZohoMailViaSmtp({ to, subject, text, html, replyTo }) {
       text,
       html,
       replyTo: replyTo || from,
+      ...(headers && Object.keys(headers).length ? { headers } : {}),
     }),
     SMTP_SEND_TIMEOUT_MS,
     "smtp_timeout",
@@ -157,7 +159,7 @@ async function sendZohoMailViaSmtp({ to, subject, text, html, replyTo }) {
 }
 
 /**
- * @param {{ to: string, subject: string, text: string, html?: string, replyTo?: string }} params
+ * @param {{ to: string, subject: string, text: string, html?: string, replyTo?: string, headers?: Record<string, string> }} params
  */
 export async function sendZohoMail(params) {
   if (hasZeptoMailToken()) {

@@ -1,0 +1,863 @@
+import { sendZohoMail, isZohoMailConfigured } from "./zoho-mail.server.js";
+import {
+  ALLOWED_WINDOW_HOURS,
+  DEFAULT_REENGAGEMENT_SETTINGS,
+  normalizeShopDomain,
+  normalizeEmail,
+  normalizePhoneE164,
+  maskEmail,
+  maskPhone,
+  buildWhatsAppManualUrl,
+  renderReengagementTemplate,
+  evaluateReengagementEligibility,
+  deriveLatestConsentStatus,
+  isContactUnsubscribed,
+} from "./reengagement-utils.js";
+import {
+  hashContactValue,
+  decryptPiiNode,
+  createUnsubscribeToken,
+  verifyUnsubscribeToken,
+} from "./reengagement-crypto.server.js";
+
+export {
+  ALLOWED_WINDOW_HOURS,
+  DEFAULT_REENGAGEMENT_SETTINGS,
+  normalizeShopDomain,
+  normalizeEmail,
+  normalizePhoneE164,
+  maskEmail,
+  maskPhone,
+  buildWhatsAppManualUrl,
+  renderReengagementTemplate,
+  evaluateReengagementEligibility,
+  deriveLatestConsentStatus,
+  isContactUnsubscribed,
+  hashContactValue,
+  decryptPiiNode,
+  createUnsubscribeToken,
+  verifyUnsubscribeToken,
+};
+
+function serviceConfig() {
+  const url = String(process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "").replace(/\/$/, "");
+  const key = String(process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  return { url, key };
+}
+
+async function sb(path, { method = "GET", body, prefer } = {}) {
+  const { url, key } = serviceConfig();
+  if (!url || !key) {
+    const error = new Error("supabase_service_missing");
+    error.code = "supabase_service_missing";
+    throw error;
+  }
+  const headers = {
+    apikey: key,
+    Authorization: `Bearer ${key}`,
+  };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (prefer) headers.Prefer = prefer;
+  return fetch(`${url}${path}`, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+}
+
+async function readBody(response) {
+  const text = await response.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+function isMissingTable(response, body) {
+  const msg = typeof body === "string" ? body : JSON.stringify(body || "");
+  return (
+    response.status === 404 ||
+    msg.includes("PGRST205") ||
+    msg.includes("42P01") ||
+    msg.includes("does not exist") ||
+    msg.includes("schema cache")
+  );
+}
+
+function toSettingsView(row) {
+  if (!row) return { ...DEFAULT_REENGAGEMENT_SETTINGS };
+  const windowHours = ALLOWED_WINDOW_HOURS.includes(Number(row.abandonment_window_hours))
+    ? Number(row.abandonment_window_hours)
+    : 24;
+  return {
+    enabled: Boolean(row.enabled),
+    abandonmentWindowHours: windowHours,
+    couponCode: String(row.coupon_code || ""),
+    emailSubject: String(row.email_subject || DEFAULT_REENGAGEMENT_SETTINGS.emailSubject),
+    emailMessage: String(row.email_message || DEFAULT_REENGAGEMENT_SETTINGS.emailMessage),
+    whatsappMessage: String(row.whatsapp_message || DEFAULT_REENGAGEMENT_SETTINGS.whatsappMessage),
+    maxPer7d: Math.min(3, Math.max(1, Number(row.max_per_7d ?? 1))),
+    maxPer30d: Math.min(10, Math.max(1, Number(row.max_per_30d ?? 3))),
+  };
+}
+
+export async function getReengagementSettings(shopDomain) {
+  const shop = normalizeShopDomain(shopDomain);
+  const response = await sb(
+    `/rest/v1/reengagement_settings?shop_domain=eq.${encodeURIComponent(shop)}&limit=1`,
+  );
+  const body = await readBody(response);
+  if (isMissingTable(response, body)) {
+    const err = new Error("schema_missing");
+    err.code = "schema_missing";
+    throw err;
+  }
+  if (!response.ok) {
+    const err = new Error("load_failed");
+    err.code = "load_failed";
+    throw err;
+  }
+  return toSettingsView(Array.isArray(body) ? body[0] : null);
+}
+
+export async function saveReengagementSettings(shopDomain, input = {}) {
+  const shop = normalizeShopDomain(shopDomain);
+  const windowRaw = Number(input.abandonmentWindowHours);
+  const abandonmentWindowHours = ALLOWED_WINDOW_HOURS.includes(windowRaw) ? windowRaw : 24;
+  const maxPer7d = Math.min(3, Math.max(1, Number(input.maxPer7d || 1)));
+  const maxPer30d = Math.min(10, Math.max(maxPer7d, Number(input.maxPer30d || 3)));
+
+  const row = {
+    shop_domain: shop,
+    enabled: Boolean(input.enabled),
+    abandonment_window_hours: abandonmentWindowHours,
+    coupon_code: String(input.couponCode || "").trim().slice(0, 64) || null,
+    email_subject: String(input.emailSubject || DEFAULT_REENGAGEMENT_SETTINGS.emailSubject).trim().slice(0, 180),
+    email_message: String(input.emailMessage || DEFAULT_REENGAGEMENT_SETTINGS.emailMessage).trim().slice(0, 2000),
+    whatsapp_message: String(input.whatsappMessage || DEFAULT_REENGAGEMENT_SETTINGS.whatsappMessage)
+      .trim()
+      .slice(0, 1000),
+    max_per_7d: maxPer7d,
+    max_per_30d: maxPer30d,
+    updated_at: new Date().toISOString(),
+  };
+
+  const response = await sb(`/rest/v1/reengagement_settings?on_conflict=shop_domain`, {
+    method: "POST",
+    prefer: "resolution=merge-duplicates,return=representation",
+    body: row,
+  });
+  const body = await readBody(response);
+  if (isMissingTable(response, body)) {
+    return { ok: false, error: "schema_missing" };
+  }
+  if (!response.ok) {
+    return { ok: false, error: "save_failed" };
+  }
+  const saved = Array.isArray(body) ? body[0] : row;
+  return { ok: true, settings: toSettingsView(saved) };
+}
+
+/**
+ * Materializes recent completed try-ons with shopper contacts past the abandonment window into `abandoned_tryons`.
+ * Insert-only on conflict so existing recovered/unsubscribed statuses are never overwritten.
+ */
+export async function syncAbandonedTryonsForShop(shopDomain, windowHours = 24) {
+  const shop = normalizeShopDomain(shopDomain);
+  const cutoffIso = new Date(Date.now() - Math.max(1, Number(windowHours || 24)) * 3600 * 1000).toISOString();
+  const lookbackIso = new Date(Date.now() - 90 * 24 * 3600 * 1000).toISOString();
+
+  // Pull session_analytics for this shop within the last 90d and older than cutoff
+  const saRes = await sb(
+    `/rest/v1/session_analytics?shop_domain=eq.${encodeURIComponent(shop)}&completed=eq.true&created_at=lte.${encodeURIComponent(cutoffIso)}&created_at=gte.${encodeURIComponent(lookbackIso)}&select=tryon_session_id,product_id,product_name,recommended_size,created_at&order=created_at.desc&limit=200`,
+  );
+  if (!saRes.ok) return;
+  const saRows = await readBody(saRes);
+  if (!Array.isArray(saRows) || !saRows.length) return;
+
+  const sessionIds = saRows.map((r) => r.tryon_session_id).filter(Boolean);
+  if (!sessionIds.length) return;
+
+  const tsRes = await sb(
+    `/rest/v1/tryon_sessions?id=in.(${sessionIds.map(encodeURIComponent).join(",")})&select=id,shopper_id,customer_email,product_id,created_at`,
+  );
+  if (!tsRes.ok) return;
+  const tsRows = await readBody(tsRes);
+  if (!Array.isArray(tsRows) || !tsRows.length) return;
+
+  const tsById = new Map(tsRows.map((r) => [r.id, r]));
+  const shopperIds = [...new Set(tsRows.map((r) => r.shopper_id).filter(Boolean))];
+
+  const shoppersById = new Map();
+  if (shopperIds.length) {
+    const shRes = await sb(
+      `/rest/v1/shoppers?id=in.(${shopperIds.map(encodeURIComponent).join(",")})&deleted_at=is.null&select=id,email,phone_e164_encrypted,phone_masked`,
+    );
+    if (shRes.ok) {
+      const shRows = await readBody(shRes);
+      if (Array.isArray(shRows)) {
+        for (const s of shRows) shoppersById.set(s.id, s);
+      }
+    }
+  }
+
+  // Also check orders for this shop to mark matching items as recovered right away
+  const ordersRes = await sb(
+    `/rest/v1/order_analytics_omafit?shop_domain=eq.${encodeURIComponent(shop)}&order_created_at=gte.${encodeURIComponent(lookbackIso)}&select=order_id,order_created_at,customer_email_hash,customer_phone_hash,shopper_id&limit=500`,
+  );
+  const orderRows = ordersRes.ok ? (await readBody(ordersRes)) || [] : [];
+
+  const toInsert = [];
+  for (const sa of saRows) {
+    const ts = tsById.get(sa.tryon_session_id);
+    if (!ts) continue;
+
+    const shopper = ts.shopper_id ? shoppersById.get(ts.shopper_id) : null;
+    const rawEmail = normalizeEmail(shopper?.email || ts.customer_email);
+    const decryptedPhone = shopper?.phone_e164_encrypted
+      ? normalizePhoneE164(decryptPiiNode(shopper.phone_e164_encrypted))
+      : "";
+
+    const emailHash = rawEmail ? hashContactValue(rawEmail) : null;
+    const phoneHash = decryptedPhone ? hashContactValue(decryptedPhone) : null;
+    const emailMasked = rawEmail ? maskEmail(rawEmail) : null;
+    const phoneMasked = shopper?.phone_masked || (decryptedPhone ? maskPhone(decryptedPhone) : null);
+
+    // Only sessions with at least one contact channel (email or phone) enter abandoned_tryons
+    if (!emailMasked && !phoneMasked) continue;
+
+    const tryonAt = sa.created_at || ts.created_at;
+    const matchingOrder = Array.isArray(orderRows)
+      ? orderRows.find((o) => {
+          if (!o?.order_created_at || String(o.order_created_at) < String(tryonAt)) return false;
+          if (ts.shopper_id && o.shopper_id && o.shopper_id === ts.shopper_id) return true;
+          if (emailHash && o.customer_email_hash && o.customer_email_hash === emailHash) return true;
+          if (phoneHash && o.customer_phone_hash && o.customer_phone_hash === phoneHash) return true;
+          return false;
+        })
+      : null;
+
+    toInsert.push({
+      shop_domain: shop,
+      tryon_session_id: sa.tryon_session_id,
+      shopper_id: ts.shopper_id || null,
+      contact_email_hash: emailHash,
+      contact_phone_hash: phoneHash,
+      email_masked: emailMasked,
+      phone_masked: phoneMasked,
+      product_id: sa.product_id || ts.product_id || null,
+      product_title: sa.product_name || null,
+      recommended_size: sa.recommended_size || null,
+      tryon_at: tryonAt,
+      status: matchingOrder ? "recovered" : "abandoned",
+      recovered_order_id: matchingOrder?.order_id || null,
+      recovered_at: matchingOrder?.order_created_at || null,
+    });
+  }
+
+  if (!toInsert.length) return;
+
+  await sb(`/rest/v1/abandoned_tryons?on_conflict=shop_domain,tryon_session_id`, {
+    method: "POST",
+    prefer: "resolution=ignore-duplicates",
+    body: toInsert,
+  });
+}
+
+export async function getReengagementAdminState(shopDomain, { periodDays = 30, status = "all" } = {}) {
+  const { url, key } = serviceConfig();
+  if (!url || !key) {
+    return {
+      schemaMissing: false,
+      serviceMissing: true,
+      loadFailed: false,
+      zohoConfigured: isZohoMailConfigured(),
+      settings: { ...DEFAULT_REENGAGEMENT_SETTINGS },
+      emailItems: [],
+      whatsappItems: [],
+      counts: { email: 0, whatsapp: 0, recovered: 0, sent: 0 },
+    };
+  }
+
+  const shop = normalizeShopDomain(shopDomain);
+  let settings;
+  try {
+    settings = await getReengagementSettings(shop);
+  } catch (err) {
+    if (err?.code === "schema_missing") {
+      return {
+        schemaMissing: true,
+        serviceMissing: false,
+        loadFailed: false,
+        zohoConfigured: isZohoMailConfigured(),
+        settings: { ...DEFAULT_REENGAGEMENT_SETTINGS },
+        emailItems: [],
+        whatsappItems: [],
+        counts: { email: 0, whatsapp: 0, recovered: 0, sent: 0 },
+      };
+    }
+    return {
+      schemaMissing: false,
+      serviceMissing: false,
+      loadFailed: true,
+      zohoConfigured: isZohoMailConfigured(),
+      settings: { ...DEFAULT_REENGAGEMENT_SETTINGS },
+      emailItems: [],
+      whatsappItems: [],
+      counts: { email: 0, whatsapp: 0, recovered: 0, sent: 0 },
+    };
+  }
+
+  // Best-effort sync of newly abandoned try-ons for this shop
+  try {
+    await syncAbandonedTryonsForShop(shop, settings.abandonmentWindowHours);
+  } catch (err) {
+    console.warn("[reengagement] syncAbandonedTryonsForShop failed:", err?.message || err);
+  }
+
+  const filters = [`shop_domain=eq.${encodeURIComponent(shop)}`];
+  if (periodDays && periodDays !== "all" && Number.isFinite(Number(periodDays))) {
+    const sinceIso = new Date(Date.now() - Number(periodDays) * 24 * 3600 * 1000).toISOString();
+    filters.push(`tryon_at=gte.${encodeURIComponent(sinceIso)}`);
+  }
+  if (status && status !== "all" && ["abandoned", "recovered", "unsubscribed"].includes(status)) {
+    filters.push(`status=eq.${encodeURIComponent(status)}`);
+  }
+
+  const abandonedRes = await sb(
+    `/rest/v1/abandoned_tryons?${filters.join("&")}&select=id,shop_domain,tryon_session_id,shopper_id,contact_email_hash,contact_phone_hash,email_masked,phone_masked,product_id,product_title,product_handle,product_url,recommended_size,tryon_at,status,recovered_at&order=tryon_at.desc&limit=100`,
+  );
+  const abandonedBody = await readBody(abandonedRes);
+  if (isMissingTable(abandonedRes, abandonedBody)) {
+    return {
+      schemaMissing: true,
+      serviceMissing: false,
+      loadFailed: false,
+      zohoConfigured: isZohoMailConfigured(),
+      settings,
+      emailItems: [],
+      whatsappItems: [],
+      counts: { email: 0, whatsapp: 0, recovered: 0, sent: 0 },
+    };
+  }
+  if (!abandonedRes.ok || !Array.isArray(abandonedBody)) {
+    return {
+      schemaMissing: false,
+      serviceMissing: false,
+      loadFailed: true,
+      zohoConfigured: isZohoMailConfigured(),
+      settings,
+      emailItems: [],
+      whatsappItems: [],
+      counts: { email: 0, whatsapp: 0, recovered: 0, sent: 0 },
+    };
+  }
+
+  const shopperIds = [...new Set(abandonedBody.map((r) => r.shopper_id).filter(Boolean))];
+  const abandonedIds = abandonedBody.map((r) => r.id).filter(Boolean);
+
+  // Fetch consents for shoppers in this shop
+  let consentRows = [];
+  if (shopperIds.length) {
+    const cRes = await sb(
+      `/rest/v1/shopper_consents?shopper_id=in.(${shopperIds.map(encodeURIComponent).join(",")})&scope=in.(merchant_reengagement_email,merchant_reengagement_whatsapp)&select=shopper_id,scope,status,shop_domain,created_at&order=created_at.asc`,
+    );
+    if (cRes.ok) {
+      const parsed = await readBody(cRes);
+      if (Array.isArray(parsed)) consentRows = parsed;
+    }
+  }
+
+  // Fetch sends in the last 30d for this shop (for frequency caps & last sent display)
+  const since30dIso = new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString();
+  const since7dIso = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
+  let sendRows = [];
+  const sRes = await sb(
+    `/rest/v1/reengagement_sends?shop_domain=eq.${encodeURIComponent(shop)}&sent_at=gte.${encodeURIComponent(since30dIso)}&select=id,abandoned_tryon_id,shopper_id,channel,mode,status,sent_at,sent_by&order=sent_at.desc&limit=500`,
+  );
+  if (sRes.ok) {
+    const parsed = await readBody(sRes);
+    if (Array.isArray(parsed)) sendRows = parsed;
+  }
+
+  // Fetch unsubscribes (shop-level for this shop + global)
+  let unsubRows = [];
+  const uRes = await sb(
+    `/rest/v1/reengagement_unsubscribes?or=(scope.eq.global,shop_domain.eq.${encodeURIComponent(shop)})&select=shopper_id,contact_email_hash,contact_phone_hash,channel,scope,shop_domain`,
+  );
+  if (uRes.ok) {
+    const parsed = await readBody(uRes);
+    if (Array.isArray(parsed)) unsubRows = parsed;
+  }
+
+  const emailItems = [];
+  const whatsappItems = [];
+  let recoveredCount = 0;
+  let sentCount = 0;
+
+  for (const row of abandonedBody) {
+    if (row.status === "recovered") recoveredCount += 1;
+
+    const rowSends = sendRows.filter((s) => s.abandoned_tryon_id === row.id);
+    const shopperSends30d = row.shopper_id
+      ? sendRows.filter((s) => s.shopper_id === row.shopper_id && s.status !== "failed")
+      : rowSends.filter((s) => s.status !== "failed");
+    const shopperSends7d = shopperSends30d.filter((s) => String(s.sent_at || "") >= since7dIso);
+
+    if (row.email_masked) {
+      const hasOptIn = row.shopper_id
+        ? deriveLatestConsentStatus(consentRows, row.shopper_id, "merchant_reengagement_email", shop)
+        : false;
+      const unsub = isContactUnsubscribed(unsubRows, {
+        shopperId: row.shopper_id,
+        emailHash: row.contact_email_hash,
+        phoneHash: null,
+        shopDomain: shop,
+        channel: "email",
+      });
+      const evalResult = evaluateReengagementEligibility({
+        status: row.status,
+        channel: "email",
+        hasContact: true,
+        hasOptIn,
+        isUnsubscribed: unsub,
+        sendsForAbandonment: rowSends,
+        sendsLast7d: shopperSends7d.filter((s) => s.channel === "email").length,
+        sendsLast30d: shopperSends30d.filter((s) => s.channel === "email").length,
+        settings,
+      });
+      if (evalResult.alreadySentAt) sentCount += 1;
+
+      emailItems.push({
+        id: row.id,
+        contactMasked: row.email_masked,
+        productTitle: row.product_title || row.product_handle || row.product_id || "—",
+        productUrl: row.product_url || "",
+        recommendedSize: row.recommended_size || "—",
+        tryonAt: row.tryon_at,
+        status: unsub ? "unsubscribed" : row.status,
+        hasOptIn,
+        isUnsubscribed: unsub,
+        lastSentAt: evalResult.alreadySentAt,
+        eligible: evalResult.eligible,
+        canResendWithConfirm: evalResult.canResendWithConfirm,
+        blockReason: evalResult.reason,
+      });
+    }
+
+    if (row.phone_masked) {
+      const hasOptIn = row.shopper_id
+        ? deriveLatestConsentStatus(consentRows, row.shopper_id, "merchant_reengagement_whatsapp", shop)
+        : false;
+      const unsub = isContactUnsubscribed(unsubRows, {
+        shopperId: row.shopper_id,
+        emailHash: null,
+        phoneHash: row.contact_phone_hash,
+        shopDomain: shop,
+        channel: "whatsapp",
+      });
+      const evalResult = evaluateReengagementEligibility({
+        status: row.status,
+        channel: "whatsapp",
+        hasContact: true,
+        hasOptIn,
+        isUnsubscribed: unsub,
+        sendsForAbandonment: rowSends,
+        sendsLast7d: shopperSends7d.filter((s) => s.channel === "whatsapp").length,
+        sendsLast30d: shopperSends30d.filter((s) => s.channel === "whatsapp").length,
+        settings,
+      });
+      if (evalResult.alreadySentAt) sentCount += 1;
+
+      whatsappItems.push({
+        id: row.id,
+        contactMasked: row.phone_masked,
+        productTitle: row.product_title || row.product_handle || row.product_id || "—",
+        productUrl: row.product_url || "",
+        recommendedSize: row.recommended_size || "—",
+        tryonAt: row.tryon_at,
+        status: unsub ? "unsubscribed" : row.status,
+        hasOptIn,
+        isUnsubscribed: unsub,
+        lastSentAt: evalResult.alreadySentAt,
+        eligible: evalResult.eligible,
+        canResendWithConfirm: evalResult.canResendWithConfirm,
+        blockReason: evalResult.reason,
+      });
+    }
+  }
+
+  return {
+    schemaMissing: false,
+    serviceMissing: false,
+    loadFailed: false,
+    zohoConfigured: isZohoMailConfigured(),
+    settings,
+    emailItems,
+    whatsappItems,
+    counts: {
+      email: emailItems.length,
+      whatsapp: whatsappItems.length,
+      recovered: recoveredCount,
+      sent: sentCount,
+    },
+    abandonedCount: abandonedIds.length,
+  };
+}
+
+export async function sendManualReengagement({
+  shopDomain,
+  abandonedTryonId,
+  channel,
+  subject,
+  message,
+  couponCode,
+  confirmResend = false,
+  sentBy = "merchant",
+  appUrl = "",
+}) {
+  const shop = normalizeShopDomain(shopDomain);
+  if (!abandonedTryonId || (channel !== "email" && channel !== "whatsapp")) {
+    return { ok: false, error: "invalid_request" };
+  }
+
+  const rowRes = await sb(
+    `/rest/v1/abandoned_tryons?id=eq.${encodeURIComponent(abandonedTryonId)}&shop_domain=eq.${encodeURIComponent(shop)}&limit=1`,
+  );
+  const rowBody = await readBody(rowRes);
+  if (isMissingTable(rowRes, rowBody)) return { ok: false, error: "schema_missing" };
+  const row = Array.isArray(rowBody) ? rowBody[0] : null;
+  if (!row) return { ok: false, error: "not_found" };
+
+  const settings = await getReengagementSettings(shop).catch(() => ({ ...DEFAULT_REENGAGEMENT_SETTINGS }));
+
+  // Resolve shopper & real contact server-side (never sent to browser table)
+  let shopper = null;
+  if (row.shopper_id) {
+    const shRes = await sb(
+      `/rest/v1/shoppers?id=eq.${encodeURIComponent(row.shopper_id)}&deleted_at=is.null&select=id,email,phone_e164_encrypted,phone_masked&limit=1`,
+    );
+    const shBody = await readBody(shRes);
+    shopper = Array.isArray(shBody) ? shBody[0] || null : null;
+  }
+
+  const targetEmail = normalizeEmail(shopper?.email);
+  const targetPhone = shopper?.phone_e164_encrypted
+    ? normalizePhoneE164(decryptPiiNode(shopper.phone_e164_encrypted))
+    : "";
+
+  const hasContact = channel === "email" ? Boolean(targetEmail) : Boolean(targetPhone);
+
+  // Verify consent
+  const consentScope =
+    channel === "email" ? "merchant_reengagement_email" : "merchant_reengagement_whatsapp";
+  let hasOptIn = false;
+  if (row.shopper_id) {
+    const cRes = await sb(
+      `/rest/v1/shopper_consents?shopper_id=eq.${encodeURIComponent(row.shopper_id)}&scope=eq.${encodeURIComponent(consentScope)}&select=shopper_id,scope,status,shop_domain,created_at&order=created_at.asc`,
+    );
+    const cBody = await readBody(cRes);
+    if (cRes.ok && Array.isArray(cBody)) {
+      hasOptIn = deriveLatestConsentStatus(cBody, row.shopper_id, consentScope, shop);
+    }
+  }
+
+  // Verify unsubscribe (shop or global)
+  const uRes = await sb(
+    `/rest/v1/reengagement_unsubscribes?or=(scope.eq.global,shop_domain.eq.${encodeURIComponent(shop)})&select=shopper_id,contact_email_hash,contact_phone_hash,channel,scope,shop_domain`,
+  );
+  const uBody = uRes.ok ? (await readBody(uRes)) || [] : [];
+  const unsubscribed = isContactUnsubscribed(uBody, {
+    shopperId: row.shopper_id,
+    emailHash: row.contact_email_hash,
+    phoneHash: row.contact_phone_hash,
+    shopDomain: shop,
+    channel,
+  });
+
+  // Check frequency limits & prior sends
+  const since30dIso = new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString();
+  const since7dIso = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
+  const sFilter = row.shopper_id
+    ? `shop_domain=eq.${encodeURIComponent(shop)}&channel=eq.${encodeURIComponent(channel)}&sent_at=gte.${encodeURIComponent(since30dIso)}&or=(shopper_id.eq.${encodeURIComponent(row.shopper_id)},abandoned_tryon_id.eq.${encodeURIComponent(row.id)})`
+    : `shop_domain=eq.${encodeURIComponent(shop)}&channel=eq.${encodeURIComponent(channel)}&abandoned_tryon_id=eq.${encodeURIComponent(row.id)}`;
+
+  const sRes = await sb(`/rest/v1/reengagement_sends?${sFilter}&select=id,abandoned_tryon_id,channel,status,sent_at`);
+  const sBody = sRes.ok ? (await readBody(sRes)) || [] : [];
+  const successful30d = Array.isArray(sBody) ? sBody.filter((s) => s.status !== "failed") : [];
+  const successful7d = successful30d.filter((s) => String(s.sent_at || "") >= since7dIso);
+  const sendsForAbandonment = Array.isArray(sBody)
+    ? sBody.filter((s) => s.abandoned_tryon_id === row.id)
+    : [];
+
+  const check = evaluateReengagementEligibility({
+    status: row.status,
+    channel,
+    hasContact,
+    hasOptIn,
+    isUnsubscribed: unsubscribed,
+    sendsForAbandonment,
+    sendsLast7d: successful7d.length,
+    sendsLast30d: successful30d.length,
+    settings,
+    confirmResend: Boolean(confirmResend),
+  });
+
+  if (!check.eligible) {
+    return { ok: false, error: check.reason || "not_eligible" };
+  }
+
+  const finalMessage = String(message || "").trim();
+  if (!finalMessage) return { ok: false, error: "empty_message" };
+
+  const baseAppUrl = String(appUrl || process.env.SHOPIFY_APP_URL || "").replace(/\/$/, "");
+  const shopUnsubToken = createUnsubscribeToken({
+    shopperId: row.shopper_id || null,
+    emailHash: row.contact_email_hash || null,
+    phoneHash: row.contact_phone_hash || null,
+    channel,
+    scope: "shop",
+    shopDomain: shop,
+  });
+  const globalUnsubToken = createUnsubscribeToken({
+    shopperId: row.shopper_id || null,
+    emailHash: row.contact_email_hash || null,
+    phoneHash: row.contact_phone_hash || null,
+    channel: "all",
+    scope: "global",
+    shopDomain: null,
+  });
+  const shopUnsubUrl = baseAppUrl
+    ? `${baseAppUrl}/reengagement/unsubscribe?token=${encodeURIComponent(shopUnsubToken)}`
+    : "";
+  const globalUnsubUrl = baseAppUrl
+    ? `${baseAppUrl}/reengagement/unsubscribe?token=${encodeURIComponent(globalUnsubToken)}`
+    : "";
+
+  if (channel === "whatsapp") {
+    const waText = shopUnsubUrl
+      ? `${finalMessage}\n\nPara não receber mensagens, responda SAIR ou acesse: ${shopUnsubUrl}`
+      : `${finalMessage}\n\nPara não receber mensagens, responda SAIR.`;
+    const waUrl = buildWhatsAppManualUrl(targetPhone, waText);
+    if (!waUrl) return { ok: false, error: "missing_contact" };
+
+    const logRes = await sb(`/rest/v1/reengagement_sends`, {
+      method: "POST",
+      prefer: "return=representation",
+      body: {
+        shop_domain: shop,
+        abandoned_tryon_id: row.id,
+        shopper_id: row.shopper_id || null,
+        channel: "whatsapp",
+        mode: "manual",
+        template: "wa_me_manual",
+        message_preview: finalMessage.slice(0, 500),
+        coupon_code: String(couponCode || "").trim().slice(0, 64) || null,
+        status: "sent",
+        sent_by: String(sentBy || "merchant").slice(0, 120),
+        sent_at: new Date().toISOString(),
+      },
+    });
+    if (!logRes.ok) {
+      return { ok: false, error: "log_failed" };
+    }
+    return { ok: true, channel: "whatsapp", waUrl };
+  }
+
+  // Email channel via Zoho Mail (ZeptoMail / SMTP)
+  const finalSubject = String(subject || settings.emailSubject || DEFAULT_REENGAGEMENT_SETTINGS.emailSubject)
+    .trim()
+    .slice(0, 180);
+
+  const footerText = shopUnsubUrl
+    ? `\n\n---\nEnviado por ${shop} via Omafit.\nCancelar recebimento desta loja: ${shopUnsubUrl}\nCancelar todos os avisos Omafit: ${globalUnsubUrl}`
+    : `\n\n---\nEnviado por ${shop} via Omafit.`;
+
+  const escapeHtml = (s) =>
+    String(s || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+
+  const htmlFooter = shopUnsubUrl
+    ? `<hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0" /><p style="font-size:12px;color:#6b7280">Enviado por ${escapeHtml(shop)} via Omafit. <a href="${escapeHtml(shopUnsubUrl)}">Cancelar recebimento desta loja</a> · <a href="${escapeHtml(globalUnsubUrl)}">Descadastrar de todas as lojas</a></p>`
+    : `<hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0" /><p style="font-size:12px;color:#6b7280">Enviado por ${escapeHtml(shop)} via Omafit.</p>`;
+
+  const htmlBody = `<div style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;line-height:1.5;color:#111827"><p>${escapeHtml(finalMessage).replace(/\n/g, "<br/>")}</p>${htmlFooter}</div>`;
+
+  const headers = shopUnsubUrl
+    ? {
+        "List-Unsubscribe": `<${shopUnsubUrl}>`,
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+      }
+    : undefined;
+
+  try {
+    const sent = await sendZohoMail({
+      to: targetEmail,
+      subject: finalSubject,
+      text: `${finalMessage}${footerText}`,
+      html: htmlBody,
+      headers,
+    });
+
+    await sb(`/rest/v1/reengagement_sends`, {
+      method: "POST",
+      body: {
+        shop_domain: shop,
+        abandoned_tryon_id: row.id,
+        shopper_id: row.shopper_id || null,
+        channel: "email",
+        mode: "manual",
+        template: "manual_email",
+        message_preview: finalMessage.slice(0, 500),
+        coupon_code: String(couponCode || "").trim().slice(0, 64) || null,
+        status: "sent",
+        provider_message_id: sent?.messageId || null,
+        sent_by: String(sentBy || "merchant").slice(0, 120),
+        sent_at: new Date().toISOString(),
+      },
+    });
+
+    return { ok: true, channel: "email", messageId: sent?.messageId || null };
+  } catch (err) {
+    // Spec AC-6b: send failure shows error and MUST NOT mark as sent
+    const detail = String(err?.message || "email_send_failed").slice(0, 300);
+    await sb(`/rest/v1/reengagement_sends`, {
+      method: "POST",
+      body: {
+        shop_domain: shop,
+        abandoned_tryon_id: row.id,
+        shopper_id: row.shopper_id || null,
+        channel: "email",
+        mode: "manual",
+        template: "manual_email",
+        message_preview: finalMessage.slice(0, 500),
+        coupon_code: String(couponCode || "").trim().slice(0, 64) || null,
+        status: "failed",
+        error_detail: detail,
+        sent_by: String(sentBy || "merchant").slice(0, 120),
+        sent_at: new Date().toISOString(),
+      },
+    }).catch(() => {});
+
+    return { ok: false, error: "email_send_failed", detail };
+  }
+}
+
+export async function recordReengagementUnsubscribe({
+  shopperId = null,
+  emailHash = null,
+  phoneHash = null,
+  channel = "all",
+  scope = "shop",
+  shopDomain = null,
+  source = "one_click",
+}) {
+  const normalizedScope = scope === "global" ? "global" : "shop";
+  const normalizedShop = normalizedScope === "shop" ? normalizeShopDomain(shopDomain) : null;
+  const normalizedChannel = ["email", "whatsapp", "all"].includes(channel) ? channel : "all";
+
+  if (normalizedScope === "shop" && !normalizedShop) {
+    return { ok: false, error: "missing_shop" };
+  }
+
+  const insertRes = await sb(`/rest/v1/reengagement_unsubscribes`, {
+    method: "POST",
+    body: {
+      shopper_id: shopperId || null,
+      contact_email_hash: emailHash || null,
+      contact_phone_hash: phoneHash || null,
+      channel: normalizedChannel,
+      scope: normalizedScope,
+      shop_domain: normalizedShop,
+      source: String(source || "one_click").slice(0, 60),
+    },
+  });
+  if (!insertRes.ok) {
+    return { ok: false, error: "unsubscribe_failed" };
+  }
+
+  // Append revoked consent row(s) in shopper_consents if shopperId is present
+  if (shopperId) {
+    const scopes =
+      normalizedChannel === "all"
+        ? ["merchant_reengagement_email", "merchant_reengagement_whatsapp"]
+        : [normalizedChannel === "email" ? "merchant_reengagement_email" : "merchant_reengagement_whatsapp"];
+
+    await sb(`/rest/v1/shopper_consents`, {
+      method: "POST",
+      body: scopes.map((s) => ({
+        shopper_id: shopperId,
+        scope: s,
+        status: "revoked",
+        consent_version: "v1",
+        shop_domain: normalizedShop,
+        platform: "shopify",
+        source: `unsubscribe:${source}`,
+      })),
+    }).catch(() => {});
+  }
+
+  // Mark matching open abandoned_tryons as unsubscribed
+  const matchClauses = [];
+  if (shopperId) matchClauses.push(`shopper_id.eq.${encodeURIComponent(shopperId)}`);
+  if (emailHash) matchClauses.push(`contact_email_hash.eq.${encodeURIComponent(emailHash)}`);
+  if (phoneHash) matchClauses.push(`contact_phone_hash.eq.${encodeURIComponent(phoneHash)}`);
+
+  if (matchClauses.length) {
+    const shopClause = normalizedShop ? `shop_domain=eq.${encodeURIComponent(normalizedShop)}&` : "";
+    await sb(
+      `/rest/v1/abandoned_tryons?${shopClause}status=eq.abandoned&or=(${matchClauses.join(",")})`,
+      {
+        method: "PATCH",
+        body: { status: "unsubscribed", updated_at: new Date().toISOString() },
+      },
+    ).catch(() => {});
+  }
+
+  return { ok: true, scope: normalizedScope, shopDomain: normalizedShop, channel: normalizedChannel };
+}
+
+/**
+ * Called by Shopify orders/create & orders/paid webhook: marks matching open abandoned_tryons as recovered.
+ */
+export async function markAbandonedTryonsRecoveredForOrder({
+  shopDomain,
+  orderId,
+  email,
+  phone,
+  orderCreatedAt,
+}) {
+  const { url, key } = serviceConfig();
+  if (!url || !key) return;
+  const shop = normalizeShopDomain(shopDomain);
+  if (!shop || !orderId) return;
+
+  const emailHash = hashContactValue(normalizeEmail(email));
+  const phoneHash = hashContactValue(normalizePhoneE164(phone));
+  if (!emailHash && !phoneHash) return;
+
+  const orParts = [];
+  if (emailHash) orParts.push(`contact_email_hash.eq.${encodeURIComponent(emailHash)}`);
+  if (phoneHash) orParts.push(`contact_phone_hash.eq.${encodeURIComponent(phoneHash)}`);
+
+  const recoveredAt = orderCreatedAt || new Date().toISOString();
+  await sb(
+    `/rest/v1/abandoned_tryons?shop_domain=eq.${encodeURIComponent(shop)}&status=eq.abandoned&or=(${orParts.join(",")})`,
+    {
+      method: "PATCH",
+      body: {
+        status: "recovered",
+        recovered_order_id: String(orderId),
+        recovered_at: recoveredAt,
+        updated_at: new Date().toISOString(),
+      },
+    },
+  ).catch((err) => {
+    console.warn("[reengagement] markAbandonedTryonsRecoveredForOrder failed:", err?.message || err);
+  });
+}

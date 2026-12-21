@@ -4800,6 +4800,61 @@ const handleSubmit = async (
           box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.08);
           color: #1D1D1F;
         }
+        @keyframes omafit-apple-shimmer {
+          0% {
+            transform: translateX(-120%);
+          }
+          100% {
+            transform: translateX(320%);
+          }
+        }
+        .omafit-apple-progress-track {
+          position: relative;
+          width: 100%;
+          max-width: 240px;
+          height: 4px;
+          margin: 0 auto;
+          overflow: hidden;
+          border-radius: 9999px;
+          background-color: rgba(0, 0, 0, 0.08);
+        }
+        .omafit-apple-progress-bar {
+          position: absolute;
+          inset: 0 auto 0 0;
+          width: 38%;
+          border-radius: 9999px;
+          background: linear-gradient(
+            90deg,
+            transparent 0%,
+            ${effectivePrimaryColor} 35%,
+            ${effectivePrimaryColor} 65%,
+            transparent 100%
+          );
+          animation: omafit-apple-shimmer 1.65s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+          will-change: transform;
+        }
+        .omafit-apple-progress-bar--complete {
+          width: 100%;
+          background: #10b981;
+          animation: none;
+          transform: none;
+          transition: width 320ms cubic-bezier(0.22, 1, 0.36, 1), background-color 240ms ease;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .omafit-apple-progress-bar {
+            width: 55%;
+            left: 22.5%;
+            animation: none;
+            transform: none;
+            background: ${effectivePrimaryColor};
+            opacity: 0.72;
+          }
+          .omafit-apple-progress-bar--complete {
+            left: 0;
+            width: 100%;
+            opacity: 1;
+          }
+        }
         .omafit-hero-glass {
           background-color: rgba(255, 255, 255, 0.84) !important;
           -webkit-backdrop-filter: blur(22px) saturate(180%);
@@ -6143,31 +6198,22 @@ const handleSubmit = async (
             initial="hidden"
             animate="show"
           >
-            <motion.div variants={tryonTextStaggerChild} className="flex items-center justify-center gap-2 mb-6">
-              <span
-                className="inline-block w-3 h-3 md:w-4 md:h-4 rounded-full animate-bounce"
-                style={{
-                  backgroundColor: effectivePrimaryColor,
-                  animationDelay: '0ms',
-                  animationDuration: '1.4s'
-                }}
-              />
-              <span
-                className="inline-block w-3 h-3 md:w-4 md:h-4 rounded-full animate-bounce"
-                style={{
-                  backgroundColor: effectivePrimaryColor,
-                  animationDelay: '200ms',
-                  animationDuration: '1.4s'
-                }}
-              />
-              <span
-                className="inline-block w-3 h-3 md:w-4 md:h-4 rounded-full animate-bounce"
-                style={{
-                  backgroundColor: effectivePrimaryColor,
-                  animationDelay: '400ms',
-                  animationDuration: '1.4s'
-                }}
-              />
+            <motion.div
+              variants={tryonTextStaggerChild}
+              className="mb-6 flex flex-col items-center justify-center"
+              role="progressbar"
+              aria-busy={!resultReadyPendingAccount}
+              aria-valuetext={resultReadyPendingAccount ? '100%' : processingMessage}
+            >
+              <div className="omafit-apple-progress-track">
+                <span
+                  className={
+                    resultReadyPendingAccount
+                      ? 'omafit-apple-progress-bar omafit-apple-progress-bar--complete'
+                      : 'omafit-apple-progress-bar'
+                  }
+                />
+              </div>
             </motion.div>
             <motion.h3 variants={tryonTextStaggerChild} className="text-2xl md:text-3xl font-semibold text-primary mb-3">
               {resultReadyPendingAccount

@@ -153,10 +153,14 @@ export function getComplementarySlots(anchorSlot) {
   }
 }
 
+const BUTTON_UP_SHIRT_HINTS = /\b(?:camisas?|button[\s-]?down|button[\s-]?up)\b/i;
+const CASUAL_SHIRT_MODIFIERS = /\b(?:jeans|denim|flanela|flannel|xadrez|plaid|estampad[ao]|praia|beach|resort|oversized|casual|polo|manga\s+curta|short\s+sleeve)\b/i;
+
 export function classifyFormality(candidate) {
   const blob = buildCandidateBlob(candidate);
   if (!blob) return "neutral";
-  const isFormal = FORMAL_STRONG_HINTS.test(blob);
+  const isButtonUpShirt = BUTTON_UP_SHIRT_HINTS.test(blob) && !CASUAL_SHIRT_MODIFIERS.test(blob);
+  const isFormal = FORMAL_STRONG_HINTS.test(blob) || isButtonUpShirt;
   const isHeavyCasual = HEAVY_CASUAL_HINTS.test(blob);
   const isCasual = CASUAL_HINTS.test(blob);
 

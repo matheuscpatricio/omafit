@@ -995,17 +995,26 @@ function enforceSizeFirstMessage(
   data: ValidateSizeRequest,
   options?: { stylistMode?: boolean }
 ): GPTResponse {
-  const authoritative = withAuthoritativeRecommendation(gptResponse, data);
-  if (
-    authoritative &&
-    data.intencao_usuario !== 'legenda_tryon_secundario' &&
-    (data.interaction_count ?? 0) === 0
-  ) {
+  const hasExplicitStyleIntent = Boolean(
+    data.style_intent || data.stylist_brief?.style_intent || data.style_match_status
+  );
+  const isCustomFollowUp =
+    data.intencao_usuario === 'custom_message' ||
+    hasExplicitStyleIntent ||
+    (data.interaction_count ?? 0) > 0;
+  const isOpeningSizeTurn =
+    (data.interaction_count ?? 0) === 0 &&
+    !isCustomFollowUp &&
+    data.intencao_usuario !== 'legenda_tryon_secundario';
+  const authoritative = isOpeningSizeTurn
+    ? withAuthoritativeRecommendation(gptResponse, data)
+    : null;
+  if (authoritative && isOpeningSizeTurn) {
     return authoritative;
   }
   const size = normalizeSizeLabel(gptResponse.tamanho_final || data.tamanho_calculado_algoritmo || (data.recommendation_mode ? '' : 'M'));
   const language = data.language === 'es' || data.language === 'en' ? data.language : 'pt';
-  const firstConsultantTurn = (data.interaction_count ?? 0) === 0;
+  const firstConsultantTurn = isOpeningSizeTurn;
   const secondaryTryOnCaption = data.intencao_usuario === 'legenda_tryon_secundario';
 
   // 1) Limpa linhas de catálogo para evitar que "tamanhos/cores disponíveis" dominem a mensagem.
@@ -1109,7 +1118,7 @@ function enforceSizeFirstMessage(
     body = body.replace(/^\s*Tu talla ideal[^.!?]+[.!?]\s*/iu, '').trim();
     body = body.replace(/^\s*Your ideal size[^.!?]+[.!?]\s*/iu, '').trim();
     body = body.replace(/^\s*Seu tamanho ideal é\s+\S+[!.]?\s*/iu, '').trim();
-    if (pn && body && !bodyAcknowledgesTryOn(body, pn)) {
+    if (firstConsultantTurn && pn && body && !bodyAcknowledgesTryOn(body, pn)) {
       body = `${tryOnAnchorPrefix(language, pn)} ${body}`.trim();
     }
     if (firstConsultantTurn) {
@@ -1126,14 +1135,11 @@ function enforceSizeFirstMessage(
     cleanedBody = `${buildSizeFirstSentence(language, size)} ${cleanedBody}`.trim();
   }
 
-  const followedUp = authoritative && (data.interaction_count ?? 0) > 0
-    ? authoritative
-    : null;
   return {
     ...gptResponse,
     tamanho_final: size,
-    explicacao: followedUp?.explicacao || cleanedBody || gptResponse.explicacao,
-    confianca: followedUp?.confianca ?? gptResponse.confianca,
+    explicacao: cleanedBody || gptResponse.explicacao,
+    confianca: gptResponse.confianca,
   };
 }
 
@@ -2015,6 +2021,10 @@ function buildStylistBriefContextForPrompt(
   const b = (data.stylist_brief && typeof data.stylist_brief === "object") ? data.stylist_brief : null;
   const styleIntent = String(data.style_intent || b?.style_intent || "").trim();
   const styleMatchStatus = String(data.style_match_status || "").trim();
+  const isFollowUpChatTurn =
+    (data.interaction_count ?? 0) > 0 ||
+    data.intencao_usuario === "custom_message" ||
+    Boolean(data.style_intent || data.stylist_brief?.style_intent || styleMatchStatus);
   const excludedList = [
     ...(Array.isArray(data.exclude_handles) ? data.exclude_handles : []),
     ...(Array.isArray(b?.exclude_handles) ? b.exclude_handles : []),
@@ -2108,13 +2118,23 @@ function buildStylistConsultantPrompt(data: ValidateSizeRequest, language: strin
         ? "(full = full-body garment; balance proportion and occasion.)"
         : "(upper = tops; think bottoms (jeans, trousers…) for silhouette and color.)";
 
+  const openingRuleEs = isFollowUpChatTurn
+    ? "TURNO DE SEGUIMIENTO: NO repitas la talla recomendada, las medidas ni la frase 'Para el/la PRODUCTO, tu talla ideal es...' ni 'ya llevas esta prenda'. Responde directo y natural al pedido de estilo."
+    : 'OBLIGATORIO — primera frase de explicacao: debe ser exactamente del tipo: "Para el/la NOMBRE_DEL_PRODUCTO, tu talla ideal es TALLA" (elige "el" o "la" según el nombre) usando el nombre del producto del contexto y exactamente el valor tamanho_final (debe coincidir con la talla recomendada del contexto).\nOBLIGATORIO — texto tras esa primera frase: la siguiente frase debe dejar claro que el cliente ya lleva esa prenda (nombre del producto en contexto) y solo entonces sugerir 1–3 complementos de los CANDIDATOS.';
+  const openingRuleEn = isFollowUpChatTurn
+    ? "FOLLOW-UP TURN: Do NOT repeat the size recommendation, measurement breakdown, 'For PRODUCT_NAME, your ideal size is...', or 'You are already wearing...'. Answer the shopper's style request directly and naturally."
+    : 'MANDATORY — first sentence of explicacao: must follow exactly: "For PRODUCT_NAME, your ideal size is SIZE" using the product name from context and exactly tamanho_final (must match recommended size in context).\nMANDATORY — text after that first sentence: the next sentence must state clearly the shopper is already wearing that product (same name), then suggest 1–3 complements from CANDIDATES.';
+  const openingRulePt = isFollowUpChatTurn
+    ? "TURNO DE CONTINUAÇÃO: NÃO repita o tamanho recomendado, a análise de medidas, 'Para o/a PRODUTO, seu tamanho ideal é...' nem 'você já está vestindo...'. Responda de forma direta e natural ao pedido de estilo do cliente."
+    : 'OBRIGATÓRIO — primeira frase da explicacao: deve seguir exatamente o formato: "Para o/a NOME_DO_PRODUTO, seu tamanho ideal é TAMANHO" (use "o" ou "a" antes do nome, conforme for natural — ex.: "o Suéter …", "a Calça …") usando o nome do produto do contexto e exatamente tamanho_final (deve coincidir com o tamanho recomendado no contexto).\nOBRIGATÓRIO — texto após essa primeira frase: a seguinte frase deve deixar claro que o cliente já está com essa peça (nome do produto) e só então sugerir 1–3 complementos dos CANDIDATOS.';
+
   if (language === "es") {
-    return `El cliente escribió:\n"${msg}"\n\nPrenda que está probando: ${data.product_name || "producto actual"}\nCategoría (colección / silueta): ${data.categoria} ${catHintEs}\nTalla recomendada (contexto): ${data.tamanho_calculado_algoritmo}${storeContext}\n${genderCtx}${productCatalogContext}\n${chatHistoryText}${briefCtx}\nCANDIDATOS (solo puedes recomendar estos handles):\n${lines || "(vacío)"}\n\nTú decides la curación: elige los 1–3 handles que mejor respondan al mensaje (el orden de la lista no es ranking final).\n\nResponda como estilista ("tú", "para ti", "en tu caso"); explicacion clara — unas 5 a 7 frases cortas en total (incluida la primera obligatoria); evite superar ~850 caracteres.\nOBLIGATORIO — primera frase de explicacao: debe ser exactamente del tipo: "Para el/la NOMBRE_DEL_PRODUCTO, tu talla ideal es TALLA" (elige "el" o "la" según el nombre) usando el nombre del producto del contexto y exactamente el valor tamanho_final (debe coincidir con la talla recomendada del contexto).\nOBLIGATORIO — texto tras esa primera frase: la siguiente frase debe dejar claro que el cliente ya lleva esa prenda (nombre del producto en contexto) y solo entonces sugerir 1–3 complementos de los CANDIDATOS (ropa, calzado o accesorios de la lista); para calzado/accesorios invita a añadir al carrito.\nRespeta el perfil de género (ej.: perfil masculino — nunca menciones faldas/vestidos; sugiere vaqueros, pantalón de vestir, bermuda).\nREGLA DE COHERENCIA Y HONESTIDAD: solo recomienda prendas complementarias que realmente encajen con la prenda actual y con la intención de estilo solicitada (more_formal = sastrería/social, nunca sudadera/bermuda; more_casual = jeans/camiseta/casual, nunca traje/gala; other_style = estética distinta sin repetir handles excluidos). Si CANDIDATOS está vacío o el catálogo no tiene una opción realmente formal/casual compatible, dilo con honestidad y devuelve "suggested_products": [] (o si hay una opción marcada como closest_available, explica honestamente que es la alternativa más cercana disponible en la tienda). En el JSON, "suggested_products" solo puede contener handles exactos de CANDIDATOS.\nDevuelve JSON con tamanho_final, explicacao, coerencia, confianca y suggested_products.`;
+    return `El cliente escribió:\n"${msg}"\n\nPrenda que está probando: ${data.product_name || "producto actual"}\nCategoría (colección / silueta): ${data.categoria} ${catHintEs}\nTalla recomendada (contexto): ${data.tamanho_calculado_algoritmo}${storeContext}\n${genderCtx}${productCatalogContext}\n${chatHistoryText}${briefCtx}\nCANDIDATOS (solo puedes recomendar estos handles):\n${lines || "(vacío)"}\n\nTú decides la curación: elige los 1–3 handles que mejor respondan al mensaje (el orden de la lista no es ranking final).\n\nResponda como estilista ("tú", "para ti", "en tu caso"); explicacion clara — unas 3 a 5 frases cortas; evite superar ~650 caracteres.\n${openingRuleEs}\nRespeta el perfil de género (ej.: perfil masculino — nunca menciones faldas/vestidos; sugiere vaqueros, pantalón de vestir, bermuda).\nREGLA DE COHERENCIA Y HONESTIDAD: solo recomienda prendas complementarias que realmente encajen con la prenda actual y con la intención de estilo solicitada (more_formal = sastrería/social, nunca sudadera/bermuda; more_casual = jeans/camiseta/casual, nunca camisa de vestir/traje/gala; other_style = estética distinta sin repetir handles excluidos). Nunca llames a una prenda formal/estructurada (como un abrigo/sobretudo o blazer) "casual para el día a día". Si CANDIDATOS está vacío o la tienda tiene un catálogo más formal/estructurado (style_match_status=closest_available o no_match), dilo con honestidad y sugiere solo la alternativa más relajada que realmente exista (o devuelve "suggested_products": []). En el JSON, "suggested_products" solo puede contener handles exactos de CANDIDATOS.\nDevuelve JSON con tamanho_final, explicacao, coerencia, confianca y suggested_products.`;
   }
   if (language === "en") {
-    return `The shopper wrote:\n"${msg}"\n\nProduct: ${data.product_name || "current product"}\nCollection category (silhouette context): ${data.categoria} ${catHintEn}\nRecommended size (context): ${data.tamanho_calculado_algoritmo}${storeContext}\n${genderCtx}${productCatalogContext}\n${chatHistoryText}${briefCtx}\nCANDIDATES (you may ONLY recommend these handles):\n${lines || "(empty)"}\n\nYou own the curation: pick the 1–3 handles that best match the message (list order is not the final ranking).\n\nReply as a stylist ("you", "for you", "in your case"); keep explicacao clear — about 5–7 short sentences total (including the mandatory opening); stay under ~850 characters.\nMANDATORY — first sentence of explicacao: must follow exactly: "For PRODUCT_NAME, your ideal size is SIZE" using the product name from context and exactly tamanho_final (must match recommended size in context).\nMANDATORY — text after that first sentence: the next sentence must state clearly the shopper is already wearing that product (same name), then suggest 1–3 complements from CANDIDATES (apparel, footwear, or accessories on the list); for footwear/accessories nudge add to cart.\nRespect the gender profile (e.g. male profile — never mention skirts/dresses; suggest jeans, dress pants, bermuda shorts).\nCOHERENCE & HONESTY RULE: only recommend complementary garments that genuinely pair with the tried-on piece and match the requested style intent (more_formal = tailored/structured, never hoodies/shorts; more_casual = jeans/tees/everyday, never suits/gala; other_style = different aesthetic without repeating excluded handles). If CANDIDATES is empty or the store has no truly compatible formal/casual piece, say so honestly and return "suggested_products": [] (or if an item is tagged closest_available, explain honestly that it is the closest compatible option in the store). In JSON, "suggested_products" may ONLY use exact handles from CANDIDATES.\nReturn JSON with tamanho_final, explicacao, coerencia, confianca, suggested_products.`;
+    return `The shopper wrote:\n"${msg}"\n\nProduct: ${data.product_name || "current product"}\nCollection category (silhouette context): ${data.categoria} ${catHintEn}\nRecommended size (context): ${data.tamanho_calculado_algoritmo}${storeContext}\n${genderCtx}${productCatalogContext}\n${chatHistoryText}${briefCtx}\nCANDIDATES (you may ONLY recommend these handles):\n${lines || "(empty)"}\n\nYou own the curation: pick the 1–3 handles that best match the message (list order is not the final ranking).\n\nReply as a stylist ("you", "for you", "in your case"); keep explicacao clear — about 3–5 short sentences; stay under ~650 characters.\n${openingRuleEn}\nRespect the gender profile (e.g. male profile — never mention skirts/dresses; suggest jeans, dress pants, bermuda shorts).\nCOHERENCE & HONESTY RULE: only recommend complementary garments that genuinely pair with the tried-on piece and match the requested style intent (more_formal = tailored/structured, never hoodies/shorts; more_casual = jeans/tees/everyday, never dress/button-up shirts, suits, or gala; other_style = different aesthetic without repeating excluded handles). Never claim a structured/formal anchor piece (like an overcoat/sobretudo or blazer) is "perfect for casual everyday wear". If CANDIDATES is empty or the store leans more formal/structured (style_match_status=closest_available or no_match), be honest about the catalog and suggest ONLY the genuinely most relaxed option available (e.g., a sweater) or return "suggested_products": []. In JSON, "suggested_products" may ONLY use exact handles from CANDIDATES.\nReturn JSON with tamanho_final, explicacao, coerencia, confianca, suggested_products.`;
   }
-  return `O cliente escreveu:\n"${msg}"\n\nProduto: ${data.product_name || "produto atual"}\nCategoria (coleção / silhueta): ${data.categoria} ${catHintPt}\nTamanho recomendado (contexto): ${data.tamanho_calculado_algoritmo}${storeContext}\n${genderCtx}${productCatalogContext}\n${chatHistoryText}${briefCtx}\nCANDIDATOS (só pode recomendar estes handles):\n${lines || "(vazio)"}\n\nVocê faz a curadoria: escolha os 1–3 handles que melhor atendem ao pedido (a ordem da lista não é ranking final).\n\nResponda como estilista com tom pessoal ("você", "para você", "no seu caso"); explicacao clara — cerca de 5 a 7 frases curtas no total (incluindo a primeira obrigatória); evite ultrapassar ~850 caracteres.\nOBRIGATÓRIO — primeira frase da explicacao: deve seguir exatamente o formato: "Para o/a NOME_DO_PRODUTO, seu tamanho ideal é TAMANHO" (use "o" ou "a" antes do nome, conforme for natural — ex.: "o Suéter …", "a Calça …") usando o nome do produto do contexto e exatamente tamanho_final (deve coincidir com o tamanho recomendado no contexto).\nOBRIGATÓRIO — texto após essa primeira frase: a seguinte frase deve deixar claro que o cliente já está com essa peça (nome do produto) e só então sugerir 1–3 complementos dos CANDIDATOS (vestuário, calçado ou acessórios da lista); para calçado/acessório convide a adicionar ao carrinho.\nRespeite o perfil de género (ex.: perfil masculino — nunca mencione saias/vestidos; sugira calça jeans, alfaitarada, bermuda).\nREGRA DE COERÊNCIA E HONESTIDADE: recomende apenas peças complementares que realmente façam sentido com a peça provada e com a intenção de estilo pedida (more_formal = alfaiataria/social, nunca moletom/regata/bermuda; more_casual = jeans/camiseta/dia a dia, nunca terno/social formal; other_style = estética/silhueta/cor diferente, nunca repetindo handles excluídos). Se CANDIDATOS estiver vazio ou a loja não tiver nenhuma peça realmente formal/casual compatível, explique com honestidade que a loja não tem essa opção no momento e devolva "suggested_products": [] (se houver opção marcada como closest_available, diga com transparência que é a alternativa mais próxima disponível na loja). No JSON, "suggested_products" só pode usar handles exatos de CANDIDATOS.\nDevolva JSON com tamanho_final, explicacao, coerencia, confianca e suggested_products.`;
+  return `O cliente escreveu:\n"${msg}"\n\nProduto: ${data.product_name || "produto atual"}\nCategoria (coleção / silhueta): ${data.categoria} ${catHintPt}\nTamanho recomendado (contexto): ${data.tamanho_calculado_algoritmo}${storeContext}\n${genderCtx}${productCatalogContext}\n${chatHistoryText}${briefCtx}\nCANDIDATOS (só pode recomendar estes handles):\n${lines || "(vazio)"}\n\nVocê faz a curadoria: escolha os 1–3 handles que melhor atendem ao pedido (a ordem da lista não é ranking final).\n\nResponda como estilista com tom pessoal ("você", "para você", "no seu caso"); explicacao clara — cerca de 3 a 5 frases curtas; evite ultrapassar ~650 caracteres.\n${openingRulePt}\nRespeite o perfil de género (ex.: perfil masculino — nunca mencione saias/vestidos; sugira calça jeans, alfaitarada, bermuda).\nREGRA DE COERÊNCIA E HONESTIDADE: recomende apenas peças complementares que realmente façam sentido com a peça provada e com a intenção de estilo pedida (more_formal = alfaiataria/social, nunca moletom/regata/bermuda; more_casual = jeans/camiseta/dia a dia, nunca camisa social/de botão, terno ou gala; other_style = estética/silhueta/cor diferente, nunca repetindo handles excluídos). Nunca chame uma peça formal/estruturada (como sobretudo ou blazer) de "perfeita para o dia a dia casual". Se CANDIDATOS estiver vazio ou a loja tiver catálogo mais formal/estruturado (style_match_status=closest_available ou no_match), seja honesto sobre o catálogo e sugira apenas a opção mais descontraída que realmente existe (ex.: suéter) ou devolva "suggested_products": []. No JSON, "suggested_products" só pode usar handles exatos de CANDIDATOS.\nDevolva JSON com tamanho_final, explicacao, coerencia, confianca e suggested_products.`;
 }
 
 async function validateUserMessage(message: string, language: string): Promise<{ is_appropriate: boolean; response_message: string }> {

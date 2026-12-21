@@ -260,3 +260,51 @@ test("normalizeStyleIntent and classifyFormality handle free-text fallbacks", ()
   assert.equal(classifyFormality({ title: "Moletom Hoodie" }), "heavy_casual");
   assert.equal(classifyFormality({ title: "Calça Jeans" }), "casual");
 });
+
+test("more_casual in formal/structured catalog excludes button-up shirts (Camisa Maroni Preta) and keeps relaxed neutral options (Suéter Preto)", () => {
+  const maroniLikeCatalog = [
+    {
+      handle: "sueter-preto",
+      title: "Suéter Preto",
+      product_type: "Suéter",
+      tags: ["inverno", "masculino"],
+    },
+    {
+      handle: "camisa-maroni-preta",
+      title: "Camisa Maroni Preta",
+      product_type: "Camisa",
+      tags: ["masculino"],
+    },
+    {
+      handle: "calca-alfaiataria-preta",
+      title: "Calça Alfaiataria Preta",
+      product_type: "Calça",
+      tags: ["alfaiataria", "masculino"],
+    },
+  ];
+  assert.equal(classifyFormality(maroniLikeCatalog[1]), "formal");
+  assert.equal(classifyFormality(maroniLikeCatalog[0]), "neutral");
+
+  const res = rankStylistCandidatesWithStatus(maroniLikeCatalog, {
+    productName: "Sobretudo Maroni Preto",
+    collectionType: "outerwear",
+    styleIntent: "more_casual",
+    targetGender: "male",
+  });
+  const handles = res.candidates.map((c) => c.handle);
+  assert.equal(res.style_match_status, "closest_available");
+  assert.ok(handles.includes("sueter-preto"));
+  assert.ok(!handles.includes("camisa-maroni-preta"));
+  assert.ok(!handles.includes("calca-alfaiataria-preta"));
+});
+
+test("validate-size never repeats measurement/size block or mechanical product prefix on follow-up turns", () => {
+  const vsSrc = fs.readFileSync(
+    path.resolve(process.cwd(), "supabase/functions/validate-size/index.ts"),
+    "utf8"
+  );
+  assert.ok(!vsSrc.includes("const followedUp = authoritative"));
+  assert.ok(vsSrc.includes("if (firstConsultantTurn && pn && body && !bodyAcknowledgesTryOn(body, pn))"));
+  assert.ok(vsSrc.includes("FOLLOW-UP TURN: Do NOT repeat the size recommendation"));
+  assert.ok(vsSrc.includes("Never claim a structured/formal anchor piece"));
+});

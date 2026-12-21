@@ -193,6 +193,7 @@ export function verifyCatalogSearchSignature(params) {
   ].join("|");
 
   const stylistTailV2 = `${stylistTail}|price_band=${String(params.price_band || "")}|store_profile_source=${String(params.store_profile_source || "")}`;
+  const stylistTailV3 = `${stylistTailV2}|style_intent=${String(params.style_intent || "")}`;
 
   const canonicalBase = [
     `collection_handles=${String(params.collection_handles || "")}`,
@@ -209,13 +210,16 @@ export function verifyCatalogSearchSignature(params) {
 
   const canonicalStylist = `${canonicalBase}|${stylistTail}`;
   const canonicalStylistV2 = `${canonicalBase}|${stylistTailV2}`;
+  const canonicalStylistV3 = `${canonicalBase}|${stylistTailV3}`;
   const expectedBase = hmacHex(secret, canonicalBase);
   const expectedStylist = hmacHex(secret, canonicalStylist);
   const expectedStylistV2 = hmacHex(secret, canonicalStylistV2);
+  const expectedStylistV3 = hmacHex(secret, canonicalStylistV3);
   if (
     !timingSafeEqual(expectedBase, signature) &&
     !timingSafeEqual(expectedStylist, signature) &&
-    !timingSafeEqual(expectedStylistV2, signature)
+    !timingSafeEqual(expectedStylistV2, signature) &&
+    !timingSafeEqual(expectedStylistV3, signature)
   ) {
     return { ok: false, reason: "bad_signature" };
   }

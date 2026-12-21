@@ -2,7 +2,11 @@
  * Filtros pós-busca do consultor (parâmetros assinados pelo widget).
  */
 
-import { scoreCandidatesForOutfit } from "./widget-outfit-score.server.js";
+import {
+  scoreCandidatesForOutfit,
+  rankStylistCandidatesWithStatus,
+  normalizeStyleIntent,
+} from "./widget-outfit-score.server.js";
 
 const FEMALE_ONLY =
   /\b(saia|skirt|vestido|dress|maxi dress|midi skirt|falda|vestid)\b/i;
@@ -58,3 +62,9 @@ export function filterCandidatesByStylistParams(candidates, params = {}) {
 export function scoreCandidatesForStylist(candidates, params = {}) {
   return scoreCandidatesForOutfit(candidates, params);
 }
+
+export function rankCandidatesForStylist(candidates, params = {}) {
+  return rankStylistCandidatesWithStatus(candidates, params);
+}
+
+export { normalizeStyleIntent };

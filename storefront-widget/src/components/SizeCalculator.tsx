@@ -1,8 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { User, Ruler, Weight } from 'lucide-react';
 import { widgetTranslations, type WidgetTranslationKey } from '../locales/widget-translations';
 import { MANNEQUIN_URLS_FEMALE, MANNEQUIN_URLS_MALE, preloadMannequinsForGender } from '../utils/mannequinAssets';
+import { contrastTextOnHex } from '../utils/contrastText';
 import { assessAgeGate } from '../measurement/ageGate';
 import { BODY_TYPE_PROFILES, FIT_PREFERENCE_FACTORS } from '../measurement/bodyProfile';
 
@@ -10,9 +10,9 @@ interface SizeCalculatorProps {
   onComplete: (data: SizeCalculatorData) => void;
   /** Rodapé sem «Voltar»; navegação fica a cargo do embed (ex. botão flutuante). */
   onBack?: () => void;
-  /** Se definido, mostra o link «Continuar sem foto» abaixo do CTA principal. */
+  /** Se definido, mostra o botão secundário «Continuar sem foto» abaixo do CTA principal. */
   onContinueWithoutPhoto?: (data: SizeCalculatorData) => void;
-  /** Layout hero: rodapé com botão branco (texto primário) e link branco. */
+  /** Layout hero: mantém prop por compatibilidade; o tema Apple HIG Light usa superfícies foscas claras com contraste automático. */
   heroFooterCTAs?: boolean;
   primaryColor?: string;
   defaultGender?: 'male' | 'female' | 'unisex';
@@ -57,16 +57,16 @@ const fitOptions = [
 const bodyTypeEase = [0.22, 1, 0.36, 1] as const;
 
 const bodyTypeGalleryMotion = {
-  initial: { opacity: 0, y: 10 },
+  initial: { opacity: 0, y: 8 },
   animate: {
     opacity: 1,
     y: 0,
-    transition: { duration: 0.32, ease: bodyTypeEase },
+    transition: { duration: 0.2, ease: bodyTypeEase },
   },
   exit: {
     opacity: 0,
-    y: -8,
-    transition: { duration: 0.22, ease: bodyTypeEase },
+    y: -6,
+    transition: { duration: 0.16, ease: bodyTypeEase },
   },
 };
 
@@ -91,8 +91,8 @@ export function SizeCalculator({
   const weightInputRef = useRef<HTMLInputElement>(null);
 
   const t = (key: WidgetTranslationKey) => widgetTranslations[language][key] || widgetTranslations.en[key] || key;
-  const accentColor =
-    (primaryColor && String(primaryColor).trim()) || '#810707';
+  const accentColor = (primaryColor && String(primaryColor).trim()) || '#1D1D1F';
+  const accentContrast = contrastTextOnHex(accentColor);
   const bodyTypes = gender === 'male' ? bodyTypesMale : bodyTypesFemale;
 
   useEffect(() => {
@@ -109,8 +109,8 @@ export function SizeCalculator({
       const id = window.requestIdleCallback(() => preloadMannequinsForGender(other), { timeout: 2000 });
       return () => window.cancelIdleCallback(id);
     }
-    const t = window.setTimeout(() => preloadMannequinsForGender(other), 350);
-    return () => clearTimeout(t);
+    const timer = window.setTimeout(() => preloadMannequinsForGender(other), 350);
+    return () => clearTimeout(timer);
   }, [gender, forcedGender]);
 
   const getValidatedData = (): SizeCalculatorData | null => {
@@ -169,336 +169,344 @@ export function SizeCalculator({
     if (data) onContinueWithoutPhoto(data);
   };
 
-  const selectedMannequinOutline = heroFooterCTAs
-    ? { borderColor: '#ffffff', boxShadow: '0 0 0 2px #ffffff' }
-    : { borderColor: accentColor, boxShadow: `0 0 0 2px ${accentColor}` };
+  const selectedMannequinOutline = {
+    borderColor: accentColor,
+    boxShadow: `0 0 0 2px ${accentColor}`,
+  };
+
+  const isSubmitDisabled = !height || !weight || bodyTypeIndex === null;
+
+  const inputFocus = (e: React.FocusEvent<HTMLInputElement>) => {
+    e.target.style.backgroundColor = '#FFFFFF';
+    e.target.style.borderColor = accentColor;
+    e.target.style.boxShadow = `0 0 0 3px ${accentColor}26`;
+  };
+
+  const inputBlur = (e: React.FocusEvent<HTMLInputElement>) => {
+    e.target.style.backgroundColor = '#F5F5F7';
+    e.target.style.borderColor = 'rgba(0, 0, 0, 0.08)';
+    e.target.style.boxShadow = 'none';
+  };
+
+  const surfaceClass = heroFooterCTAs
+    ? 'omafit-hero-glass mx-auto w-full max-w-2xl rounded-[24px] border border-white/55 bg-white/85 p-4 sm:p-6 shadow-[0_16px_40px_-14px_rgba(0,0,0,0.14)] backdrop-blur-[22px]'
+    : 'omafit-apple-card mx-auto w-full max-w-2xl rounded-[22px] border border-black/[0.08] bg-white p-4 sm:p-6 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.08)]';
 
   return (
-    <div className="flex flex-col h-full min-h-0">
-      <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-2.5">
-        <h2 className="text-lg font-bold text-gray-900 mb-2">{t('sizeCalculatorTitle')}</h2>
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2 sm:px-4 sm:py-3">
+        <div className={surfaceClass}>
+          <h2 className="mb-4 text-lg font-semibold tracking-[-0.025em] text-[#1D1D1F] sm:text-xl">
+            {t('sizeCalculatorTitle')}
+          </h2>
 
-        <div className="space-y-2.5">
-          {!forcedGender && (
-            <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1.5">{t('genderLabel')}</label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  onClick={() => {
-                    setGender('female');
-                    setBodyTypeIndex(null);
-                  }}
-                  style={gender === 'female' ? { backgroundColor: accentColor } : {}}
-                  className={`py-1.5 px-3 text-sm rounded-lg font-medium transition-colors ${
-                    gender === 'female'
-                      ? 'text-white'
-                      : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                  }`}
-                >
-                  {t('female')}
-                </button>
-                <button
-                  onClick={() => {
-                    setGender('male');
-                    setBodyTypeIndex(null);
-                  }}
-                  style={gender === 'male' ? { backgroundColor: accentColor } : {}}
-                  className={`py-1.5 px-3 text-sm rounded-lg font-medium transition-colors ${
-                    gender === 'male'
-                      ? 'text-white'
-                      : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                  }`}
-                >
-                  {t('male')}
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              <div className="min-w-0">
-                <label className="block text-xs font-medium text-gray-700 mb-1 flex items-center gap-1.5 truncate">
-                  <Ruler className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{t('heightLabel')}</span>
+          <div className="space-y-4">
+            {!forcedGender && (
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-[#6E6E73]">
+                  {t('genderLabel')}
                 </label>
-                <input
-                  type="number"
-                  value={height}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    setHeight(value);
-                    if (value.length === 3) {
-                      weightInputRef.current?.focus();
-                    }
-                  }}
-                  placeholder={t('heightPlaceholder')}
-                  style={{ outline: 'none' }}
-                  onFocus={(e) => {
-                    e.target.style.borderColor = accentColor;
-                    e.target.style.boxShadow = `0 0 0 2px ${accentColor}33`;
-                  }}
-                  onBlur={(e) => {
-                    e.target.style.borderColor = '#d1d5db';
-                    e.target.style.boxShadow = 'none';
-                  }}
-                  className="w-full px-2.5 py-1.5 text-sm border border-gray-300 rounded-lg transition-all"
-                />
-              </div>
-
-              <div className="min-w-0">
-                <label className="block text-xs font-medium text-gray-700 mb-1 flex items-center gap-1.5 truncate">
-                  <Weight className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{t('weightLabel')}</span>
-                </label>
-                <input
-                  ref={weightInputRef}
-                  type="number"
-                  value={weight}
-                  onChange={(e) => setWeight(e.target.value)}
-                  placeholder={t('weightPlaceholder')}
-                  style={{ outline: 'none' }}
-                  onFocus={(e) => {
-                    e.target.style.borderColor = accentColor;
-                    e.target.style.boxShadow = `0 0 0 2px ${accentColor}33`;
-                  }}
-                  onBlur={(e) => {
-                    e.target.style.borderColor = '#d1d5db';
-                    e.target.style.boxShadow = 'none';
-                  }}
-                  className="w-full px-2.5 py-1.5 text-sm border border-gray-300 rounded-lg transition-all"
-                />
-              </div>
-
-              <div className="col-span-2 sm:col-span-1 min-w-0">
-                <label className="block text-xs font-medium text-gray-700 mb-1 truncate">{t('ageLabel')}</label>
-                <input
-                  type="number"
-                  min={18}
-                  max={100}
-                  value={age}
-                  onChange={(e) => setAge(e.target.value)}
-                  placeholder={t('agePlaceholder')}
-                  className="w-full px-2.5 py-1.5 text-sm border border-gray-300 rounded-lg"
-                />
-              </div>
-            </div>
-            <label className="mt-1.5 flex items-start gap-2 text-xs leading-snug text-gray-700">
-              <input
-                type="checkbox"
-                checked={confirmedAdult}
-                onChange={(e) => setConfirmedAdult(e.target.checked)}
-                className="mt-0.5 shrink-0"
-              />
-              <span>{t('confirmAdult')}</span>
-            </label>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1.5 flex items-center gap-1.5">
-              <User className="w-4 h-4" />
-              {t('bodyTypeQuestion')}
-            </label>
-            <div className="relative overflow-hidden">
-              <AnimatePresence mode="wait" initial={false}>
-                <motion.div
-                  key={gender}
-                  className="flex flex-col gap-2"
-                  variants={bodyTypeGalleryMotion}
-                  initial="initial"
-                  animate="animate"
-                  exit="exit"
+                <div
+                  className="omafit-apple-segmented grid grid-cols-2 gap-1 rounded-[14px] p-[3px]"
+                  style={{ backgroundColor: 'rgba(118, 118, 128, 0.12)' }}
+                  role="radiogroup"
+                  aria-label={t('genderLabel')}
                 >
-                  {/* Mobile: Primeira linha com 3 imagens */}
-                  <div className="grid grid-cols-3 gap-2 md:hidden">
-                    {bodyTypes.slice(0, 3).map((type, index) => (
-                      <button
-                        key={`${gender}-${index}`}
-                        type="button"
-                        onClick={() => setBodyTypeIndex(index)}
-                        style={bodyTypeIndex === index ? selectedMannequinOutline : {}}
-                        className={`relative aspect-[3/4] rounded-lg overflow-hidden border-2 transition-all ${
-                          bodyTypeIndex === index
-                            ? ''
-                            : 'border-gray-200 hover:border-gray-300'
-                        }`}
-                      >
-                        <motion.img
-                          src={type.image}
-                          alt={t(type.labelKey as WidgetTranslationKey)}
-                          className="h-full w-full object-cover object-top"
-                          width={240}
-                          height={320}
-                          loading="eager"
-                          decoding="async"
-                          fetchPriority={index < 2 ? 'high' : 'auto'}
-                          initial={false}
-                        />
-                      </button>
-                    ))}
-                  </div>
-                  {/* Mobile: Segunda linha com 2 imagens centralizadas entre as lacunas */}
-                  <div
-                    className="flex justify-center gap-2 md:hidden"
-                    style={{ marginLeft: 'calc((100% / 3 + 0.5rem) / 2)', marginRight: 'calc((100% / 3 + 0.5rem) / 2)' }}
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={gender === 'female'}
+                    onClick={() => {
+                      setGender('female');
+                      setBodyTypeIndex(null);
+                    }}
+                    className={`rounded-[11px] px-3 py-2 text-sm transition-all duration-200 ${
+                      gender === 'female'
+                        ? 'bg-white font-semibold text-[#1D1D1F] shadow-[0_2px_8px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04)]'
+                        : 'font-medium text-[#6E6E73] hover:text-[#1D1D1F]'
+                    }`}
+                    style={{ transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)' }}
                   >
-                    {bodyTypes.slice(3, 5).map((type, index) => (
-                      <button
-                        key={`${gender}-${index + 3}`}
-                        type="button"
-                        onClick={() => setBodyTypeIndex(index + 3)}
-                        style={{
-                          width: 'calc(50% - 0.25rem)',
-                          ...(bodyTypeIndex === index + 3 ? selectedMannequinOutline : {}),
-                        }}
-                        className={`relative aspect-[3/4] rounded-lg overflow-hidden border-2 transition-all ${
-                          bodyTypeIndex === index + 3
-                            ? ''
-                            : 'border-gray-200 hover:border-gray-300'
-                        }`}
-                      >
-                        <motion.img
-                          src={type.image}
-                          alt={t(type.labelKey as WidgetTranslationKey)}
-                          className="w-full h-full object-cover object-top"
-                          loading="lazy"
-                          decoding="async"
-                          initial={{ opacity: 0.85, scale: 1.02 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-                        />
-                      </button>
-                    ))}
-                  </div>
-                  {/* Desktop: Todas as 5 imagens em uma linha */}
-                  <div className="hidden md:grid grid-cols-5 gap-2">
-                    {bodyTypes.map((type, index) => (
-                      <button
-                        key={`${gender}-d-${index}`}
-                        type="button"
-                        onClick={() => setBodyTypeIndex(index)}
-                        style={bodyTypeIndex === index ? selectedMannequinOutline : {}}
-                        className={`relative aspect-[3/4] rounded-lg overflow-hidden border-2 transition-all ${
-                          bodyTypeIndex === index
-                            ? ''
-                            : 'border-gray-200 hover:border-gray-300'
-                        }`}
-                      >
-                        <motion.img
-                          src={type.image}
-                          alt={t(type.labelKey as WidgetTranslationKey)}
-                          className="h-full w-full object-cover object-top"
-                          width={240}
-                          height={320}
-                          loading={index < 3 ? 'eager' : 'lazy'}
-                          decoding="async"
-                          fetchPriority={index === 0 ? 'high' : index < 3 ? 'auto' : 'low'}
-                          initial={false}
-                        />
-                      </button>
-                    ))}
-                  </div>
-                </motion.div>
-              </AnimatePresence>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-gray-700 mb-2">
-              {t('fitPreferenceLabel')}
-            </label>
-            <div className={heroFooterCTAs ? 'rounded-2xl border border-white px-3 py-2' : 'px-2'}>
-              {/* Slider Container */}
-              <div className="relative">
-                {/* Linha do slider */}
-                <div className="absolute top-1/2 left-0 right-0 h-1 bg-gray-200 rounded-full -translate-y-1/2" />
-
-                {/* Barra de progresso */}
-                <motion.div
-                  className="omafit-fit-slider-fill absolute top-1/2 left-0 h-1 rounded-full -translate-y-1/2 transition-all duration-300"
-                  style={{
-                    backgroundColor: accentColor,
-                    width: `${fitIndex * 50}%`,
-                  }}
-                />
-
-                {/* Pontos clicáveis */}
-                <div className="relative flex justify-between items-center">
-                  {fitOptions.map((option, index) => (
-                    <button
-                      key={index}
-                      onClick={() => setFitIndex(index)}
-                      className="flex flex-col items-center gap-2 z-10"
-                      type="button"
-                    >
-                      {/* Círculo do ponto */}
-                      <motion.div
-                        layout
-                        className={`${
-                          fitIndex === index ? 'omafit-fit-slider-dot-active ' : ''
-                        }w-6 h-6 rounded-full transition-all duration-300 ${
-                          heroFooterCTAs
-                            ? fitIndex === index
-                              ? 'border-2 border-white shadow-lg scale-110'
-                              : 'border-2 border-white/75 bg-white/15 hover:scale-105 hover:border-white'
-                            : fitIndex === index
-                              ? 'border-4 border-white shadow-lg scale-110'
-                              : 'border-4 border-gray-300 bg-white hover:scale-105'
-                        }`}
-                        style={fitIndex === index ? { backgroundColor: accentColor } : {}}
-                      />
-                      {/* Label */}
-                      <span
-                        className={`text-sm font-medium transition-colors ${
-                          fitIndex === index ? 'text-gray-900' : 'text-gray-500'
-                        }`}
-                      >
-                        {t(option.labelKey as WidgetTranslationKey)}
-                      </span>
-                    </button>
-                  ))}
+                    {t('female')}
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={gender === 'male'}
+                    onClick={() => {
+                      setGender('male');
+                      setBodyTypeIndex(null);
+                    }}
+                    className={`rounded-[11px] px-3 py-2 text-sm transition-all duration-200 ${
+                      gender === 'male'
+                        ? 'bg-white font-semibold text-[#1D1D1F] shadow-[0_2px_8px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04)]'
+                        : 'font-medium text-[#6E6E73] hover:text-[#1D1D1F]'
+                    }`}
+                    style={{ transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)' }}
+                  >
+                    {t('male')}
+                  </button>
                 </div>
               </div>
+            )}
+
+            <div>
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                <div className="min-w-0">
+                  <label className="mb-1.5 flex items-center gap-1.5 truncate text-xs font-medium text-[#6E6E73]">
+                    <span className="truncate">{t('heightLabel')}</span>
+                  </label>
+                  <input
+                    type="number"
+                    value={height}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setHeight(value);
+                      if (value.length === 3) {
+                        weightInputRef.current?.focus();
+                      }
+                    }}
+                    placeholder={t('heightPlaceholder')}
+                    style={{
+                      outline: 'none',
+                      backgroundColor: '#F5F5F7',
+                      borderColor: 'rgba(0, 0, 0, 0.08)',
+                    }}
+                    onFocus={inputFocus}
+                    onBlur={inputBlur}
+                    className="omafit-apple-input w-full rounded-2xl border px-3.5 py-2.5 text-sm text-[#1D1D1F] placeholder:text-[#86868B] transition-all duration-200"
+                  />
+                </div>
+
+                <div className="min-w-0">
+                  <label className="mb-1.5 flex items-center gap-1.5 truncate text-xs font-medium text-[#6E6E73]">
+                    <span className="truncate">{t('weightLabel')}</span>
+                  </label>
+                  <input
+                    ref={weightInputRef}
+                    type="number"
+                    value={weight}
+                    onChange={(e) => setWeight(e.target.value)}
+                    placeholder={t('weightPlaceholder')}
+                    style={{
+                      outline: 'none',
+                      backgroundColor: '#F5F5F7',
+                      borderColor: 'rgba(0, 0, 0, 0.08)',
+                    }}
+                    onFocus={inputFocus}
+                    onBlur={inputBlur}
+                    className="omafit-apple-input w-full rounded-2xl border px-3.5 py-2.5 text-sm text-[#1D1D1F] placeholder:text-[#86868B] transition-all duration-200"
+                  />
+                </div>
+
+                <div className="col-span-2 min-w-0 sm:col-span-1">
+                  <label className="mb-1.5 block truncate text-xs font-medium text-[#6E6E73]">
+                    {t('ageLabel')}
+                  </label>
+                  <input
+                    type="number"
+                    min={18}
+                    max={100}
+                    value={age}
+                    onChange={(e) => setAge(e.target.value)}
+                    placeholder={t('agePlaceholder')}
+                    style={{
+                      outline: 'none',
+                      backgroundColor: '#F5F5F7',
+                      borderColor: 'rgba(0, 0, 0, 0.08)',
+                    }}
+                    onFocus={inputFocus}
+                    onBlur={inputBlur}
+                    className="omafit-apple-input w-full rounded-2xl border px-3.5 py-2.5 text-sm text-[#1D1D1F] placeholder:text-[#86868B] transition-all duration-200"
+                  />
+                </div>
+              </div>
+              <label className="mt-2.5 flex cursor-pointer select-none items-start gap-2 text-xs leading-snug text-[#6E6E73]">
+                <input
+                  type="checkbox"
+                  checked={confirmedAdult}
+                  onChange={(e) => setConfirmedAdult(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-black/20"
+                  style={{ accentColor }}
+                />
+                <span>{t('confirmAdult')}</span>
+              </label>
+            </div>
+
+            <div>
+              <label className="mb-2 flex items-center gap-1.5 text-xs font-medium text-[#6E6E73]">
+                {t('bodyTypeQuestion')}
+              </label>
+              <div className="relative overflow-hidden p-0.5">
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div
+                    key={gender}
+                    className="flex flex-col gap-2"
+                    variants={bodyTypeGalleryMotion}
+                    initial="initial"
+                    animate="animate"
+                    exit="exit"
+                  >
+                    {/* Mobile: Primeira linha com 3 imagens */}
+                    <div className="grid grid-cols-3 gap-2 md:hidden">
+                      {bodyTypes.slice(0, 3).map((type, index) => (
+                        <button
+                          key={`${gender}-${index}`}
+                          type="button"
+                          onClick={() => setBodyTypeIndex(index)}
+                          style={bodyTypeIndex === index ? selectedMannequinOutline : {}}
+                          className={`relative aspect-[3/4] overflow-hidden rounded-[16px] border bg-[#F5F5F7] transition-all duration-200 ${
+                            bodyTypeIndex === index
+                              ? 'scale-[1.01]'
+                              : 'border-black/[0.08] hover:border-black/20'
+                          }`}
+                        >
+                          <motion.img
+                            src={type.image}
+                            alt={t(type.labelKey as WidgetTranslationKey)}
+                            className="h-full w-full object-cover object-top"
+                            width={240}
+                            height={320}
+                            loading="eager"
+                            decoding="async"
+                            fetchPriority={index < 2 ? 'high' : 'auto'}
+                            initial={false}
+                          />
+                        </button>
+                      ))}
+                    </div>
+                    {/* Mobile: Segunda linha com 2 imagens centralizadas */}
+                    <div
+                      className="flex justify-center gap-2 md:hidden"
+                      style={{ marginLeft: 'calc((100% / 3 + 0.5rem) / 2)', marginRight: 'calc((100% / 3 + 0.5rem) / 2)' }}
+                    >
+                      {bodyTypes.slice(3, 5).map((type, index) => (
+                        <button
+                          key={`${gender}-${index + 3}`}
+                          type="button"
+                          onClick={() => setBodyTypeIndex(index + 3)}
+                          style={{
+                            width: 'calc(50% - 0.25rem)',
+                            ...(bodyTypeIndex === index + 3 ? selectedMannequinOutline : {}),
+                          }}
+                          className={`relative aspect-[3/4] overflow-hidden rounded-[16px] border bg-[#F5F5F7] transition-all duration-200 ${
+                            bodyTypeIndex === index + 3
+                              ? 'scale-[1.01]'
+                              : 'border-black/[0.08] hover:border-black/20'
+                          }`}
+                        >
+                          <motion.img
+                            src={type.image}
+                            alt={t(type.labelKey as WidgetTranslationKey)}
+                            className="h-full w-full object-cover object-top"
+                            loading="lazy"
+                            decoding="async"
+                            initial={{ opacity: 0.9, scale: 1.01 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            transition={{ duration: 0.2, ease: bodyTypeEase }}
+                          />
+                        </button>
+                      ))}
+                    </div>
+                    {/* Desktop: Todas as 5 imagens em uma linha */}
+                    <div className="hidden grid-cols-5 gap-2.5 md:grid">
+                      {bodyTypes.map((type, index) => (
+                        <button
+                          key={`${gender}-d-${index}`}
+                          type="button"
+                          onClick={() => setBodyTypeIndex(index)}
+                          style={bodyTypeIndex === index ? selectedMannequinOutline : {}}
+                          className={`relative aspect-[3/4] overflow-hidden rounded-[16px] border bg-[#F5F5F7] transition-all duration-200 ${
+                            bodyTypeIndex === index
+                              ? 'scale-[1.01]'
+                              : 'border-black/[0.08] hover:border-black/20'
+                          }`}
+                        >
+                          <motion.img
+                            src={type.image}
+                            alt={t(type.labelKey as WidgetTranslationKey)}
+                            className="h-full w-full object-cover object-top"
+                            width={240}
+                            height={320}
+                            loading={index < 3 ? 'eager' : 'lazy'}
+                            decoding="async"
+                            fetchPriority={index === 0 ? 'high' : index < 3 ? 'auto' : 'low'}
+                            initial={false}
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  </motion.div>
+                </AnimatePresence>
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-[#6E6E73]">
+                {t('fitPreferenceLabel')}
+              </label>
+              <div
+                className="omafit-apple-segmented grid grid-cols-3 gap-1 rounded-[14px] p-[3px]"
+                style={{ backgroundColor: 'rgba(118, 118, 128, 0.12)' }}
+                role="radiogroup"
+                aria-label={t('fitPreferenceLabel')}
+              >
+                {fitOptions.map((option, index) => (
+                  <button
+                    key={option.labelKey}
+                    type="button"
+                    role="radio"
+                    aria-checked={fitIndex === index}
+                    onClick={() => setFitIndex(index)}
+                    className={`rounded-[11px] px-2 py-2 text-xs sm:text-sm transition-all duration-200 ${
+                      fitIndex === index
+                        ? 'bg-white font-semibold text-[#1D1D1F] shadow-[0_2px_8px_rgba(0,0,0,0.08),0_1px_2px_rgba(0,0,0,0.04)]'
+                        : 'font-medium text-[#6E6E73] hover:text-[#1D1D1F]'
+                    }`}
+                    style={{ transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)' }}
+                  >
+                    {t(option.labelKey as WidgetTranslationKey)}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
-        </div>
-      </div>
 
-      <div className="shrink-0 border-t border-gray-200 px-4 py-2.5 flex flex-col items-stretch w-full max-w-sm mx-auto gap-2">
-        <button
-          type="button"
-          onClick={handleContinueToPhoto}
-          disabled={!height || !weight || bodyTypeIndex === null}
-          style={
-            heroFooterCTAs
-              ? undefined
-              : !height || !weight || bodyTypeIndex === null
-                ? {}
-                : { backgroundColor: accentColor }
-          }
-          className={`w-full py-2 px-4 rounded-lg transition-all font-medium disabled:cursor-not-allowed ${
-            heroFooterCTAs
-              ? 'omafit-hero-calculator-primary-cta border border-white/95 shadow-sm hover:opacity-95 disabled:border-white/35'
-              : !height || !weight || bodyTypeIndex === null
-                ? 'text-white disabled:bg-gray-300'
-                : 'text-white hover:opacity-90 disabled:bg-gray-300'
-          }`}
-        >
-          {t('continueToPhotoSubmit')}
-        </button>
-        {onContinueWithoutPhoto && (
-          <button
-            type="button"
-            onClick={handleContinueWithoutPhotoClick}
-            disabled={!height || !weight || bodyTypeIndex === null}
-            className={`w-full text-sm font-medium underline underline-offset-2 disabled:opacity-50 disabled:cursor-not-allowed bg-transparent border-0 cursor-pointer ${
-              heroFooterCTAs ? 'omafit-hero-calculator-skip-link' : ''
-            }`}
-            style={heroFooterCTAs ? undefined : { color: accentColor }}
-          >
-            {t('continueWithoutPhotoLink')}
-          </button>
-        )}
+          <div className="mt-5 flex flex-col items-stretch gap-2.5 border-t border-black/[0.08] pt-4">
+            <button
+              type="button"
+              onClick={handleContinueToPhoto}
+              disabled={isSubmitDisabled}
+              style={
+                isSubmitDisabled
+                  ? { backgroundColor: 'rgba(0, 0, 0, 0.08)', color: '#86868B' }
+                  : {
+                      backgroundColor: accentColor,
+                      color: accentContrast,
+                      transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                    }
+              }
+              className="omafit-apple-cta-primary flex h-12 w-full items-center justify-center rounded-full px-6 text-[15px] font-semibold shadow-sm transition-all duration-200 hover:brightness-95 active:scale-[0.99] disabled:cursor-not-allowed disabled:shadow-none disabled:hover:brightness-100"
+            >
+              {t('continueToPhotoSubmit')}
+            </button>
+            {onContinueWithoutPhoto && (
+              <button
+                type="button"
+                onClick={handleContinueWithoutPhotoClick}
+                disabled={isSubmitDisabled}
+                style={{
+                  backgroundColor: 'rgba(0, 0, 0, 0.06)',
+                  color: '#1D1D1F',
+                  transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                }}
+                className="omafit-apple-cta-secondary flex h-10 w-full items-center justify-center rounded-full px-5 text-sm font-medium transition-all duration-200 hover:bg-black/10 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                {t('continueWithoutPhotoLink')}
+              </button>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

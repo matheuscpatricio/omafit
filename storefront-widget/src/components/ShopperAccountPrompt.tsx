@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { contrastTextOnHex } from '../utils/contrastText';
 import {
   buildShopperAccountConsents,
   buildShopperOAuthPopupUrl,
@@ -117,7 +118,7 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
     email: true,
   });
   const [email, setEmail] = useState('');
-  const [agenticShare, setAgenticShare] = useState(false); // Unchecked by default (AC-2)
+  const agenticShare = false; // Agentic sharing stays off without explicit opt-in
   const [savedEmailMasked, setSavedEmailMasked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -284,15 +285,17 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
 
   const hasSocial = providers.google || providers.apple;
 
+  const saveFg = contrastTextOnHex(primaryColor || '#1D1D1F');
+
   return (
     <div
-      className="omafit-shopper-account-card mt-4 mx-auto w-full max-w-md rounded-xl border border-gray-200 bg-white p-4 text-left shadow-sm"
+      className="omafit-shopper-account-card mx-auto mt-4 w-full max-w-md rounded-[22px] border border-black/[0.08] bg-white/95 p-5 text-left shadow-[0_12px_32px_-12px_rgba(0,0,0,0.08)] backdrop-blur-md"
       data-testid="shopper-account-prompt"
     >
-      <div className="space-y-3">
+      <div className="space-y-3.5">
         <div>
-          <h4 className="text-sm font-semibold text-gray-900">{c.title}</h4>
-          <p className="text-xs text-gray-600 mt-0.5">{c.subtitle}</p>
+          <h4 className="text-[15px] font-semibold tracking-[-0.025em] text-[#1D1D1F]">{c.title}</h4>
+          <p className="mt-1 text-xs leading-relaxed text-[#6E6E73]">{c.subtitle}</p>
         </div>
 
         {hasSocial ? (
@@ -302,7 +305,7 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
                 type="button"
                 disabled={busy}
                 onClick={() => handleOAuthPopup('google')}
-                className="omafit-shopper-oauth-google flex w-full items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-gray-800 hover:bg-gray-50 disabled:opacity-60"
+                className="omafit-shopper-oauth-google flex h-11 w-full items-center justify-center gap-2 rounded-full border border-black/[0.1] bg-white px-4 text-xs font-semibold text-[#1D1D1F] shadow-sm transition-all duration-200 hover:bg-[#F5F5F7] disabled:opacity-60"
                 data-testid="shopper-oauth-google"
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
@@ -319,7 +322,7 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
                 type="button"
                 disabled={busy}
                 onClick={() => handleOAuthPopup('apple')}
-                className="omafit-shopper-oauth-apple flex w-full items-center justify-center gap-2 rounded-lg bg-black px-3 py-2 text-xs font-semibold text-white hover:bg-gray-900 disabled:opacity-60"
+                className="omafit-shopper-oauth-apple flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#1D1D1F] px-4 text-xs font-semibold text-white transition-all duration-200 hover:bg-black disabled:opacity-60"
                 data-testid="shopper-oauth-apple"
               >
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -332,10 +335,10 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
         ) : null}
 
         {hasSocial ? (
-          <div className="flex items-center gap-2">
-            <div className="h-px flex-1 bg-gray-200" />
-            <span className="text-[11px] text-gray-500">{c.orEmail}</span>
-            <div className="h-px flex-1 bg-gray-200" />
+          <div className="flex items-center gap-2.5">
+            <div className="h-px flex-1 bg-black/[0.08]" />
+            <span className="text-[11px] font-medium text-[#6E6E73]">{c.orEmail}</span>
+            <div className="h-px flex-1 bg-black/[0.08]" />
           </div>
         ) : null}
 
@@ -348,36 +351,24 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
               onChange={(e) => setEmail(e.target.value)}
               placeholder={c.emailPlaceholder}
               disabled={busy}
-              className="omafit-shopper-email-input flex-1 min-w-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-gray-500 focus:outline-none"
+              className="omafit-shopper-email-input min-w-0 flex-1 rounded-2xl border border-black/[0.08] bg-[#F5F5F7] px-3.5 py-2.5 text-sm text-[#1D1D1F] placeholder:text-[#86868B] transition-all duration-200 focus:border-black/25 focus:bg-white focus:outline-none"
             />
             <button
               type="submit"
               disabled={busy}
-              className="shrink-0 rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:opacity-60"
-              style={{ backgroundColor: primaryColor }}
+              className="shrink-0 rounded-full px-5 py-2.5 text-xs font-semibold transition-all duration-200 hover:brightness-95 disabled:opacity-60"
+              style={{ backgroundColor: primaryColor, color: saveFg }}
             >
               {busy ? c.saving : c.saveEmail}
             </button>
           </div>
 
-          <label className="flex items-start gap-2 text-xs text-gray-700 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={agenticShare}
-              onChange={(e) => setAgenticShare(e.target.checked)}
-              disabled={busy}
-              className="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300"
-              data-testid="agentic-consent-checkbox"
-            />
-            <span>{c.agenticLabel}</span>
-          </label>
-
-          {errorMsg ? <p className="text-xs text-red-600">{errorMsg}</p> : null}
+          {errorMsg ? <p className="text-xs font-medium text-[#FF3B30]">{errorMsg}</p> : null}
 
           <button
             type="button"
             onClick={onSkip}
-            className="omafit-shopper-skip-btn w-full rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-50"
+            className="omafit-shopper-skip-btn flex h-10 w-full items-center justify-center rounded-full bg-black/[0.06] px-4 text-xs font-medium text-[#1D1D1F] transition-all duration-200 hover:bg-black/10"
           >
             {c.skip}
           </button>

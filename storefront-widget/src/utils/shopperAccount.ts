@@ -27,6 +27,7 @@ export interface ShopperSessionSummary {
   email_masked: string;
   phone_masked?: string | null;
   locale?: string | null;
+  first_name?: string | null;
   verified?: boolean;
 }
 
@@ -326,4 +327,37 @@ export async function saveShopperEmailAsync(params: {
     platform: params.platform,
     ...(params.tryonSessionId ? { tryon_session_id: params.tryonSessionId } : {}),
   });
+}
+
+const SHOPPER_FIRST_NAME_MAX_LEN = 30;
+const SHOPPER_FIRST_NAME_STRICT_RE = /^\p{L}(?:[\p{L}'’\-]{0,28}\p{L})?$/u;
+
+export function sanitizeShopperFirstName(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.includes('@') || /[\r\n\t]/.test(trimmed)) return null;
+  if (trimmed.length > SHOPPER_FIRST_NAME_MAX_LEN) return null;
+  if (!SHOPPER_FIRST_NAME_STRICT_RE.test(trimmed)) return null;
+  return trimmed;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function prependShopperFirstNameGreeting(
+  text: string,
+  firstName: string | null | undefined,
+  language: 'pt' | 'en' | 'es' = 'pt',
+): string {
+  const cleanText = String(text || '').trim();
+  const safe = sanitizeShopperFirstName(firstName);
+  if (!cleanText || !safe) return cleanText;
+  const alreadyMentions = new RegExp(`(^|[^\p{L}])${escapeRegExp(safe)}([^\p{L}]|$)`, 'iu').test(
+    cleanText,
+  );
+  if (alreadyMentions) return cleanText;
+  if (language === 'en') return `Hi ${safe}! ${cleanText}`;
+  if (language === 'es') return `¡Hola, ${safe}! ${cleanText}`;
+  return `Oi, ${safe}! ${cleanText}`;
 }

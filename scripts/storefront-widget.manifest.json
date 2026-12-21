@@ -4,10 +4,10 @@
   "vendoredFromCommit": "6b8f690a8af0eb7376560d97b8819e1b8693535c",
   "vendoredFromRef": "main",
   "comparedToWidgetMain": "0ae9bd5b26c699ae9bc0d02158eda3dc7287ae24",
-  "builtAt": "2026-12-21T21:57:47.792Z",
+  "builtAt": "2026-12-21T21:59:36.409Z",
   "files": {
     "omafit-storefront-ShoeARWidgetPage.js": 66013,
-    "omafit-storefront-WidgetPage.js": 256976,
+    "omafit-storefront-WidgetPage.js": 257076,
     "omafit-storefront-mediapipe.worker.js": 129548,
     "omafit-storefront-style.css": 38625,
     "omafit-storefront-useTryonMobileFullscreenChrome.js": 389491,

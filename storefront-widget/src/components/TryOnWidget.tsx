@@ -384,6 +384,7 @@ export function TryOnWidget({
   const [sessionId] = useState(() => Math.random().toString(36).substring(7));
   /** UUID em tryon_sessions (via track-footwear-tryon), alinhado ao fluxo do ShoeARWidget */
   const [analyticsSessionId, setAnalyticsSessionId] = useState<string | null>(null);
+  const analyticsSessionIdRef = useRef<string | null>(null);
   const tryonHistoryRecordedRef = useRef<string | null>(null);
   const loadShopperProfileRef = useRef<(() => void) | null>(null);
   const [interactionCount, setInteractionCount] = useState(0);
@@ -2944,7 +2945,9 @@ const handleSubmit = async (
         }
         const data = await response.json();
         if (data?.session_id) {
-          setAnalyticsSessionId(String(data.session_id));
+          const sid = String(data.session_id);
+          analyticsSessionIdRef.current = sid;
+          setAnalyticsSessionId(sid);
         }
         console.log('✅ tryon_sessions contabilizada (mediapipe, sem geração de try-on):', data?.session_id);
       } catch (err) {
@@ -3073,7 +3076,9 @@ const handleSubmit = async (
 
     const result = tryonParsed.data;
     if (result.prediction_id) {
-      setAnalyticsSessionId(String(result.prediction_id));
+      const sid = String(result.prediction_id);
+      analyticsSessionIdRef.current = sid;
+      setAnalyticsSessionId(sid);
     }
 
     console.log('📦 Resposta inicial do try-on:', {
@@ -4299,7 +4304,7 @@ const handleSubmit = async (
         ...(previouslySuggestedProducts.length
           ? { previously_suggested_products: previouslySuggestedProducts }
           : {}),
-        ...(analyticsSessionId ? { tryon_session_id: analyticsSessionId } : {}),
+        ...((analyticsSessionIdRef.current || analyticsSessionId) ? { tryon_session_id: analyticsSessionIdRef.current || analyticsSessionId } : {}),
         ...(() => {
           if (!stylistEnabled) return {};
           const brief = buildStylistBriefForSearch(

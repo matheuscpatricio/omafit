@@ -9,7 +9,11 @@ import {
 } from '../_shared/tryon-provider.ts';
 import type { TryOnCategory } from '../_shared/tryon-provider.ts';
 import { reportShopifyTryOnUsage } from '../_shared/report-shopify-usage.ts';
-import { isAllowedTryOnImageUrl } from '../_shared/image-fetch-allowlist.ts';
+import {
+  isAllowedTryOnImageUrl,
+  normalizeTryOnImageUrl,
+  tryOnImageUrlHost,
+} from '../_shared/image-fetch-allowlist.ts';
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -381,6 +385,20 @@ Deno.serve(async (req: Request) => {
       console.log('✅ Garment image uploaded:', garmentImageUrl);
     }
 
+    // Shopify storefronts can send http:// or protocol-relative garment URLs
+    // (e.g. og:image on <shop>.myshopify.com). Upgrade them to https:// before
+    // optimization, allowlist validation, and provider submission.
+    const normalizedModelImageUrl = normalizeTryOnImageUrl(modelImageUrl);
+    if (normalizedModelImageUrl !== modelImageUrl) {
+      console.log('🔒 Model image URL upgraded to https');
+      modelImageUrl = normalizedModelImageUrl;
+    }
+    const normalizedGarmentImageUrl = normalizeTryOnImageUrl(garmentImageUrl);
+    if (normalizedGarmentImageUrl !== garmentImageUrl) {
+      console.log('🔒 Garment image URL upgraded to https');
+      garmentImageUrl = normalizedGarmentImageUrl;
+    }
+
     const optimizedGarmentImageUrl = optimizeTryOnInputUrl(garmentImageUrl);
     if (optimizedGarmentImageUrl !== garmentImageUrl) {
       console.log('🪄 Garment image URL optimized for faster self-hosted download');
@@ -488,6 +506,20 @@ Deno.serve(async (req: Request) => {
       console.log('✅ Regular subscription validated');
     }
 
+    // Validate image URLs BEFORE inserting the session so rejected requests
+    // do not leave orphan rows stuck in fashn_status = 'processing'.
+    const modelImageAllowed = isAllowedTryOnImageUrl(modelImageUrl);
+    const garmentImageAllowed = isAllowedTryOnImageUrl(garmentImageUrl);
+    if (!modelImageAllowed || !garmentImageAllowed) {
+      console.error('❌ Image URL is not allowed:', {
+        model_image_host: tryOnImageUrlHost(modelImageUrl),
+        model_image_allowed: modelImageAllowed,
+        garment_image_host: tryOnImageUrlHost(garmentImageUrl),
+        garment_image_allowed: garmentImageAllowed,
+      });
+      throw new Error('Image URL is not allowed');
+    }
+
     const sessionStartTime = new Date().toISOString();
 
     let resolvedShopperId: string | null = null;
@@ -551,9 +583,6 @@ Deno.serve(async (req: Request) => {
 
     console.log('✅ Sessão criada com sucesso. ID:', session.id);
 
-    if (!isAllowedTryOnImageUrl(modelImageUrl) || !isAllowedTryOnImageUrl(garmentImageUrl)) {
-      throw new Error('Image URL is not allowed');
-    }
 
     console.log('🚀 Submitting try-on job with provider:', {
       provider: tryOnProvider,

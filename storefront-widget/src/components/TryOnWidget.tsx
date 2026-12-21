@@ -4946,30 +4946,6 @@ const handleSubmit = async (
               embed ? 'px-3 pb-2 pt-3 pl-14 md:px-4 md:pb-2 md:pt-3 md:pl-14' : 'p-3'
             }`}
           >
-            {sizeRecommendation?.fullText && (
-              <div className="omafit-apple-block rounded-[22px] border border-black/[0.08] bg-white/95 px-5 py-4 text-sm leading-relaxed text-[#1D1D1F] shadow-[0_12px_32px_-12px_rgba(0,0,0,0.08)] backdrop-blur-md">
-                <p>{sizeRecommendation.fullText}</p>
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <span className="w-full text-xs text-gray-500">{t('fitFeedbackPrompt')}</span>
-                  {([
-                    ['small', 'fitFeedbackSmall'],
-                    ['good', 'fitFeedbackGood'],
-                    ['large', 'fitFeedbackLarge'],
-                  ] as const).map(([value, label]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      disabled={fitFeedbackSent !== null}
-                      onClick={() => { void submitFitFeedback(value); }}
-                      className="rounded-full bg-black/[0.06] px-3.5 py-1.5 text-xs font-medium text-[#1D1D1F] transition-colors hover:bg-black/10 disabled:opacity-60"
-                    >
-                      {t(label)}
-                    </button>
-                  ))}
-                  {fitFeedbackSent && <span className="text-xs text-gray-500">{t('fitFeedbackThanks')}</span>}
-                </div>
-              </div>
-            )}
             <AnimatePresence initial={false}>
             {chatMessages.map((message, index) => {
               if (
@@ -5244,6 +5220,30 @@ const handleSubmit = async (
               </motion.div>
             )}
             </AnimatePresence>
+
+            {!gptLoading && sizeRecommendation?.fullText && (
+              <div className="omafit-apple-block rounded-[22px] border border-black/[0.08] bg-white/95 px-5 py-3.5 text-sm leading-relaxed text-[#1D1D1F] shadow-[0_12px_32px_-12px_rgba(0,0,0,0.08)] backdrop-blur-md">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="w-full text-xs text-gray-500">{t('fitFeedbackPrompt')}</span>
+                  {([
+                    ['small', 'fitFeedbackSmall'],
+                    ['good', 'fitFeedbackGood'],
+                    ['large', 'fitFeedbackLarge'],
+                  ] as const).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      disabled={fitFeedbackSent !== null}
+                      onClick={() => { void submitFitFeedback(value); }}
+                      className="rounded-full bg-black/[0.06] px-3.5 py-1.5 text-xs font-medium text-[#1D1D1F] transition-colors hover:bg-black/10 disabled:opacity-60"
+                    >
+                      {t(label)}
+                    </button>
+                  ))}
+                  {fitFeedbackSent && <span className="text-xs text-gray-500">{t('fitFeedbackThanks')}</span>}
+                </div>
+              </div>
+            )}
 
             <div ref={chatEndRef} />
           </div>

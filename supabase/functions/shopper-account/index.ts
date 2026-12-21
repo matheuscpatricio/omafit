@@ -639,7 +639,7 @@ Deno.serve(async (req: Request) => {
       });
       await authClient.auth.signInWithOtp({
         email,
-        options: { shouldCreateUser: true },
+        options: { shouldCreateUser: true, emailRedirectTo: "https://omafit-production.up.railway.app/oauth/shopper-confirmed" },
       }).catch((err) => console.warn("[shopper-account] async confirmation link warning:", err));
 
       // Neutral response (identical whether email existed or not)
@@ -688,7 +688,7 @@ Deno.serve(async (req: Request) => {
       });
       const { error: otpError } = await authClient.auth.signInWithOtp({
         email,
-        options: { shouldCreateUser: true },
+        options: { shouldCreateUser: true, emailRedirectTo: "https://omafit-production.up.railway.app/oauth/shopper-confirmed" },
       });
       if (otpError) {
         console.warn("[shopper-account] signInWithOtp non-fatal error:", otpError.message);

@@ -46,21 +46,85 @@ export interface UseMediaPipePoseOptions {
   silentNoPose?: boolean;
 }
 
+const MEDIAPIPE_DETECT_MAX_DIMENSION = 640;
+
+/**
+ * Reduz e alinha a largura da imagem para múltiplo de 4 preservando o aspect ratio.
+ * Contorna o abort do MediaPipe WASM (`image_frame.cc:415 Check failed: 1 == ChannelSize()`)
+ * quando `delegate: 'CPU'` + `outputSegmentationMasks: true` recebe largura não múltipla de 4,
+ * além de reduzir a pressão de memória no heap WASM em fotos de alta resolução.
+ */
+export function computeAlignedDetectionSize(
+  naturalWidth: number,
+  naturalHeight: number,
+  maxDimension: number = MEDIAPIPE_DETECT_MAX_DIMENSION
+): { width: number; height: number } {
+  const safeW = Math.max(4, Math.round(naturalWidth || 0));
+  const safeH = Math.max(4, Math.round(naturalHeight || 0));
+  const longestSide = Math.max(safeW, safeH);
+  const scale = longestSide > maxDimension ? maxDimension / longestSide : 1;
+  const scaledW = Math.max(4, Math.round(safeW * scale));
+  const width = Math.max(4, Math.floor(scaledW / 4) * 4);
+  const height = Math.max(4, Math.round(width * (safeH / safeW)));
+  return { width, height };
+}
+
+function prepareAlignedDetectionCanvas(
+  imageElement: HTMLImageElement,
+  maxDimension: number = MEDIAPIPE_DETECT_MAX_DIMENSION
+): HTMLCanvasElement {
+  const srcW = imageElement.naturalWidth || imageElement.width;
+  const srcH = imageElement.naturalHeight || imageElement.height;
+  if (!srcW || !srcH) {
+    throw new Error('Invalid image dimensions for pose detection');
+  }
+  const { width, height } = computeAlignedDetectionSize(srcW, srcH, maxDimension);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Failed to get 2D canvas context for pose detection');
+  }
+  ctx.drawImage(imageElement, 0, 0, width, height);
+  return canvas;
+}
+
 function attachSegmentationMask(result: PoseLandmarkerResult | null): (PoseLandmarkerResult & { segmentationMask?: SegmentationMask | null }) | null {
-  if (!result?.landmarks?.length) return null;
-  const seg = (result as PoseLandmarkerResult & {
+  if (!result) return null;
+  const closable = result as PoseLandmarkerResult & {
+    close?: () => void;
     segmentationMasks?: Array<{ width: number; height: number; getAsFloat32Array?: () => Float32Array; close?: () => void }>;
-  }).segmentationMasks?.[0];
-  let segmentationMask: SegmentationMask | null = null;
-  if (seg && typeof seg.getAsFloat32Array === 'function') {
+  };
+  try {
+    if (!result.landmarks?.length) return null;
+    const seg = closable.segmentationMasks?.[0];
+    let segmentationMask: SegmentationMask | null = null;
+    if (seg && typeof seg.getAsFloat32Array === 'function') {
+      try {
+        segmentationMask = downsampleMask({ width: seg.width, height: seg.height, data: seg.getAsFloat32Array() }, 480);
+      } catch (maskError) {
+        console.warn('Máscara de segmentação indisponível', maskError);
+      } finally {
+        try {
+          seg.close?.();
+        } catch {
+          // ignore close errors
+        }
+      }
+    }
+    return {
+      landmarks: result.landmarks,
+      worldLandmarks: result.worldLandmarks,
+      segmentationMask,
+    } as PoseLandmarkerResult & { segmentationMask?: SegmentationMask | null };
+  } finally {
     try {
-      segmentationMask = downsampleMask({ width: seg.width, height: seg.height, data: seg.getAsFloat32Array() }, 480);
-      seg.close?.();
-    } catch (maskError) {
-      console.warn('Máscara de segmentação indisponível', maskError);
+      closable.close?.();
+    } catch {
+      // ignore close errors
     }
   }
-  return { ...result, segmentationMask };
 }
 
 const MAIN_THREAD_INIT_TIMEOUT_MS = 25000;
@@ -83,21 +147,47 @@ function classifyMediaPipeError(err: unknown, stage: 'init' | 'detect'): string 
   return `${stage}_failed: ${raw}`;
 }
 
+type MainThreadLandmarkerHandle = {
+  detect: (input: HTMLImageElement | HTMLCanvasElement) => PoseLandmarkerResult;
+  close: () => void;
+  outputSegmentationMasks: boolean;
+};
+
 export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
   const enabled = options?.enabled ?? true;
   const useWorker = options?.useWorker ?? true;
   const silentNoPose = options?.silentNoPose ?? false;
   const MIN_LANDMARK_VISIBILITY = 0.3;
   const workerRef = useRef<Worker | null>(null);
-  const mainThreadPoseLandmarkerRef = useRef<{ detect: (img: HTMLImageElement) => PoseLandmarkerResult; close: () => void } | null>(null);
+  const mainThreadPoseLandmarkerRef = useRef<MainThreadLandmarkerHandle | null>(null);
   const mainThreadInitPromiseRef = useRef<Promise<void> | null>(null);
+  const isMountedRef = useRef(true);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [useMainThreadFallback, setUseMainThreadFallback] = useState(!useWorker);
   const useMainThreadRef = useRef(!useWorker);
   const lastErrorRef = useRef<string | null>(null);
   const isInitializedRef = useRef(false);
-  const initTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const initTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const closeMainThreadPoseLandmarker = useCallback(() => {
+    const inst = mainThreadPoseLandmarkerRef.current;
+    mainThreadPoseLandmarkerRef.current = null;
+    if (inst) {
+      try {
+        inst.close();
+      } catch {
+        // ignore double-close errors
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!enabled) return;
@@ -106,7 +196,7 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
       setUseMainThreadFallback(true);
       isInitializedRef.current = false;
       return () => {
-        mainThreadPoseLandmarkerRef.current?.close?.();
+        closeMainThreadPoseLandmarker();
       };
     }
     console.log('🔧 [useMediaPipePose] Criando Worker...');
@@ -166,20 +256,39 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
         clearTimeout(initTimeoutRef.current);
       }
       workerRef.current?.terminate();
-      mainThreadPoseLandmarkerRef.current?.close?.();
+      closeMainThreadPoseLandmarker();
     };
-  }, [enabled, useWorker]);
+  }, [enabled, useWorker, closeMainThreadPoseLandmarker]);
 
-  const initializeMainThreadPoseLandmarker = useCallback(async () => {
-    if (mainThreadPoseLandmarkerRef.current) return;
-    if (mainThreadInitPromiseRef.current) {
-      await mainThreadInitPromiseRef.current;
+  const initializeMainThreadPoseLandmarker = useCallback(async (initOpts?: {
+    outputSegmentationMasks?: boolean;
+    forceRecreate?: boolean;
+  }) => {
+    const wantMasks = initOpts?.outputSegmentationMasks ?? POSE_LANDMARKER_OPTIONS.outputSegmentationMasks;
+    const forceRecreate = initOpts?.forceRecreate ?? false;
+
+    if (forceRecreate) {
+      closeMainThreadPoseLandmarker();
+    } else if (
+      mainThreadPoseLandmarkerRef.current &&
+      mainThreadPoseLandmarkerRef.current.outputSegmentationMasks === wantMasks
+    ) {
       return;
+    }
+
+    if (!forceRecreate && mainThreadInitPromiseRef.current) {
+      await mainThreadInitPromiseRef.current;
+      if (
+        mainThreadPoseLandmarkerRef.current &&
+        mainThreadPoseLandmarkerRef.current.outputSegmentationMasks === wantMasks
+      ) {
+        return;
+      }
     }
 
     setIsLoading(true);
     const initPromise = (async () => {
-      console.log('🔧 [MainThreadFallback] Inicializando MediaPipe no main thread...');
+      console.log(`🔧 [MainThreadFallback] Inicializando MediaPipe no main thread (masks=${wantMasks})...`);
       let timeoutId: ReturnType<typeof setTimeout> | null = null;
       const timeoutPromise = new Promise<never>((_, reject) => {
         timeoutId = setTimeout(() => {
@@ -199,17 +308,30 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
                 delegate: 'CPU'
               },
               ...POSE_LANDMARKER_OPTIONS,
+              outputSegmentationMasks: wantMasks,
             });
           })(),
           timeoutPromise,
         ]);
+
+        if (!isMountedRef.current) {
+          try {
+            landmarker.close();
+          } catch {
+            // ignore
+          }
+          return;
+        }
+
+        closeMainThreadPoseLandmarker();
         mainThreadPoseLandmarkerRef.current = {
-          detect: (img: HTMLImageElement) => landmarker.detect(img),
-          close: () => landmarker.close()
+          detect: (input: HTMLImageElement | HTMLCanvasElement) => landmarker.detect(input),
+          close: () => landmarker.close(),
+          outputSegmentationMasks: wantMasks,
         };
         lastErrorRef.current = null;
         setError(null);
-        console.log('✅ [MainThreadFallback] MediaPipe pronto no main thread');
+        console.log(`✅ [MainThreadFallback] MediaPipe pronto no main thread (masks=${wantMasks})`);
       } catch (err) {
         const reason = classifyMediaPipeError(err, 'init');
         lastErrorRef.current = reason;
@@ -226,10 +348,14 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
     try {
       await initPromise;
     } finally {
-      mainThreadInitPromiseRef.current = null;
-      setIsLoading(false);
+      if (mainThreadInitPromiseRef.current === initPromise) {
+        mainThreadInitPromiseRef.current = null;
+      }
+      if (isMountedRef.current) {
+        setIsLoading(false);
+      }
     }
-  }, []);
+  }, [closeMainThreadPoseLandmarker]);
 
   useEffect(() => {
     if (!enabled || useWorker) return;
@@ -280,7 +406,7 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
         workerRef.current?.removeEventListener('message', handler);
         setIsLoading(false);
         reject(new Error('MediaPipe initialization timeout after 20s'));
-      }, 20000); // Reduzido de 30s para 20s
+      }, 20000);
 
       const handler = (e: MessageEvent) => {
         console.log('📥 [initializePoseLandmarker] Resposta:', e.data.type);
@@ -308,6 +434,30 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
     });
   }, []);
 
+  const runMainThreadDetectWithRecovery = useCallback(async (imageElement: HTMLImageElement): Promise<PoseLandmarkerResult | null> => {
+    const detectionCanvas = prepareAlignedDetectionCanvas(imageElement, MEDIAPIPE_DETECT_MAX_DIMENSION);
+
+    const attempt = async (opts?: { outputSegmentationMasks?: boolean; forceRecreate?: boolean }) => {
+      await initializeMainThreadPoseLandmarker(opts);
+      const raw = mainThreadPoseLandmarkerRef.current?.detect(detectionCanvas) || null;
+      return attachSegmentationMask(raw);
+    };
+
+    try {
+      return await attempt();
+    } catch (firstErr) {
+      console.warn('⚠️ [MainThreadFallback] detect() falhou, recriando instância MediaPipe...', firstErr);
+      closeMainThreadPoseLandmarker();
+      try {
+        return await attempt({ outputSegmentationMasks: true, forceRecreate: true });
+      } catch (secondErr) {
+        console.warn('⚠️ [MainThreadFallback] Retry com máscara falhou, tentando fallback sem máscara...', secondErr);
+        closeMainThreadPoseLandmarker();
+        return await attempt({ outputSegmentationMasks: false, forceRecreate: true });
+      }
+    }
+  }, [initializeMainThreadPoseLandmarker, closeMainThreadPoseLandmarker]);
+
   const detectPose = async (imageElement: HTMLImageElement): Promise<PoseLandmarkerResult | null> => {
     if (lastErrorRef.current === 'no_pose_detected') {
       lastErrorRef.current = null;
@@ -319,8 +469,7 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
 
     if (useMainThreadRef.current || useMainThreadFallback) {
       try {
-        await initializeMainThreadPoseLandmarker();
-        const result = mainThreadPoseLandmarkerRef.current?.detect(imageElement) || null;
+        const result = await runMainThreadDetectWithRecovery(imageElement);
         if (!result?.landmarks?.length) {
           lastErrorRef.current = 'no_pose_detected';
           if (!silentNoPose) {
@@ -329,10 +478,11 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
           return null;
         }
         lastErrorRef.current = null;
+        setError(null);
         if (!hasGoodLandmarkVisibility(result.landmarks[0] as unknown as PoseLandmark[])) {
           console.warn('⚠️ [MainThreadFallback] Pose com baixa visibilidade. A medida explica o que refazer.');
         }
-        return attachSegmentationMask(result);
+        return result;
       } catch (err) {
         const reason = classifyMediaPipeError(err, 'detect');
         lastErrorRef.current = reason;
@@ -351,11 +501,10 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
         console.error('❌ Falha na inicialização:', err);
         if (err instanceof Error && err.message.includes('self.import is not a function')) {
           console.warn('⚠️ Ativando fallback para main thread após falha de inicialização do Worker');
+          useMainThreadRef.current = true;
           setUseMainThreadFallback(true);
           try {
-            await initializeMainThreadPoseLandmarker();
-            const result = mainThreadPoseLandmarkerRef.current?.detect(imageElement) || null;
-            return attachSegmentationMask(result);
+            return await runMainThreadDetectWithRecovery(imageElement);
           } catch (fallbackErr) {
             console.error('❌ Falha no fallback para main thread:', fallbackErr);
           }
@@ -370,14 +519,11 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
     }
 
     try {
-      console.log('🔍 Criando canvas para processar imagem...');
-      const canvas = document.createElement('canvas');
-      canvas.width = imageElement.naturalWidth;
-      canvas.height = imageElement.naturalHeight;
+      console.log('🔍 Criando canvas alinhado para processar imagem...');
+      const canvas = prepareAlignedDetectionCanvas(imageElement, MEDIAPIPE_DETECT_MAX_DIMENSION);
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('Failed to get canvas context');
 
-      ctx.drawImage(imageElement, 0, 0);
       const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
       console.log('✅ Canvas criado, ImageData pronta:', imageData.width, 'x', imageData.height);
 
@@ -390,7 +536,7 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
           console.error('   Tempo decorrido:', Date.now() - startTime, 'ms');
           workerRef.current?.removeEventListener('message', handler);
           reject(new Error('Pose detection timeout after 15s'));
-        }, 15000); // Reduzido de 30s para 15s
+        }, 15000);
 
         const handler = (e: MessageEvent) => {
           const elapsed = Date.now() - startTime;

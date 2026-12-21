@@ -132,5 +132,6 @@ async function processImage(imageData: ImageData) {
   }
 
   console.log('[Worker] Retornando landmarks[0] com', landmarks.length, 'pontos');
+  try { result.close?.(); } catch {}
   return { landmarks, mask };
 }

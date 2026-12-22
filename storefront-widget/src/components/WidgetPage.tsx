@@ -1,3 +1,4 @@
+import { MotionConfig } from 'framer-motion';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TryOnWidget } from './TryOnWidget';
 import { parseTryonLayoutFromLocation, type TryonLayoutMode } from '../utils/parseTryonLayoutFromUrl';
@@ -1401,12 +1402,13 @@ export function WidgetPage() {
       <div
         className={
           tryonFullscreenChrome
-            ? 'flex min-h-0 w-full flex-1 flex-col overflow-hidden'
-            : `flex w-full min-h-0 max-h-[85vh] flex-col overflow-hidden ${
+            ? 'omafit-content-reveal flex min-h-0 w-full flex-1 flex-col overflow-hidden'
+            : `omafit-content-reveal flex w-full min-h-0 max-h-[85vh] flex-col overflow-hidden ${
                 tryonIframeSidebar ? 'sm:max-w-6xl' : 'sm:max-w-2xl'
               }`
         }
       >
+        <MotionConfig reducedMotion="user">
         <TryOnWidget
           garmentImage={productImage}
           productImages={productImages}
@@ -1440,6 +1442,7 @@ export function WidgetPage() {
           initialConfigHydrated={cb.isConfigHydrated}
           initialLanguageResolved={cb.hasResolvedLanguage}
         />
+        </MotionConfig>
       </div>
     </div>
   );

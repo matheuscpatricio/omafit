@@ -5896,8 +5896,13 @@ const handleSubmit = async (
           >
             {!isHeroLayout && (
               <motion.div variants={tryonTextStaggerChild} className="rounded-xl bg-gray-50 p-3 md:hidden">
-                <div className="w-full overflow-hidden rounded-2xl bg-gray-100">
-                  <img src={displayImage} alt={displayProductLabel} className="h-auto w-full object-contain" />
+                <div className="aspect-[3/4] w-full overflow-hidden rounded-2xl bg-gray-100">
+                  <img
+                    src={displayImage}
+                    alt={displayProductLabel}
+                    decoding="async"
+                    className="omafit-img-fade h-full w-full object-contain"
+                  />
                 </div>
               </motion.div>
             )}
@@ -6093,7 +6098,8 @@ const handleSubmit = async (
                     <img
                       src={selectedProductImage}
                       alt="Produto"
-                      className="h-full w-full object-cover"
+                      decoding="async"
+                      className="omafit-img-fade h-full w-full object-cover"
                     />
                   </div>
 

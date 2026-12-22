@@ -2124,7 +2124,107 @@
     if (document.getElementById('omafit-modal-responsive-style')) return;
     const style = document.createElement('style');
     style.id = 'omafit-modal-responsive-style';
+    const focusColor = (OMAFIT_CONFIG?.colors?.primary || OMAFIT_CONFIG?.colors?.text || '#810707');
     style.textContent =
+      '@keyframes omafit-spin { to { transform: rotate(360deg); } }' +
+      '.omafit-modal-overlay {' +
+      '  position: fixed;' +
+      '  inset: 0;' +
+      '  width: 100%;' +
+      '  height: 100%;' +
+      '  padding: 20px;' +
+      '  z-index: 999999;' +
+      '  display: flex;' +
+      '  align-items: center;' +
+      '  justify-content: center;' +
+      '  box-sizing: border-box;' +
+      '  background: rgba(15, 23, 42, 0.52);' +
+      '  backdrop-filter: blur(10px);' +
+      '  -webkit-backdrop-filter: blur(10px);' +
+      '  opacity: 0;' +
+      '  will-change: opacity;' +
+      '  transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);' +
+      '}' +
+      '.omafit-modal-overlay.is-open {' +
+      '  opacity: 1;' +
+      '}' +
+      '.omafit-modal-overlay.is-closing {' +
+      '  opacity: 0;' +
+      '  transition-duration: 240ms;' +
+      '}' +
+      '.omafit-modal-overlay > .omafit-iframe-container {' +
+      '  position: relative;' +
+      '  width: 95vw;' +
+      '  max-width: 1000px;' +
+      '  height: 85vh;' +
+      '  max-height: 800px;' +
+      '  opacity: 0;' +
+      '  transform: translate3d(0, 14px, 0) scale(0.975);' +
+      '  will-change: opacity, transform;' +
+      '  transition: opacity 300ms cubic-bezier(0.22, 1, 0.36, 1), transform 300ms cubic-bezier(0.22, 1, 0.36, 1);' +
+      '}' +
+      '.omafit-modal-overlay.is-open > .omafit-iframe-container {' +
+      '  opacity: 1;' +
+      '  transform: translate3d(0, 0, 0) scale(1);' +
+      '}' +
+      '.omafit-modal-overlay.is-closing > .omafit-iframe-container {' +
+      '  opacity: 0;' +
+      '  transform: translate3d(0, 14px, 0) scale(0.975);' +
+      '  transition-duration: 240ms;' +
+      '}' +
+      '.omafit-modal-surface {' +
+      '  position: relative;' +
+      '  width: 100%;' +
+      '  height: 100%;' +
+      '  border-radius: 24px;' +
+      '  overflow: hidden;' +
+      '  box-shadow: 0 25px 50px rgba(0, 0, 0, 0.42);' +
+      '}' +
+      '.omafit-modal-loader {' +
+      '  position: absolute;' +
+      '  inset: 0;' +
+      '  display: flex;' +
+      '  flex-direction: column;' +
+      '  align-items: center;' +
+      '  justify-content: center;' +
+      '  gap: 12px;' +
+      '  z-index: 2;' +
+      '  opacity: 1;' +
+      '  will-change: opacity;' +
+      '  transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);' +
+      '}' +
+      '.omafit-modal-overlay.is-ready .omafit-modal-loader {' +
+      '  opacity: 0;' +
+      '  pointer-events: none;' +
+      '}' +
+      '.omafit-modal-spinner {' +
+      '  width: 28px;' +
+      '  height: 28px;' +
+      '  border: 2.5px solid rgba(15, 23, 42, 0.12);' +
+      '  border-top-color: rgba(15, 23, 42, 0.55);' +
+      '  border-radius: 50%;' +
+      '  animation: omafit-spin 0.75s linear infinite;' +
+      '}' +
+      '.omafit-modal-loader-label {' +
+      '  font-size: 13px;' +
+      '  font-weight: 500;' +
+      '  letter-spacing: -0.01em;' +
+      '  color: rgba(15, 23, 42, 0.58);' +
+      '}' +
+      '.omafit-modal-overlay iframe.omafit-modal-iframe {' +
+      '  display: block;' +
+      '  width: 100%;' +
+      '  height: 100%;' +
+      '  border: none;' +
+      '  opacity: 0;' +
+      '  transform: translate3d(0, 6px, 0);' +
+      '  will-change: opacity, transform;' +
+      '  transition: opacity 260ms cubic-bezier(0.22, 1, 0.36, 1), transform 260ms cubic-bezier(0.22, 1, 0.36, 1);' +
+      '}' +
+      '.omafit-modal-overlay.is-ready iframe.omafit-modal-iframe {' +
+      '  opacity: 1;' +
+      '  transform: translate3d(0, 0, 0);' +
+      '}' +
       '@media (max-width: 768px) {' +
       '  .omafit-modal-overlay {' +
       '    position: fixed !important;' +
@@ -2136,7 +2236,7 @@
       '    max-height: none !important;' +
       '    margin: 0 !important;' +
       '    padding: 0 !important;' +
-      '    background: #ffffff !important;' +
+      '    background: rgba(15, 23, 42, 0.32) !important;' +
       '    backdrop-filter: none !important;' +
       '    -webkit-backdrop-filter: none !important;' +
       '  }' +
@@ -2151,7 +2251,17 @@
       '    margin: 0 !important;' +
       '    padding: 0 !important;' +
       '    border-radius: 0 !important;' +
-      '    background: #ffffff !important;' +
+      '    transform: translate3d(0, 24px, 0);' +
+      '  }' +
+      '  .omafit-modal-overlay.is-open > .omafit-iframe-container {' +
+      '    transform: translate3d(0, 0, 0);' +
+      '  }' +
+      '  .omafit-modal-overlay.is-closing > .omafit-iframe-container {' +
+      '    transform: translate3d(0, 24px, 0);' +
+      '  }' +
+      '  .omafit-modal-surface {' +
+      '    border-radius: 0 !important;' +
+      '    box-shadow: none !important;' +
       '  }' +
       '  .omafit-modal-overlay iframe {' +
       '    display: block !important;' +
@@ -2163,7 +2273,6 @@
       '    padding: 0 !important;' +
       '    border-radius: 0 !important;' +
       '    box-shadow: none !important;' +
-      '    transform: none !important;' +
       '  }' +
       '  .omafit-byline {' +
       '    left: 12px !important;' +
@@ -2182,9 +2291,21 @@
       '    box-shadow: 0 2px 8px rgba(0,0,0,0.18) !important;' +
       '  }' +
       '}' +
+      '@media (prefers-reduced-motion: reduce) {' +
+      '  .omafit-modal-overlay,' +
+      '  .omafit-modal-overlay > .omafit-iframe-container,' +
+      '  .omafit-modal-loader,' +
+      '  .omafit-modal-overlay iframe.omafit-modal-iframe {' +
+      '    transition: none !important;' +
+      '    transform: none !important;' +
+      '  }' +
+      '  .omafit-modal-spinner {' +
+      '    animation: none !important;' +
+      '  }' +
+      '}' +
       '.omafit-try-on-link:focus,' +
       '.omafit-try-on-cta:focus {' +
-      '  outline: 2px solid ' + (OMAFIT_CONFIG?.colors?.primary || OMAFIT_CONFIG?.colors?.text || '#810707') + ';' +
+      '  outline: 2px solid ' + focusColor + ';' +
       '  outline-offset: 2px;' +
       '}';
     document.head.appendChild(style);
@@ -2239,83 +2360,44 @@
     const modalBg =
       OMAFIT_CONFIG.colors && OMAFIT_CONFIG.colors.background ? OMAFIT_CONFIG.colors.background : '#ffffff';
 
-    // Modal visível de imediato (spinner no overlay). Dados e iframe.src vêm em seguida — sem splash extra.
+    const prefersReducedMotion =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    // Modal visível de imediato com abertura GPU-composited e crossfade limpo para o iframe pronto.
     const overlay = document.createElement('div');
     overlay.className = 'omafit-modal-overlay';
-    overlay.style.cssText =
-      'position: fixed;' +
-      'inset: 0;' +
-      'width: 100%;' +
-      (isMobile ? 'height: 100vh;height: 100dvh;background: ' + modalBg + ';padding: 0;' : 'height: 100%;background: rgba(0, 0, 0, 0);padding: 20px;') +
-      'z-index: 999999;' +
-      'display: flex;' +
-      'align-items: center;' +
-      'justify-content: center;' +
-      'box-sizing: border-box;' +
-      'backdrop-filter: blur(0px);' +
-      (isMobile ? 'transition: opacity 0.25s ease-out;' : 'transition: all 0.4s ease-in-out;') +
-      'opacity: 0;';
 
     const iframe = document.createElement('iframe');
+    iframe.className = 'omafit-modal-iframe';
     (function setIframeCameraDelegationEarly() {
       var allowVal = 'camera *; microphone *; fullscreen *';
       iframe.setAttribute('allow', allowVal);
       iframe.allow = allowVal;
     })();
-    iframe.style.cssText =
-      (isMobile
-        ? 'display: block;width: 100%;max-width: none;height: 100%;max-height: none;border-radius: 0;box-shadow: none;transform: none;transition: opacity 0.25s ease-out;'
-        : 'display: block;width: 95vw;max-width: 1000px;height: 85vh;max-height: 800px;border-radius: 24px;box-shadow: 0 25px 50px rgba(0, 0, 0, 0.5);transform: scale(0.9);transition: all 0.4s ease-in-out;') +
-      'border: none;' +
-      'background: ' + modalBg + ';' +
-      'opacity: 0;';
+    iframe.style.background = modalBg;
 
     const loadingContainer = document.createElement('div');
-    loadingContainer.style.cssText =
-      'position: absolute;' +
-      'top: 50%;' +
-      'left: 50%;' +
-      'transform: translate(-50%, -50%);' +
-      'text-align: center;' +
-      'z-index: 1000000;';
-
-    const loadingText = document.createElement('div');
-    loadingText.style.cssText =
-      'color: white;' +
-      'font-size: 16px;' +
-      'font-family: ' +
-      OMAFIT_CONFIG.fontFamily +
-      ';' +
-      'margin-top: 15px;' +
-      'font-weight: 500;';
-    loadingText.textContent = 'Carregando try-on virtual...';
+    loadingContainer.className = 'omafit-modal-loader';
+    loadingContainer.style.background = modalBg;
 
     const spinner = document.createElement('div');
-    spinner.style.cssText =
-      'width: 50px;' +
-      'height: 50px;' +
-      'border: 4px solid rgba(255,255,255,0.3);' +
-      'border-top-color: white;' +
-      'border-radius: 50%;' +
-      'animation: spin 1s linear infinite;' +
-      'margin: 0 auto 15px;';
+    spinner.className = 'omafit-modal-spinner';
+
+    const loadingText = document.createElement('div');
+    loadingText.className = 'omafit-modal-loader-label';
+    loadingText.style.fontFamily = OMAFIT_CONFIG.fontFamily || 'inherit';
+    loadingText.textContent = 'Carregando provador...';
 
     loadingContainer.appendChild(spinner);
     loadingContainer.appendChild(loadingText);
 
-    if (!document.getElementById('omafit-spinner-style')) {
-      const spinnerStyle = document.createElement('style');
-      spinnerStyle.id = 'omafit-spinner-style';
-      spinnerStyle.textContent = '@keyframes spin { to { transform: rotate(360deg); } }';
-      document.head.appendChild(spinnerStyle);
-    }
-
     const iframeContainer = document.createElement('div');
     iframeContainer.className = 'omafit-iframe-container';
-    iframeContainer.style.cssText =
-      (isMobile
-        ? 'position: fixed;inset: 0;width: 100%;max-width: none;height: 100%;max-height: none;margin: 0;padding: 0;'
-        : 'position: relative;width: 95vw;max-width: 1000px;height: 85vh;max-height: 800px;');
+
+    const modalSurface = document.createElement('div');
+    modalSurface.className = 'omafit-modal-surface';
+    modalSurface.style.background = modalBg;
 
     const closeButton = document.createElement('button');
     closeButton.innerHTML = '×';
@@ -2340,23 +2422,40 @@
       'font-weight: 300;' +
       'line-height: 1;' +
       'padding: 4px;' +
-      'transition: opacity 0.2s;' +
+      'transition: opacity 0.2s ease;' +
       'opacity: 0.7;';
 
     let prevBodyOverflow = '';
     let prevHtmlOverflow = '';
+    let isClosingModal = false;
+    let revealFallbackTimer = null;
+    let revealSafetyTimer = null;
+
+    const handleEscape = function (e) {
+      if (e.key === 'Escape') {
+        closeModal();
+      }
+    };
 
     const closeModal = function () {
+      if (isClosingModal) return;
+      isClosingModal = true;
       window.__OMAFIT_MODAL_LOCK = false;
       window.removeEventListener('message', onEmbedReady);
+      document.removeEventListener('keydown', handleEscape);
+      if (revealFallbackTimer) {
+        clearTimeout(revealFallbackTimer);
+        revealFallbackTimer = null;
+      }
+      if (revealSafetyTimer) {
+        clearTimeout(revealSafetyTimer);
+        revealSafetyTimer = null;
+      }
       if (document.body.contains(overlay)) {
-        overlay.style.background = 'rgba(0, 0, 0, 0)';
-        overlay.style.backdropFilter = 'blur(0px)';
-        overlay.style.opacity = '0';
-        iframe.style.transform = 'scale(0.9)';
-        iframe.style.opacity = '0';
+        overlay.classList.remove('is-open');
+        overlay.classList.add('is-closing');
 
-        setTimeout(function () {
+        const cleanupOverlay = function () {
           if (document.body.contains(overlay)) {
             document.body.removeChild(overlay);
             document.body.style.overflow = prevBodyOverflow || '';
@@ -2365,7 +2464,13 @@
             scheduleOmafitWidgetWarmup();
             omafitOfferEmailCapture().catch(function () {});
           }
-        }, 400);
+        };
+
+        if (prefersReducedMotion) {
+          cleanupOverlay();
+        } else {
+          setTimeout(cleanupOverlay, 250);
+        }
       }
     };
 
@@ -2386,12 +2491,6 @@
       });
     }
 
-    const handleEscape = function (e) {
-      if (e.key === 'Escape') {
-        closeModal();
-        document.removeEventListener('keydown', handleEscape);
-      }
-    };
     document.addEventListener('keydown', handleEscape);
 
     if (!document.getElementById('omafit-rasbora-font')) {
@@ -2437,10 +2536,11 @@
       'letter-spacing:-0.02em;' +
       'color:#F6F0E2;';
 
-    iframeContainer.appendChild(iframe);
+    modalSurface.appendChild(loadingContainer);
+    modalSurface.appendChild(iframe);
+    iframeContainer.appendChild(modalSurface);
     iframeContainer.appendChild(closeButton);
     iframeContainer.appendChild(byOmafit);
-    overlay.appendChild(loadingContainer);
     overlay.appendChild(iframeContainer);
     prevBodyOverflow = document.body.style.overflow;
     prevHtmlOverflow = document.documentElement.style.overflow;
@@ -2448,15 +2548,17 @@
     document.body.style.overflow = 'hidden';
     document.documentElement.style.overflow = 'hidden';
 
-    requestAnimationFrame(function () {
-      if (!isMobile) {
-        overlay.style.background = 'rgba(0, 0, 0, 0.6)';
-        overlay.style.backdropFilter = 'blur(4px)';
-      }
-      overlay.style.opacity = '1';
-      iframe.style.transform = 'scale(1)';
-      iframe.style.opacity = '1';
-    });
+    if (prefersReducedMotion) {
+      overlay.classList.add('is-open');
+    } else {
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () {
+          if (!isClosingModal) {
+            overlay.classList.add('is-open');
+          }
+        });
+      });
+    }
 
     try {
     let productInfo = getProductInfo();
@@ -2896,9 +2998,36 @@
 
     // ⚡ Dispara o download/boot do iframe JÁ — em paralelo às buscas restantes.
     var __omafitIframeLoaded = false;
+    var __omafitIframeRevealed = false;
     var __omafitDispatch = null;
-    function hideOmafitLoading() {
-      if (loadingContainer.parentNode) loadingContainer.parentNode.removeChild(loadingContainer);
+    function revealOmafitIframe() {
+      if (__omafitIframeRevealed || isClosingModal) return;
+      __omafitIframeRevealed = true;
+      if (revealFallbackTimer) {
+        clearTimeout(revealFallbackTimer);
+        revealFallbackTimer = null;
+      }
+      if (revealSafetyTimer) {
+        clearTimeout(revealSafetyTimer);
+        revealSafetyTimer = null;
+      }
+      const applyReveal = function () {
+        if (isClosingModal) return;
+        overlay.classList.add('is-ready');
+        const removeLoader = function () {
+          if (loadingContainer.parentNode) loadingContainer.parentNode.removeChild(loadingContainer);
+        };
+        if (prefersReducedMotion) {
+          removeLoader();
+        } else {
+          setTimeout(removeLoader, 240);
+        }
+      };
+      if (prefersReducedMotion) {
+        applyReveal();
+      } else {
+        requestAnimationFrame(applyReveal);
+      }
     }
     function onEmbedReady(event) {
       if (!event || !event.data || event.data.type !== 'omafit-embed-ready') return;
@@ -2907,13 +3036,17 @@
       } catch (e) {
         return;
       }
-      hideOmafitLoading();
+      revealOmafitIframe();
     }
     window.addEventListener('message', onEmbedReady);
     iframe.addEventListener('load', function () {
       __omafitIframeLoaded = true;
       if (__omafitDispatch) __omafitDispatch();
+      if (!__omafitIframeRevealed && !revealFallbackTimer) {
+        revealFallbackTimer = setTimeout(revealOmafitIframe, 180);
+      }
     });
+    revealSafetyTimer = setTimeout(revealOmafitIframe, 3500);
     iframe.addEventListener('error', function () {
       if (loadingContainer.parentNode) {
         loadingContainer.innerHTML =
@@ -4122,9 +4255,15 @@
   function bindOmafitCta(el) {
     if (!el || el.getAttribute('data-omafit-bound') === '1') return;
     el.setAttribute('data-omafit-bound', '1');
+    el.addEventListener('pointerenter', function () {
+      omafitTryOnPreconnect();
+    }, { passive: true });
     el.addEventListener('mouseenter', function () {
       omafitTryOnPreconnect();
     });
+    el.addEventListener('touchstart', function () {
+      omafitTryOnPreconnect();
+    }, { passive: true });
     el.addEventListener('pointerdown', function () {
       omafitTryOnPreconnect();
     }, { passive: true });
@@ -4255,6 +4394,12 @@
       this.style.textDecorationThickness = '2px';
       omafitTryOnPreconnect();
     });
+    link.addEventListener('pointerenter', function () {
+      omafitTryOnPreconnect();
+    }, { passive: true });
+    link.addEventListener('touchstart', function () {
+      omafitTryOnPreconnect();
+    }, { passive: true });
     link.addEventListener('pointerdown', function () {
       omafitTryOnPreconnect();
     }, { passive: true });
@@ -4306,8 +4451,12 @@
     var assets = [
       { href: jsUrl, rel: 'modulepreload' },
       { href: omafitSiblingAsset('omafit-storefront-WidgetPage.js'), rel: 'modulepreload' },
+      { href: omafitSiblingAsset('omafit-storefront-useTryonMobileFullscreenChrome.js'), rel: 'modulepreload' },
       { href: omafitSiblingAsset('omafit-storefront-ShoeARWidgetPage.js'), rel: 'modulepreload' }
     ];
+    if (cssUrl) {
+      assets.push({ href: cssUrl, rel: 'preload', as: 'style' });
+    }
     assets.forEach(function (asset) {
       if (!asset.href) return;
       var link = document.createElement('link');
@@ -4361,6 +4510,12 @@
       btn.style.transform = 'translateY(-1px)';
       omafitTryOnPreconnect();
     });
+    btn.addEventListener('pointerenter', function () {
+      omafitTryOnPreconnect();
+    }, { passive: true });
+    btn.addEventListener('touchstart', function () {
+      omafitTryOnPreconnect();
+    }, { passive: true });
     btn.addEventListener('pointerdown', function () {
       omafitTryOnPreconnect();
     }, { passive: true });

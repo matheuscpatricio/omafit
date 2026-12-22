@@ -2015,6 +2015,15 @@ function formatCandidatePriceLine(
   return ` | price: ${Number(amount)}${cur ? ` ${cur}` : ""}`;
 }
 
+function isStylistFollowUpTurn(data: ValidateSizeRequest): boolean {
+  const styleMatchStatus = String(data.style_match_status || "").trim();
+  return (
+    (data.interaction_count ?? 0) > 0 ||
+    data.intencao_usuario === "custom_message" ||
+    Boolean(data.style_intent || data.stylist_brief?.style_intent || styleMatchStatus)
+  );
+}
+
 function buildStylistBriefContextForPrompt(
   data: ValidateSizeRequest,
   language: string
@@ -2022,10 +2031,7 @@ function buildStylistBriefContextForPrompt(
   const b = (data.stylist_brief && typeof data.stylist_brief === "object") ? data.stylist_brief : null;
   const styleIntent = String(data.style_intent || b?.style_intent || "").trim();
   const styleMatchStatus = String(data.style_match_status || "").trim();
-  const isFollowUpChatTurn =
-    (data.interaction_count ?? 0) > 0 ||
-    data.intencao_usuario === "custom_message" ||
-    Boolean(data.style_intent || data.stylist_brief?.style_intent || styleMatchStatus);
+  const isFollowUpChatTurn = isStylistFollowUpTurn(data);
   const excludedList = [
     ...(Array.isArray(data.exclude_handles) ? data.exclude_handles : []),
     ...(Array.isArray(b?.exclude_handles) ? b.exclude_handles : []),
@@ -2119,6 +2125,7 @@ function buildStylistConsultantPrompt(data: ValidateSizeRequest, language: strin
         ? "(full = full-body garment; balance proportion and occasion.)"
         : "(upper = tops; think bottoms (jeans, trousers…) for silhouette and color.)";
 
+  const isFollowUpChatTurn = isStylistFollowUpTurn(data);
   const openingRuleEs = isFollowUpChatTurn
     ? "TURNO DE SEGUIMIENTO: NO repitas la talla recomendada, las medidas ni la frase 'Para el/la PRODUCTO, tu talla ideal es...' ni 'ya llevas esta prenda'. Responde directo y natural al pedido de estilo."
     : 'OBLIGATORIO — primera frase de explicacao: debe ser exactamente del tipo: "Para el/la NOMBRE_DEL_PRODUCTO, tu talla ideal es TALLA" (elige "el" o "la" según el nombre) usando el nombre del producto del contexto y exactamente el valor tamanho_final (debe coincidir con la talla recomendada del contexto).\nOBLIGATORIO — texto tras esa primera frase: la siguiente frase debe dejar claro que el cliente ya lleva esa prenda (nombre del producto en contexto) y solo entonces sugerir 1–3 complementos de los CANDIDATOS.';
@@ -2544,96 +2551,68 @@ Return in JSON format:
 
 function buildGuaranteedFallbackResponse(data: Partial<ValidateSizeRequest>, language: string): GPTResponse {
   const productName = data.product_name || (language === 'es' ? 'esta prenda' : language === 'en' ? 'this item' : 'esta peça');
-  const sizes = (data.available_sizes || []).filter(Boolean);
-  const colors = (data.available_colors || []).filter(Boolean);
-  const sizeHint = data.tamanho_calculado_algoritmo || sizes[0] || 'M';
-
-  // Resposta quando o assistente falhou mas o usuário perguntou algo (ex.: combinações) — evita repetir o mesmo texto de “adicione ao carrinho” + catálogo.
-  if (
-    data.intencao_usuario === "induzir_adicionar_carrinho" &&
-    (data.interaction_count ?? 0) === 0
-  ) {
-    if (language === "es") {
-      return {
-        tamanho_final: sizeHint,
-        explicacao: `Para ${productName}, tu talla ideal es ${sizeHint}. El corte te favorece en el probador — si quieres ideas de look, pregúntame en el chat.`,
-        coerencia: "alta",
-        confianca: 0.85,
-      };
-    }
-    if (language === "en") {
-      return {
-        tamanho_final: sizeHint,
-        explicacao: `For ${productName}, your ideal size is ${sizeHint}. The fit looks great in the mirror — ask me in chat for pairing ideas.`,
-        coerencia: "high",
-        confianca: 0.85,
-      };
-    }
-    return {
-      tamanho_final: sizeHint,
-      explicacao: `Para ${productName}, seu tamanho ideal é ${sizeHint}. O caimento ficou ótimo no provador — se quiser ideias de look, é só perguntar aqui no chat.`,
-      coerencia: "alta",
-      confianca: 0.85,
-    };
-  }
+  const calculatedSize = String(data.tamanho_calculado_algoritmo || '').trim();
 
   if (data.intencao_usuario === "custom_message") {
     if (language === "es") {
       return {
-        tamanho_final: sizeHint,
-        explicacao:
-          `Talla sugerida para ${productName}: ${sizeHint}. Equilibra con una base más clara o denim. ¿Ocasión trabajo o día a día?`,
-        coerencia: "alta",
-        confianca: 0.72,
+        tamanho_final: calculatedSize,
+        explicacao: calculatedSize
+          ? `Para ${productName}, la talla recomendada según tus medidas es ${calculatedSize}. Si quieres, cuéntame para qué ocasión piensas usarla y te ayudo con el look.`
+          : `No pude procesar tu mensaje por completo ahora. Cuéntame qué estilo u ocasión buscas para ${productName} o revisa tus medidas en la tabla de tallas.`,
+        coerencia: calculatedSize ? "alta" : "media",
+        confianca: calculatedSize ? 0.72 : 0.4,
       };
     }
     if (language === "en") {
       return {
-        tamanho_final: sizeHint,
-        explicacao:
-          `Suggested size for ${productName}: ${sizeHint}. Balance with lighter bottoms or denim. Work or casual?`,
-        coerencia: "high",
-        confianca: 0.72,
+        tamanho_final: calculatedSize,
+        explicacao: calculatedSize
+          ? `For ${productName}, the recommended size for your measurements is ${calculatedSize}. Tell me the occasion you have in mind and I can help you style it.`
+          : `I couldn't fully process your message right now. Tell me the occasion or style you're looking for with ${productName}, or check your measurements against the size chart.`,
+        coerencia: calculatedSize ? "high" : "medium",
+        confianca: calculatedSize ? 0.72 : 0.4,
       };
     }
     return {
-      tamanho_final: sizeHint,
-      explicacao:
-        `Tamanho sugerido para ${productName}: ${sizeHint}. Equilibre com calça mais clara ou jeans. Ocasião: trabalho ou dia a dia?`,
-      coerencia: "alta",
-      confianca: 0.72,
+      tamanho_final: calculatedSize,
+      explicacao: calculatedSize
+        ? `Para ${productName}, o tamanho recomendado pelas suas medidas é ${calculatedSize}. Se quiser, me diga a ocasião e eu te ajudo a montar o look.`
+        : `Não consegui processar sua mensagem por completo agora. Me conte o estilo ou a ocasião que você busca para ${productName} ou confira suas medidas na tabela da peça.`,
+      coerencia: calculatedSize ? "alta" : "media",
+      confianca: calculatedSize ? 0.72 : 0.4,
     };
   }
 
   if (language === 'es') {
-    const colorLine = colors.length > 0 ? ` Colores: ${colors.join(', ')}.` : '';
-    const sizeLine = sizes.length > 0 ? ` Tallas: ${sizes.join(', ')}.` : '';
     return {
-      tamanho_final: sizeHint,
-      explicacao: `Tu talla sugerida es ${sizeHint}.${colorLine}${sizeLine} Si te gusta, al carrito.`,
-      coerencia: "alta",
-      confianca: 0.92,
+      tamanho_final: calculatedSize,
+      explicacao: calculatedSize
+        ? `Para ${productName}, la talla recomendada según tus medidas es ${calculatedSize}. Si quieres ideas de combinación o ajuste, pregúntame aquí en el chat.`
+        : `No pude calcular una talla exacta para ${productName} en este momento. Revisa tus medidas en la tabla de tallas de la prenda o cuéntame aquí cómo prefieres el ajuste.`,
+      coerencia: calculatedSize ? "alta" : "media",
+      confianca: calculatedSize ? 0.85 : 0.4,
     };
   }
 
   if (language === 'en') {
-    const colorLine = colors.length > 0 ? ` Colors: ${colors.join(', ')}.` : '';
-    const sizeLine = sizes.length > 0 ? ` Sizes: ${sizes.join(', ')}.` : '';
     return {
-      tamanho_final: sizeHint,
-      explicacao: `Your suggested size is ${sizeHint}.${colorLine}${sizeLine} Add to cart if you like it.`,
-      coerencia: "high",
-      confianca: 0.92,
+      tamanho_final: calculatedSize,
+      explicacao: calculatedSize
+        ? `For ${productName}, the recommended size for your measurements is ${calculatedSize}. Ask me here in chat if you'd like fit or styling tips.`
+        : `I couldn't calculate an exact size for ${productName} right now. Check your measurements against the size chart or tell me here how you prefer the fit.`,
+      coerencia: calculatedSize ? "high" : "medium",
+      confianca: calculatedSize ? 0.85 : 0.4,
     };
   }
 
-  const colorLine = colors.length > 0 ? ` Cores: ${colors.join(', ')}.` : '';
-  const sizeLine = sizes.length > 0 ? ` Tamanhos: ${sizes.join(', ')}.` : '';
   return {
-    tamanho_final: sizeHint,
-    explicacao: `Tamanho sugerido: ${sizeHint}.${colorLine}${sizeLine} Adicione ao carrinho se curtir.`,
-    coerencia: "alta",
-    confianca: 0.92,
+    tamanho_final: calculatedSize,
+    explicacao: calculatedSize
+      ? `Para ${productName}, o tamanho recomendado pelas suas medidas é ${calculatedSize}. Se quiser ideias de look ou dicas de caimento, é só perguntar aqui no chat.`
+      : `Não consegui calcular um tamanho exato para ${productName} agora. Confira suas medidas na tabela de tamanhos da peça ou me conte aqui como você prefere o caimento.`,
+    coerencia: calculatedSize ? "alta" : "media",
+    confianca: calculatedSize ? 0.85 : 0.4,
   };
 }
 

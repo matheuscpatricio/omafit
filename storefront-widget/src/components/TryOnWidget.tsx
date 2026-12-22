@@ -729,7 +729,7 @@ export function TryOnWidget({
         const imgElement = await loadImageElement(preparedImage.previewUrl);
         if (activeModelImageJobRef.current !== jobId) return null;
 
-        const poseResult = await detectPose(imgElement);
+        const poseResult = await detectPose(imgElement, collectionTypeForValidation);
         if (activeModelImageJobRef.current !== jobId) return null;
 
         if (poseResult?.landmarks?.length) {
@@ -766,6 +766,7 @@ export function TryOnWidget({
             {
               ageYears: (sizeData as { ageYears?: number } | null)?.ageYears,
               mask: poseMask ?? null,
+              collectionType: collectionTypeForValidation,
             }
           );
 
@@ -2085,6 +2086,7 @@ export function TryOnWidget({
       gender,
       ageYears: typeof measurements?.ageYears === 'number' ? measurements.ageYears : null,
       bodyTypeIndex: measurements?.bodyTypeIndex,
+      collectionType: localCollectionType || 'upper',
     });
     if (photoUsed && Number(measurements?.chest) > 0 && Number(measurements?.waist) > 0 && Number(measurements?.hip) > 0) {
       const uncertainty = measurements.uncertainty_cm || {};

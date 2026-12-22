@@ -1,5 +1,5 @@
 import { landmarkAt, measurementLevels, POSE, spanAtNormalizedY, widthsFromMask } from './photoMeasure';
-import type { MeasurementLocale, NormalizedLandmark, PhotoCapture, PhotoQuality, QualityFlag } from './types';
+import type { CollectionType, MeasurementLocale, NormalizedLandmark, PhotoCapture, PhotoQuality, QualityFlag } from './types';
 
 const RETAKE: Record<Exclude<QualityFlag, 'side_ignored'>, Record<MeasurementLocale, string>> = {
   no_pose: {
@@ -61,9 +61,39 @@ const PRIORITY: Array<Exclude<QualityFlag, 'side_ignored'>> = [
   'blurry_edges',
 ];
 
-export function retakeMessageFor(flags: QualityFlag[], locale: MeasurementLocale = 'pt'): string | null {
+const RETAKE_UPPER: Partial<Record<Exclude<QualityFlag, 'side_ignored'>, Record<MeasurementLocale, string>>> = {
+  no_pose: {
+    pt: 'Não encontramos uma pessoa na foto. Envie uma foto frontal com cabeça, ombros e tronco visíveis (até a cintura/quadril).',
+    es: 'No encontramos una persona en la foto. Envía una foto frontal con cabeza, hombros y torso visibles (hasta cintura/cadera).',
+    en: 'We could not find a person in the photo. Send a front-facing photo showing your head, shoulders, and torso (down to waist/hips).',
+  },
+  low_visibility: {
+    pt: 'Não deu para ver bem a cabeça, os ombros ou o quadril. Procure mais luz, um fundo liso, e tire outra foto.',
+    es: 'No se ven bien la cabeza, los hombros o la cadera. Busca más luz, un fondo liso, y toma otra foto.',
+    en: 'Head, shoulders or hips are hard to see. Use more light, a plain background, and take another photo.',
+  },
+  body_cut_off: {
+    pt: 'A parte superior do corpo está cortada. Envie uma foto frontal mostrando cabeça, ombros e tronco até o quadril, e tente de novo.',
+    es: 'La parte superior del cuerpo está cortada. Envía una foto frontal mostrando cabeza, hombros y torso hasta la cadera, e inténtalo de nuevo.',
+    en: 'Your upper body is cut off. Send a front-facing photo showing your head, shoulders, and torso down to your hips, and try again.',
+  },
+  too_far: {
+    pt: 'Você está muito longe da câmera. Aproxime-se mantendo cabeça, ombros e quadril bem visíveis, e tente de novo.',
+    es: 'Estás demasiado lejos de la cámara. Acércate manteniendo visibles cabeza, hombros y cadera, e inténtalo de nuevo.',
+    en: 'You are too far from the camera. Step closer while keeping your head, shoulders, and hips clearly visible, and try again.',
+  },
+};
+
+export function retakeMessageFor(
+  flags: QualityFlag[],
+  locale: MeasurementLocale = 'pt',
+  collectionType: CollectionType = 'full'
+): string | null {
   const flag = PRIORITY.find((item) => flags.includes(item));
   if (!flag) return null;
+  if (collectionType === 'upper' && RETAKE_UPPER[flag]) {
+    return RETAKE_UPPER[flag]![locale];
+  }
   return RETAKE[flag][locale];
 }
 
@@ -79,10 +109,14 @@ function rollDegrees(left: NormalizedLandmark, right: NormalizedLandmark, imageW
   return (Math.atan2(dy, dx) * 180) / Math.PI;
 }
 
-export function assessFrontPhoto(photo: PhotoCapture | null | undefined, locale: MeasurementLocale = 'pt'): PhotoQuality {
+export function assessFrontPhoto(
+  photo: PhotoCapture | null | undefined,
+  locale: MeasurementLocale = 'pt',
+  collectionType: CollectionType = 'full'
+): PhotoQuality {
   if (!photo || photo.landmarks.length < 29 || photo.imageWidth < 20 || photo.imageHeight < 20) {
     const flags: QualityFlag[] = ['no_pose'];
-    return { accepted: false, flags, retakeMessage: retakeMessageFor(flags, locale) };
+    return { accepted: false, flags, retakeMessage: retakeMessageFor(flags, locale, collectionType) };
   }
 
   const flags: QualityFlag[] = [];
@@ -94,19 +128,44 @@ export function assessFrontPhoto(photo: PhotoCapture | null | undefined, locale:
   const rightAnkle = landmarkAt(photo.landmarks, POSE.rightAnkle);
   const nose = landmarkAt(photo.landmarks, POSE.nose);
 
-  const keyPoints = [leftShoulder, rightShoulder, leftHip, rightHip, leftAnkle, rightAnkle, nose];
+  const isUpperOnly = collectionType === 'upper';
+  const keyPoints = isUpperOnly
+    ? [leftShoulder, rightShoulder, leftHip, rightHip, nose]
+    : [leftShoulder, rightShoulder, leftHip, rightHip, leftAnkle, rightAnkle, nose];
+  const minVisible = isUpperOnly ? 5 : 6;
   const visible = keyPoints.filter((point) => visibility(point) >= 0.45).length;
-  if (!leftShoulder || !rightShoulder || !leftHip || !rightHip || !nose || visible < 6) {
+  if (!leftShoulder || !rightShoulder || !leftHip || !rightHip || !nose || visible < minVisible) {
     flags.push('low_visibility');
   }
 
   const footY = Math.max(leftAnkle?.y ?? 0, rightAnkle?.y ?? 0);
+  const hipBottomY = Math.max(leftHip?.y ?? 0, rightHip?.y ?? 0);
   const headCut = !nose || nose.y < 0.02;
-  const feetCut = !leftAnkle || !rightAnkle || visibility(leftAnkle) < 0.4 || visibility(rightAnkle) < 0.4 || footY > 0.985;
-  if (headCut || feetCut) {
-    flags.push('body_cut_off');
-  } else if (footY < 0.62) {
-    flags.push('too_far');
+  const feetVisibleInFrame =
+    !!leftAnkle &&
+    !!rightAnkle &&
+    visibility(leftAnkle) >= 0.4 &&
+    visibility(rightAnkle) >= 0.4 &&
+    footY <= 0.985;
+  if (isUpperOnly) {
+    const hipsCut =
+      !leftHip ||
+      !rightHip ||
+      visibility(leftHip) < 0.4 ||
+      visibility(rightHip) < 0.4 ||
+      hipBottomY > 0.985;
+    if (headCut || hipsCut) {
+      flags.push('body_cut_off');
+    } else if (feetVisibleInFrame ? footY < 0.62 : hipBottomY - (nose?.y ?? 0) < 0.22) {
+      flags.push('too_far');
+    }
+  } else {
+    const feetCut = !feetVisibleInFrame;
+    if (headCut || feetCut) {
+      flags.push('body_cut_off');
+    } else if (footY < 0.62) {
+      flags.push('too_far');
+    }
   }
 
   if (leftShoulder && rightShoulder && nose) {
@@ -149,7 +208,7 @@ export function assessFrontPhoto(photo: PhotoCapture | null | undefined, locale:
   return {
     accepted: blocking.length === 0,
     flags: blocking,
-    retakeMessage: retakeMessageFor(blocking, locale),
+    retakeMessage: retakeMessageFor(blocking, locale, collectionType),
   };
 }
 

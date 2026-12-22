@@ -3,13 +3,28 @@ import type { PoseLandmarkerResult } from '@mediapipe/tasks-vision';
 import { estimateBody } from '../measurement';
 import { downsampleMask } from '../measurement/photoMeasure';
 import { POSE_LANDMARKER_OPTIONS, poseLandmarkerModelUrl } from '../measurement/poseModel';
-import type { SegmentationMask } from '../measurement/types';
+import type { CollectionType, SegmentationMask } from '../measurement/types';
 
 export interface PoseLandmark {
   x: number;
   y: number;
   z: number;
   visibility: number;
+}
+
+export function hasGoodLandmarkVisibilityForCollection(
+  landmarks: PoseLandmark[] | undefined,
+  collectionType: CollectionType = 'full',
+  minVisibility = 0.3
+): boolean {
+  if (!landmarks || landmarks.length === 0) return false;
+  const indices = collectionType === 'upper'
+    ? [11, 12, 23, 24]
+    : [11, 12, 23, 24, 25, 26, 27, 28];
+  const keyPoints = indices.map((index) => landmarks[index]).filter(Boolean);
+  if (keyPoints.length === 0) return false;
+  const avgVisibility = keyPoints.reduce((sum, point) => sum + (point.visibility ?? 0), 0) / keyPoints.length;
+  return avgVisibility >= minVisibility;
 }
 
 export interface BodyMeasurements {
@@ -366,21 +381,11 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
     });
   }, [enabled, useWorker, initializeMainThreadPoseLandmarker]);
 
-  const hasGoodLandmarkVisibility = useCallback((landmarks: PoseLandmark[] | undefined): boolean => {
-    if (!landmarks || landmarks.length === 0) return false;
-
-    const keyPoints = [
-      landmarks[11], landmarks[12], // shoulders
-      landmarks[23], landmarks[24], // hips
-      landmarks[25], landmarks[26], // knees
-      landmarks[27], landmarks[28], // ankles
-    ].filter(Boolean);
-
-    if (keyPoints.length === 0) return false;
-
-    const avgVisibility = keyPoints.reduce((sum, point) => sum + (point.visibility ?? 0), 0) / keyPoints.length;
-    return avgVisibility >= MIN_LANDMARK_VISIBILITY;
-  }, []);
+  const hasGoodLandmarkVisibility = useCallback(
+    (landmarks: PoseLandmark[] | undefined, collectionType: CollectionType = 'full'): boolean =>
+      hasGoodLandmarkVisibilityForCollection(landmarks, collectionType, MIN_LANDMARK_VISIBILITY),
+    []
+  );
 
   const initializePoseLandmarker = useCallback(async () => {
     console.log('🔧 [initializePoseLandmarker] Chamado');
@@ -458,7 +463,10 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
     }
   }, [initializeMainThreadPoseLandmarker, closeMainThreadPoseLandmarker]);
 
-  const detectPose = async (imageElement: HTMLImageElement): Promise<PoseLandmarkerResult | null> => {
+  const detectPose = async (
+    imageElement: HTMLImageElement,
+    collectionType: CollectionType = 'full'
+  ): Promise<PoseLandmarkerResult | null> => {
     if (lastErrorRef.current === 'no_pose_detected') {
       lastErrorRef.current = null;
     }
@@ -479,7 +487,7 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
         }
         lastErrorRef.current = null;
         setError(null);
-        if (!hasGoodLandmarkVisibility(result.landmarks[0] as unknown as PoseLandmark[])) {
+        if (!hasGoodLandmarkVisibility(result.landmarks[0] as unknown as PoseLandmark[], collectionType)) {
           console.warn('⚠️ [MainThreadFallback] Pose com baixa visibilidade. A medida explica o que refazer.');
         }
         return result;
@@ -550,7 +558,7 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
             workerRef.current?.removeEventListener('message', handler);
             console.log('✅ Pose detectada com sucesso no Worker');
             console.log('   - Landmarks:', landmarks?.length || 0);
-            if (!hasGoodLandmarkVisibility(landmarks as PoseLandmark[])) {
+            if (!hasGoodLandmarkVisibility(landmarks as PoseLandmark[], collectionType)) {
               console.warn('⚠️ Landmarks com baixa visibilidade. A medida vai pedir outra foto em vez de inventar um contorno.');
             }
             resolve({
@@ -598,6 +606,7 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
     extra?: {
       ageYears?: number | null;
       mask?: SegmentationMask | null;
+      collectionType?: CollectionType;
       side?: {
         landmarks: PoseLandmark[];
         imageWidth: number;
@@ -614,6 +623,7 @@ export function useMediaPipePose(options?: UseMediaPipePoseOptions) {
       gender: userGender === 'female' ? 'female' : 'male',
       ageYears: extra?.ageYears,
       bodyTypeIndex,
+      collectionType: extra?.collectionType,
       photo: landmarks?.length
         ? {
             landmarks,

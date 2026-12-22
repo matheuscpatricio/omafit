@@ -2022,10 +2022,6 @@ function buildStylistBriefContextForPrompt(
   const b = (data.stylist_brief && typeof data.stylist_brief === "object") ? data.stylist_brief : null;
   const styleIntent = String(data.style_intent || b?.style_intent || "").trim();
   const styleMatchStatus = String(data.style_match_status || "").trim();
-  const isFollowUpChatTurn =
-    (data.interaction_count ?? 0) > 0 ||
-    data.intencao_usuario === "custom_message" ||
-    Boolean(data.style_intent || data.stylist_brief?.style_intent || styleMatchStatus);
   const excludedList = [
     ...(Array.isArray(data.exclude_handles) ? data.exclude_handles : []),
     ...(Array.isArray(b?.exclude_handles) ? b.exclude_handles : []),
@@ -2118,6 +2114,11 @@ function buildStylistConsultantPrompt(data: ValidateSizeRequest, language: strin
       : cat === "full"
         ? "(full = full-body garment; balance proportion and occasion.)"
         : "(upper = tops; think bottoms (jeans, trousers…) for silhouette and color.)";
+
+  const isFollowUpChatTurn =
+    (data.interaction_count ?? 0) > 0 ||
+    data.intencao_usuario === "custom_message" ||
+    Boolean(data.style_intent || data.stylist_brief?.style_intent || data.style_match_status);
 
   const openingRuleEs = isFollowUpChatTurn
     ? "TURNO DE SEGUIMIENTO: NO repitas la talla recomendada, las medidas ni la frase 'Para el/la PRODUCTO, tu talla ideal es...' ni 'ya llevas esta prenda'. Responde directo y natural al pedido de estilo."

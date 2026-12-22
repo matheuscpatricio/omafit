@@ -676,7 +676,7 @@
     "enterprise": "Enterprise"
   },
   "tryOnMarketing": {
-    "title": "Recovery",
+    "title": "Sales recovery",
     "subtitle": "The try-on asks for an email and sends the contact to your store's Klaviyo account.",
     "introHelp": "The try-on photo is not stored. Klaviyo receives the email and the product so you can run sales recovery.",
     "pilotLocked": "Email capture is not available for this store yet.",

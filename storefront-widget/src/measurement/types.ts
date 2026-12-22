@@ -2,6 +2,8 @@ export type MeasurementLocale = 'pt' | 'es' | 'en';
 
 export type Sex = 'male' | 'female';
 
+export type CollectionType = 'upper' | 'lower' | 'full';
+
 export interface MeasuredValue {
   cm: number;
   /** Desvio-padrão, em cm. A medida é tratada como gaussiana. */
@@ -83,4 +85,5 @@ export interface EstimateBodyInput {
   photo?: PhotoCapture | null;
   sidePhoto?: PhotoCapture | null;
   locale?: MeasurementLocale;
+  collectionType?: CollectionType;
 }

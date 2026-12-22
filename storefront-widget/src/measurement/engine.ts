@@ -6,6 +6,7 @@ import type {
   BodyEstimate,
   BodyMeasurementsCm,
   CircumferenceKey,
+  CollectionType,
   EstimateBodyInput,
   MeasuredValue,
   PhotoCapture,
@@ -31,9 +32,10 @@ function photoCircumferences(
   photo: PhotoCapture,
   gender: Sex,
   heightCm: number,
-  side: PhotoCapture | null
-): { values: Partial<Record<CircumferenceKey | 'shoulder', MeasuredValue>>; limbs: { sleeve: number; inseam: number; torso: number } | null } | null {
-  const scale = bodyScale(photo, heightCm);
+  side: PhotoCapture | null,
+  collectionType: CollectionType
+): { values: Partial<Record<CircumferenceKey | 'shoulder', MeasuredValue>>; limbs: { sleeve: number | null; inseam: number | null; torso: number | null } | null } | null {
+  const scale = bodyScale(photo, heightCm, { collectionType, gender });
   const widths = widthsFromMask(photo);
   if (!scale || !widths) return null;
   const sideWidths = side && sidePhotoUsable(side) ? widthsFromMask(side) : null;
@@ -65,7 +67,8 @@ export function estimateBody(input: EstimateBodyInput): BodyEstimate {
   const heightCm = input.heightCm;
   const weightKg = input.weightKg;
   const locale = input.locale ?? 'pt';
-  const quality = input.photo ? assessFrontPhoto(input.photo, locale) : {
+  const collectionType: CollectionType = input.collectionType ?? 'full';
+  const quality = input.photo ? assessFrontPhoto(input.photo, locale, collectionType) : {
     accepted: false,
     flags: [],
     retakeMessage: null,
@@ -83,10 +86,10 @@ export function estimateBody(input: EstimateBodyInput): BodyEstimate {
   let measurements = prior;
   let photoUsed = false;
   if (quality.accepted && input.photo) {
-    const photo = photoCircumferences(input.photo, gender, heightCm, sideOk ? input.sidePhoto ?? null : null);
+    const photo = photoCircumferences(input.photo, gender, heightCm, sideOk ? input.sidePhoto ?? null : null, collectionType);
     if (photo) {
       photoUsed = true;
-      const fuseLimb = (key: 'sleeve' | 'inseam' | 'torso', photoCm: number | undefined, relativeSigma: number): MeasuredValue => {
+      const fuseLimb = (key: 'sleeve' | 'inseam' | 'torso', photoCm: number | null | undefined, relativeSigma: number): MeasuredValue => {
         if (!(photoCm && photoCm > 0)) return prior[key];
         return fuseInverseVariance(prior[key], { cm: photoCm, uncertaintyCm: Math.max(2, photoCm * relativeSigma) });
       };

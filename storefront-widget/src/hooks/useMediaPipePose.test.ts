@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeAlignedDetectionSize, isFatalMediaPipeError } from './useMediaPipePose';
+import { computeAlignedDetectionSize, hasGoodLandmarkVisibilityForCollection, isFatalMediaPipeError } from './useMediaPipePose';
 
 describe('isFatalMediaPipeError', () => {
   it('treats null, undefined, empty string, and no_pose_detected as non-fatal so retakes work', () => {
@@ -73,5 +73,17 @@ describe('computeAlignedDetectionSize', () => {
         expect(Math.abs(ratioIn - ratioOut) / ratioIn).toBeLessThan(0.02);
       }
     }
+  });
+});
+
+describe('hasGoodLandmarkVisibilityForCollection', () => {
+  it('accepts head-to-mid-thigh landmarks for upper garments and rejects them when legs are required', () => {
+    const halfBody = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 0.02 }));
+    for (const idx of [11, 12, 23, 24]) {
+      halfBody[idx] = { x: 0.5, y: 0.5, z: 0, visibility: 0.96 };
+    }
+    expect(hasGoodLandmarkVisibilityForCollection(halfBody, 'upper', 0.5)).toBe(true);
+    expect(hasGoodLandmarkVisibilityForCollection(halfBody, 'lower', 0.5)).toBe(false);
+    expect(hasGoodLandmarkVisibilityForCollection(halfBody, 'full', 0.5)).toBe(false);
   });
 });

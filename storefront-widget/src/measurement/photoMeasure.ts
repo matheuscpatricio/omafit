@@ -2,6 +2,7 @@ import { ANSUR_COEFFICIENTS } from './ansurCoefficients';
 import { ellipseCircumference } from './ellipse';
 import type {
   CircumferenceKey,
+  CollectionType,
   MeasuredValue,
   NormalizedLandmark,
   PhotoCapture,
@@ -165,6 +166,8 @@ export interface BodyScale {
   headY: number;
   footY: number;
   bodyHeightPx: number;
+  source?: 'full_body' | 'upper_body';
+  scaleUncertaintyRel?: number;
 }
 
 /**
@@ -173,18 +176,57 @@ export interface BodyScale {
  * então uma foto vertical não trata 0.1 em X como o mesmo centímetro que 0.1 em Y.
  * O eixo Z do MediaPipe não entra na escala.
  */
-export function bodyScale(photo: PhotoCapture, heightCm: number): BodyScale | null {
+export function bodyScale(
+  photo: PhotoCapture,
+  heightCm: number,
+  options?: { collectionType?: CollectionType; gender?: Sex }
+): BodyScale | null {
+  if (!(heightCm > 0)) return null;
   const head = headTop(photo.landmarks);
+  if (head == null) return null;
   const foot = footBottom(photo.landmarks);
-  if (head == null || foot == null || foot <= head + 0.05) return null;
-  const bodyHeightPx = (foot - head) * photo.imageHeight;
-  if (bodyHeightPx < 40 || !(heightCm > 0)) return null;
-  return {
-    cmPerPx: heightCm / bodyHeightPx,
-    headY: head,
-    footY: foot,
-    bodyHeightPx,
-  };
+  if (foot != null && foot > head + 0.05) {
+    const bodyHeightPx = (foot - head) * photo.imageHeight;
+    if (bodyHeightPx >= 40) {
+      return {
+        cmPerPx: heightCm / bodyHeightPx,
+        headY: head,
+        footY: foot,
+        bodyHeightPx,
+        source: 'full_body',
+        scaleUncertaintyRel: 0,
+      };
+    }
+  }
+  if (options?.collectionType === 'upper') {
+    const leftHip = landmarkAt(photo.landmarks, POSE.leftHip);
+    const rightHip = landmarkAt(photo.landmarks, POSE.rightHip);
+    const hipsInFrame =
+      !!leftHip &&
+      !!rightHip &&
+      (leftHip.visibility ?? 1) >= 0.4 &&
+      (rightHip.visibility ?? 1) >= 0.4 &&
+      leftHip.y <= 0.985 &&
+      rightHip.y <= 0.985;
+    if (!hipsInFrame) return null;
+    const hipY = (leftHip.y + rightHip.y) / 2;
+    if (hipY <= head + 0.05) return null;
+    const upperPx = (hipY - head) * photo.imageHeight;
+    if (upperPx < 30) return null;
+    // Proporção antropométrica topo da cabeça → linha do quadril (ANSUR II).
+    const crownToHipFraction = options.gender === 'female' ? 0.485 : 0.48;
+    const estimatedUpperCm = heightCm * crownToHipFraction;
+    const bodyHeightPx = upperPx / crownToHipFraction;
+    return {
+      cmPerPx: estimatedUpperCm / upperPx,
+      headY: head,
+      footY: hipY,
+      bodyHeightPx,
+      source: 'upper_body',
+      scaleUncertaintyRel: 0.06,
+    };
+  }
+  return null;
 }
 
 function headTop(landmarks: NormalizedLandmark[]): number | null {
@@ -206,7 +248,7 @@ function headTop(landmarks: NormalizedLandmark[]): number | null {
 function footBottom(landmarks: NormalizedLandmark[]): number | null {
   const points = [POSE.leftAnkle, POSE.rightAnkle, POSE.leftHeel, POSE.rightHeel, POSE.leftFoot, POSE.rightFoot]
     .map((index) => landmarkAt(landmarks, index))
-    .filter((point): point is NormalizedLandmark => !!point && (point.visibility ?? 1) > 0.15);
+    .filter((point): point is NormalizedLandmark => !!point && (point.visibility ?? 1) >= 0.4 && point.y <= 0.985);
   if (!points.length) return null;
   return Math.max(...points.map((point) => point.y));
 }
@@ -280,7 +322,9 @@ export function spanToCm(span: RowSpan, photo: PhotoCapture, scale: BodyScale): 
   const imagePx = span.widthPx * (photo.imageWidth / Math.max(photo.mask?.width || photo.imageWidth, 1));
   const cm = imagePx * scale.cmPerPx;
   const edgePx = 1.5 + span.softPx * 0.15;
-  const uncertaintyCm = Math.max(1.1, edgePx * (photo.imageWidth / Math.max(photo.mask?.width || photo.imageWidth, 1)) * scale.cmPerPx);
+  const edgeUncertaintyCm = Math.max(1.1, edgePx * (photo.imageWidth / Math.max(photo.mask?.width || photo.imageWidth, 1)) * scale.cmPerPx);
+  const scaleUncertaintyCm = scale.scaleUncertaintyRel ? cm * scale.scaleUncertaintyRel : 0;
+  const uncertaintyCm = Math.hypot(edgeUncertaintyCm, scaleUncertaintyCm);
   return { cm, uncertaintyCm };
 }
 
@@ -311,7 +355,10 @@ export function segmentLengthCm(
   return Math.hypot(dx, dy) * scale.cmPerPx;
 }
 
-export function limbLengthsCm(photo: PhotoCapture, scale: BodyScale): { sleeve: number; inseam: number; torso: number } | null {
+export function limbLengthsCm(
+  photo: PhotoCapture,
+  scale: BodyScale
+): { sleeve: number | null; inseam: number | null; torso: number | null } | null {
   const pairs = {
     sleeve: [
       [POSE.leftShoulder, POSE.leftElbow],
@@ -326,6 +373,8 @@ export function limbLengthsCm(photo: PhotoCapture, scale: BodyScale): { sleeve: 
       [POSE.rightKnee, POSE.rightAnkle],
     ],
   } as const;
+  const visibleInFrame = (point: NormalizedLandmark | null): point is NormalizedLandmark =>
+    !!point && (point.visibility ?? 1) >= 0.4 && point.y >= 0 && point.y <= 0.985;
   const lengthOf = (segments: readonly (readonly [number, number])[]) => {
     const totals: number[] = [];
     for (let i = 0; i < segments.length; i += 2) {
@@ -333,19 +382,19 @@ export function limbLengthsCm(photo: PhotoCapture, scale: BodyScale): { sleeve: 
       const b1 = landmarkAt(photo.landmarks, segments[i][1]);
       const a2 = landmarkAt(photo.landmarks, segments[i + 1][0]);
       const b2 = landmarkAt(photo.landmarks, segments[i + 1][1]);
-      if (!a1 || !b1 || !a2 || !b2) continue;
+      if (!visibleInFrame(a1) || !visibleInFrame(b1) || !visibleInFrame(a2) || !visibleInFrame(b2)) continue;
       totals.push(segmentLengthCm(photo, scale, a1, b1) + segmentLengthCm(photo, scale, a2, b2));
     }
     if (!totals.length) return null;
     return totals.reduce((sum, value) => sum + value, 0) / totals.length;
   };
   const sleeve = lengthOf(pairs.sleeve);
-  const inseam = lengthOf(pairs.inseam);
+  const inseam = scale.source === 'upper_body' ? null : lengthOf(pairs.inseam);
   const shoulder = landmarkAt(photo.landmarks, POSE.leftShoulder);
   const hip = landmarkAt(photo.landmarks, POSE.leftHip);
   const shoulderR = landmarkAt(photo.landmarks, POSE.rightShoulder);
   const hipR = landmarkAt(photo.landmarks, POSE.rightHip);
-  if (!shoulder || !hip || !shoulderR || !hipR || sleeve == null || inseam == null) return null;
+  if (!shoulder || !hip || !shoulderR || !hipR) return null;
   const torso = (
     segmentLengthCm(photo, scale, shoulder, hip) + segmentLengthCm(photo, scale, shoulderR, hipR)
   ) / 2;

@@ -379,4 +379,77 @@ describe('torso-isolated mask width and pose quality checks', () => {
     expect(estimate.quality.flags).toContain('not_frontal');
     expect(estimate.photoUsed).toBe(false);
   });
+
+  it('accepts a head-to-mid-thigh frontal photo (knees/ankles out of frame) for upper garments and rejects it for lower and full', () => {
+    const landmarks = frontalLandmarks();
+    // Cabeça até coxa superior: cabeça, ombros e quadril bem visíveis; joelhos e tornozelos fora do quadro.
+    landmarks[0] = { x: 0.5, y: 0.12, z: 0, visibility: 0.98 };
+    landmarks[2] = { x: 0.48, y: 0.1, z: 0, visibility: 0.98 };
+    landmarks[5] = { x: 0.52, y: 0.1, z: 0, visibility: 0.98 };
+    landmarks[7] = { x: 0.45, y: 0.12, z: 0, visibility: 0.95 };
+    landmarks[8] = { x: 0.55, y: 0.12, z: 0, visibility: 0.95 };
+    landmarks[11] = { x: 0.34, y: 0.31, z: 0, visibility: 0.98 };
+    landmarks[12] = { x: 0.66, y: 0.31, z: 0, visibility: 0.98 };
+    landmarks[13] = { x: 0.29, y: 0.53, z: 0, visibility: 0.95 };
+    landmarks[14] = { x: 0.71, y: 0.53, z: 0, visibility: 0.95 };
+    landmarks[15] = { x: 0.28, y: 0.76, z: 0, visibility: 0.92 };
+    landmarks[16] = { x: 0.72, y: 0.76, z: 0, visibility: 0.92 };
+    landmarks[23] = { x: 0.39, y: 0.79, z: 0, visibility: 0.96 };
+    landmarks[24] = { x: 0.61, y: 0.79, z: 0, visibility: 0.96 };
+    landmarks[25] = { x: 0.4, y: 1.08, z: 0, visibility: 0.08 };
+    landmarks[26] = { x: 0.6, y: 1.08, z: 0, visibility: 0.08 };
+    landmarks[27] = { x: 0.41, y: 1.38, z: 0, visibility: 0.02 };
+    landmarks[28] = { x: 0.59, y: 1.38, z: 0, visibility: 0.02 };
+    landmarks[29] = { x: 0.41, y: 1.42, z: 0, visibility: 0.01 };
+    landmarks[30] = { x: 0.59, y: 1.42, z: 0, visibility: 0.01 };
+    landmarks[31] = { x: 0.41, y: 1.45, z: 0, visibility: 0.01 };
+    landmarks[32] = { x: 0.59, y: 1.45, z: 0, visibility: 0.01 };
+
+    const mask = solidMask(360, 360, 0.33, 0.67, 0.05, 0.99);
+    const photo = { landmarks, imageWidth: 1024, imageHeight: 1024, mask };
+
+    const upper = estimateBody({
+      heightCm: 178,
+      weightKg: 78,
+      gender: 'male',
+      ageYears: 34,
+      collectionType: 'upper',
+      photo,
+    });
+    expect(upper.quality.accepted).toBe(true);
+    expect(upper.photoUsed).toBe(true);
+    expect(upper.method).toBe('photo+imc');
+    expect(upper.quality.retakeMessage).toBeNull();
+    expect(upper.quality.flags).toEqual([]);
+    expect(upper.measurements.chest.cm).toBeGreaterThan(80);
+    expect(upper.measurements.chest.cm).toBeLessThan(135);
+    expect(upper.measurements.shoulder.cm).toBeGreaterThan(36);
+    expect(upper.measurements.shoulder.cm).toBeLessThan(60);
+
+    const lower = estimateBody({
+      heightCm: 178,
+      weightKg: 78,
+      gender: 'male',
+      ageYears: 34,
+      collectionType: 'lower',
+      photo,
+    });
+    expect(lower.quality.accepted).toBe(false);
+    expect(lower.photoUsed).toBe(false);
+    expect(lower.quality.retakeMessage).toBeTruthy();
+    expect(lower.quality.flags).toContain('body_cut_off');
+
+    const full = estimateBody({
+      heightCm: 178,
+      weightKg: 78,
+      gender: 'male',
+      ageYears: 34,
+      collectionType: 'full',
+      photo,
+    });
+    expect(full.quality.accepted).toBe(false);
+    expect(full.photoUsed).toBe(false);
+    expect(full.quality.retakeMessage).toBeTruthy();
+    expect(full.quality.flags).toContain('body_cut_off');
+  });
 });

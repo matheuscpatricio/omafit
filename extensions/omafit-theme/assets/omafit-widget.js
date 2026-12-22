@@ -2275,9 +2275,7 @@
       '    box-shadow: none !important;' +
       '  }' +
       '  .omafit-byline {' +
-      '    left: 12px !important;' +
-      '    bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important;' +
-      '    z-index: 2 !important;' +
+      '    display: none !important;' +
       '  }' +
       '  .omafit-modal-overlay > div > button {' +
       '    position: fixed !important;' +

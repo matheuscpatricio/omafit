@@ -885,7 +885,10 @@
         "empty_message": "Escribe un mensaje antes de enviar.",
         "email_send_failed": "Falló el envío del correo y no se marcó como enviado.",
         "send_failed": "No se pudo completar el envío."
-      }
+      },
+      "tabSettings": "Configuración",
+      "tabIntegrations": "Integraciones",
+      "statusSent": "Enviado"
     }
   },
   "tutorial": {

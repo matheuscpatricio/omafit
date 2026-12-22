@@ -887,7 +887,10 @@
         "empty_message": "Write a message before sending.",
         "email_send_failed": "Email failed to send and was not marked as sent.",
         "send_failed": "Could not complete the send."
-      }
+      },
+      "tabSettings": "Settings",
+      "tabIntegrations": "Integrations",
+      "statusSent": "Sent"
     }
   },
   "tutorial": {

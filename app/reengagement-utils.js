@@ -187,3 +187,64 @@ export function matchShopperByDeviceTimestamp(tryonAtIso, deviceRows, maxDeltaMs
   }
   return best;
 }
+
+/**
+ * Deduplicates abandoned try-on items by unique contact (hash, falling back to masked contact).
+ * Keeps the most recent try-on (newest tryon_at) as the representative row, counts total try-ons
+ * for that contact, and ensures the strictest restriction (`unsubscribed`) always prevails.
+ */
+export function deduplicateReengagementItems(items = []) {
+  const groups = new Map();
+
+  for (const item of items || []) {
+    if (!item) continue;
+    const key =
+      String(item.contactHash || "").trim().toLowerCase() ||
+      String(item.contactMasked || "").trim().toLowerCase() ||
+      String(item.id || "");
+    if (!key) continue;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  }
+
+  const result = [];
+  for (const group of groups.values()) {
+    group.sort((a, b) => {
+      const aMs = Date.parse(String(a.tryonAt || "")) || 0;
+      const bMs = Date.parse(String(b.tryonAt || "")) || 0;
+      return bMs - aMs;
+    });
+
+    const latest = { ...group[0] };
+    const anyUnsubscribed = group.some((g) => Boolean(g.isUnsubscribed) || g.status === "unsubscribed");
+    let newestSentAt = latest.lastSentAt || null;
+    for (const g of group) {
+      if (g.lastSentAt && (!newestSentAt || String(g.lastSentAt) > String(newestSentAt))) {
+        newestSentAt = g.lastSentAt;
+      }
+    }
+
+    latest.tryonCount = group.length;
+    latest.extraTryonCount = Math.max(0, group.length - 1);
+    latest.lastSentAt = newestSentAt;
+
+    if (anyUnsubscribed) {
+      latest.isUnsubscribed = true;
+      latest.status = "unsubscribed";
+      latest.eligible = false;
+      latest.canResendWithConfirm = false;
+      latest.blockReason = "unsubscribed";
+    }
+
+    delete latest.contactHash;
+    result.push(latest);
+  }
+
+  result.sort((a, b) => {
+    const aMs = Date.parse(String(a.tryonAt || "")) || 0;
+    const bMs = Date.parse(String(b.tryonAt || "")) || 0;
+    return bMs - aMs;
+  });
+
+  return result;
+}

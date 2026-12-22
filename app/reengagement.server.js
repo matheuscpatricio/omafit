@@ -13,6 +13,7 @@ import {
   deriveLatestConsentStatus,
   isContactUnsubscribed,
   matchShopperByDeviceTimestamp,
+  deduplicateReengagementItems,
 } from "./reengagement-utils.js";
 import {
   hashContactValue,
@@ -552,6 +553,7 @@ export async function getReengagementAdminState(shopDomain, { periodDays = 30, s
 
       emailItems.push({
         id: row.id,
+        contactHash: row.contact_email_hash || "",
         contactMasked: row.email_masked,
         productTitle: row.product_title || row.product_handle || row.product_id || "—",
         productUrl: row.product_url || "",
@@ -593,6 +595,7 @@ export async function getReengagementAdminState(shopDomain, { periodDays = 30, s
 
       whatsappItems.push({
         id: row.id,
+        contactHash: row.contact_phone_hash || "",
         contactMasked: row.phone_masked,
         productTitle: row.product_title || row.product_handle || row.product_id || "—",
         productUrl: row.product_url || "",
@@ -609,17 +612,20 @@ export async function getReengagementAdminState(shopDomain, { periodDays = 30, s
     }
   }
 
+  const dedupedEmailItems = deduplicateReengagementItems(emailItems);
+  const dedupedWhatsappItems = deduplicateReengagementItems(whatsappItems);
+
   return {
     schemaMissing: false,
     serviceMissing: false,
     loadFailed: false,
     zohoConfigured: isZohoMailConfigured(),
     settings,
-    emailItems,
-    whatsappItems,
+    emailItems: dedupedEmailItems,
+    whatsappItems: dedupedWhatsappItems,
     counts: {
-      email: emailItems.length,
-      whatsapp: whatsappItems.length,
+      email: dedupedEmailItems.length,
+      whatsapp: dedupedWhatsappItems.length,
       recovered: recoveredCount,
       sent: sentCount,
     },

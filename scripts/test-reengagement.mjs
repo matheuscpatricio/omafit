@@ -10,6 +10,7 @@ import {
   deriveLatestConsentStatus,
   isContactUnsubscribed,
   matchShopperByDeviceTimestamp,
+  deduplicateReengagementItems,
   DEFAULT_REENGAGEMENT_SETTINGS,
 } from "../app/reengagement-utils.js";
 import {
@@ -193,6 +194,98 @@ test("matches shopper_id via shopper_devices linked_at within tolerance and defa
   ];
   assert.equal(matchShopperByDeviceTimestamp("2026-12-21T12:41:04.398Z", devices), "shopper-a");
   assert.equal(matchShopperByDeviceTimestamp("2026-12-21T18:00:00.000Z", devices), null);
+});
+
+
+test("deduplicates contacts by hash/masked fallback, keeps newest tryon_at, counts +N, and enforces unsubscribed precedence", () => {
+  const dedupedEmail = deduplicateReengagementItems([
+    {
+      id: "row-old",
+      contactHash: "hash-a",
+      contactMasked: "mp***@gmail.com",
+      productTitle: "Camisa Antiga",
+      recommendedSize: "M",
+      tryonAt: "2026-12-20T10:00:00Z",
+      status: "abandoned",
+      isUnsubscribed: false,
+      hasOptIn: true,
+      eligible: true,
+      canResendWithConfirm: false,
+      blockReason: null,
+      lastSentAt: "2026-12-20T12:00:00Z",
+    },
+    {
+      id: "row-new",
+      contactHash: "hash-a",
+      contactMasked: "mp***@gmail.com",
+      productTitle: "Sobretudo Maroni Preto",
+      recommendedSize: "G",
+      tryonAt: "2026-12-21T17:00:00Z",
+      status: "abandoned",
+      isUnsubscribed: false,
+      hasOptIn: true,
+      eligible: true,
+      canResendWithConfirm: false,
+      blockReason: null,
+      lastSentAt: null,
+    },
+    {
+      id: "row-mid-unsub",
+      contactHash: "hash-b",
+      contactMasked: "jo***@gmail.com",
+      productTitle: "Jaqueta",
+      recommendedSize: "P",
+      tryonAt: "2026-12-20T15:00:00Z",
+      status: "unsubscribed",
+      isUnsubscribed: true,
+      hasOptIn: true,
+      eligible: false,
+      canResendWithConfirm: false,
+      blockReason: "unsubscribed",
+      lastSentAt: null,
+    },
+    {
+      id: "row-newer-same-b",
+      contactHash: "hash-b",
+      contactMasked: "jo***@gmail.com",
+      productTitle: "Calça",
+      recommendedSize: "M",
+      tryonAt: "2026-12-21T11:00:00Z",
+      status: "abandoned",
+      isUnsubscribed: false,
+      hasOptIn: true,
+      eligible: true,
+      canResendWithConfirm: false,
+      blockReason: null,
+      lastSentAt: null,
+    },
+  ]);
+
+  assert.equal(dedupedEmail.length, 2);
+  // Newest contact overall comes first
+  assert.equal(dedupedEmail[0].id, "row-new");
+  assert.equal(dedupedEmail[0].productTitle, "Sobretudo Maroni Preto");
+  assert.equal(dedupedEmail[0].tryonCount, 2);
+  assert.equal(dedupedEmail[0].extraTryonCount, 1);
+  assert.equal(dedupedEmail[0].lastSentAt, "2026-12-20T12:00:00Z");
+  assert.equal("contactHash" in dedupedEmail[0], false);
+
+  // Unsubscribed prevails over newer abandoned row for same contact
+  assert.equal(dedupedEmail[1].id, "row-newer-same-b");
+  assert.equal(dedupedEmail[1].status, "unsubscribed");
+  assert.equal(dedupedEmail[1].isUnsubscribed, true);
+  assert.equal(dedupedEmail[1].eligible, false);
+  assert.equal(dedupedEmail[1].blockReason, "unsubscribed");
+  assert.equal(dedupedEmail[1].tryonCount, 2);
+
+  // WhatsApp fallback to phone_masked when hash is missing
+  const dedupedWa = deduplicateReengagementItems([
+    { id: "w1", contactHash: "", contactMasked: "+55 ** ****-1234", tryonAt: "2026-12-21T09:00:00Z", status: "abandoned" },
+    { id: "w2", contactHash: "", contactMasked: "+55 ** ****-1234", tryonAt: "2026-12-21T14:00:00Z", status: "abandoned" },
+  ]);
+  assert.equal(dedupedWa.length, 1);
+  assert.equal(dedupedWa[0].id, "w2");
+  assert.equal(dedupedWa[0].extraTryonCount, 1);
 });
 
 console.log(`\nAll ${passed} reengagement tests passed.`);

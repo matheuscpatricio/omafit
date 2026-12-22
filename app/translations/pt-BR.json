@@ -887,7 +887,11 @@
         "empty_message": "Escreva uma mensagem antes de enviar.",
         "email_send_failed": "Falha ao enviar o e-mail; o disparo não foi marcado como enviado.",
         "send_failed": "Não foi possível concluir o envio."
-      }
+      },
+      "tabSettings": "Configurações",
+      "tabIntegrations": "Integrações",
+      "colProductSize": "Peça / Tamanho",
+      "sizeShort": "Tam. {{size}}"
     }
   },
   "tutorial": {

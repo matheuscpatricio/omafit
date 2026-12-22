@@ -187,3 +187,66 @@ export function matchShopperByDeviceTimestamp(tryonAtIso, deviceRows, maxDeltaMs
   }
   return best;
 }
+
+/**
+ * Deduplicates abandoned try-on items by normalized contactKey (hash or masked fallback),
+ * keeping the most recent try-on as the primary row, counting extra sessions, and
+ * applying the strictest status rule (unsubscribed always prevails).
+ */
+export function deduplicateReengagementItems(items) {
+  if (!Array.isArray(items) || !items.length) return [];
+
+  const groups = new Map();
+  for (const item of items) {
+    if (!item) continue;
+    const rawKey = item.contactKey || item.contactMasked || item.id;
+    const key = String(rawKey || "").trim().toLowerCase();
+    if (!key) continue;
+    if (!groups.has(key)) {
+      groups.set(key, []);
+    }
+    groups.get(key).push(item);
+  }
+
+  const result = [];
+  for (const group of groups.values()) {
+    // Sort newest tryonAt first
+    group.sort((a, b) => String(b.tryonAt || "").localeCompare(String(a.tryonAt || "")));
+    const latest = group[0];
+
+    const anyUnsubscribed = group.some((r) => r.isUnsubscribed || r.status === "unsubscribed");
+    const latestSentAt = group.reduce((acc, r) => {
+      if (!r.lastSentAt) return acc;
+      if (!acc || String(r.lastSentAt) > String(acc)) return r.lastSentAt;
+      return acc;
+    }, null);
+
+    // If the newest row has no product/size, fall back to the most recent row that does
+    const productRow =
+      group.find((r) => r.productTitle && r.productTitle !== "—") || latest;
+    const sizeRow =
+      group.find((r) => r.recommendedSize && r.recommendedSize !== "—") || latest;
+
+    const merged = {
+      ...latest,
+      productTitle: productRow.productTitle || "—",
+      productUrl: productRow.productUrl || latest.productUrl || "",
+      recommendedSize: sizeRow.recommendedSize || "—",
+      sessionCount: group.length,
+      lastSentAt: latestSentAt,
+    };
+
+    if (anyUnsubscribed) {
+      merged.status = "unsubscribed";
+      merged.isUnsubscribed = true;
+      merged.eligible = false;
+      merged.canResendWithConfirm = false;
+      merged.blockReason = "unsubscribed";
+    }
+
+    result.push(merged);
+  }
+
+  result.sort((a, b) => String(b.tryonAt || "").localeCompare(String(a.tryonAt || "")));
+  return result;
+}

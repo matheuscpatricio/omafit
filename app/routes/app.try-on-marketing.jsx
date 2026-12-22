@@ -17,7 +17,6 @@ import {
   DataTable,
   Badge,
   Link,
-  List,
   Tabs,
   Select,
   Modal,
@@ -40,6 +39,7 @@ import {
 import { renderReengagementTemplate } from "../reengagement-utils.js";
 
 const KLAVIYO_KEYS_URL = "https://www.klaviyo.com/settings/account/api-keys";
+const TAB_KEYS = ["email", "whatsapp", "settings", "integrations"];
 
 export const loader = async ({ request }) => {
   const { admin, session } = await authenticate.admin(request);
@@ -110,7 +110,7 @@ export const action = async ({ request }) => {
     if (intent === "save_reengagement") {
       const result = await saveReengagementSettings(session.shop, {
         enabled: String(form.get("reengagementEnabled") || "") === "1",
-        abandonmentWindowHours: Number(form.get("abandonmentWindowHours") || 24),
+        abandonmentWindowHours: Number(form.get("abandonmentWindowHours") || 1),
         couponCode: String(form.get("couponCode") || ""),
         emailSubject: String(form.get("emailSubject") || ""),
         emailMessage: String(form.get("emailMessage") || ""),
@@ -181,16 +181,6 @@ function abandonmentStatusBadge(status, t) {
   return <Badge tone="attention">{t("tryOnMarketing.reengagement.statusAbandoned")}</Badge>;
 }
 
-function optInBadge(item, t) {
-  if (item.isUnsubscribed) {
-    return <Badge tone="critical">{t("tryOnMarketing.reengagement.optInUnsubscribed")}</Badge>;
-  }
-  if (item.hasOptIn) {
-    return <Badge tone="success">{t("tryOnMarketing.reengagement.optInGranted")}</Badge>;
-  }
-  return <Badge>{t("tryOnMarketing.reengagement.optInMissing")}</Badge>;
-}
-
 function blockReasonLabel(reason, t) {
   if (!reason) return "";
   const map = {
@@ -208,7 +198,12 @@ function formatDateTime(iso, locale) {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString(locale);
+  return d.toLocaleString(locale, {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 export default function TryOnMarketingPage() {
@@ -218,7 +213,8 @@ export default function TryOnMarketingPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { t, locale } = useAppI18n();
 
-  const initialTab = searchParams.get("tab") === "whatsapp" ? 1 : 0;
+  const tabParam = searchParams.get("tab") || "email";
+  const initialTab = Math.max(0, TAB_KEYS.indexOf(tabParam));
   const [selectedTab, setSelectedTab] = useState(initialTab);
 
   // Klaviyo state
@@ -231,7 +227,7 @@ export default function TryOnMarketingPage() {
   const reeng = data.reengagement;
   const reengSettings = reeng?.settings || {};
   const [reengEnabled, setReengEnabled] = useState(Boolean(reengSettings.enabled));
-  const [windowHours, setWindowHours] = useState(String(reengSettings.abandonmentWindowHours || 24));
+  const [windowHours, setWindowHours] = useState(String(reengSettings.abandonmentWindowHours || 1));
   const [couponCode, setCouponCode] = useState(reengSettings.couponCode || "");
   const [emailSubject, setEmailSubject] = useState(reengSettings.emailSubject || "");
   const [emailMessage, setEmailMessage] = useState(reengSettings.emailMessage || "");
@@ -290,12 +286,13 @@ export default function TryOnMarketingPage() {
 
   const result = fetcher.data;
   const busy = fetcher.state !== "idle";
-  const currentChannel = selectedTab === 1 ? "whatsapp" : "email";
+  const activeTabKey = TAB_KEYS[selectedTab] || "email";
+  const isContactTab = activeTabKey === "email" || activeTabKey === "whatsapp";
 
   function handleTabChange(idx) {
     setSelectedTab(idx);
     const next = new URLSearchParams(searchParams);
-    next.set("tab", idx === 1 ? "whatsapp" : "email");
+    next.set("tab", TAB_KEYS[idx] || "email");
     setSearchParams(next, { replace: true });
   }
 
@@ -368,12 +365,23 @@ export default function TryOnMarketingPage() {
       content: `${t("tryOnMarketing.reengagement.tabWhatsapp")} (${reeng?.counts?.whatsapp ?? 0})`,
       panelID: "whatsapp-panel",
     },
+    {
+      id: "settings-tab",
+      content: t("tryOnMarketing.reengagement.tabSettings"),
+      panelID: "settings-panel",
+    },
+    {
+      id: "integrations-tab",
+      content: t("tryOnMarketing.reengagement.tabIntegrations"),
+      panelID: "integrations-panel",
+    },
   ];
 
-  const items = currentChannel === "whatsapp" ? reeng?.whatsappItems || [] : reeng?.emailItems || [];
+  const items = activeTabKey === "whatsapp" ? reeng?.whatsappItems || [] : reeng?.emailItems || [];
 
   const abandonedRows = items.map((item) => {
-    const productCell =
+    const extraCount = item.sessionCount > 1 ? ` (+${item.sessionCount - 1})` : "";
+    const productLink =
       item.productUrl && /^https?:\/\//i.test(item.productUrl) ? (
         <Link url={item.productUrl} target="_blank">
           {item.productTitle}
@@ -382,9 +390,34 @@ export default function TryOnMarketingPage() {
         item.productTitle
       );
 
-    const lastSentCell = item.lastSentAt
-      ? t("tryOnMarketing.reengagement.sentAt", { when: formatDateTime(item.lastSentAt, locale) })
-      : "—";
+    const productSizeCell = (
+      <BlockStack gap="050">
+        <Text as="span" variant="bodyMd">
+          {productLink}
+          {extraCount ? (
+            <Text as="span" variant="bodySm" tone="subdued">
+              {extraCount}
+            </Text>
+          ) : null}
+        </Text>
+        {item.recommendedSize && item.recommendedSize !== "—" ? (
+          <Text as="span" variant="bodySm" tone="subdued">
+            {t("tryOnMarketing.reengagement.sizeShort", { size: item.recommendedSize })}
+          </Text>
+        ) : null}
+      </BlockStack>
+    );
+
+    const statusCell = (
+      <BlockStack gap="050">
+        <div>{abandonmentStatusBadge(item.status, t)}</div>
+        {item.lastSentAt ? (
+          <Text as="span" variant="bodySm" tone="subdued">
+            {t("tryOnMarketing.reengagement.sentAt", { when: formatDateTime(item.lastSentAt, locale) })}
+          </Text>
+        ) : null}
+      </BlockStack>
+    );
 
     const canOpenSend = item.eligible || item.canResendWithConfirm;
     const disabledReason = !canOpenSend ? blockReasonLabel(item.blockReason, t) : "";
@@ -393,14 +426,14 @@ export default function TryOnMarketingPage() {
       <Button
         size="slim"
         variant={item.lastSentAt ? "secondary" : "primary"}
-        onClick={() => openPreviewModal(item, currentChannel)}
+        onClick={() => openPreviewModal(item, activeTabKey)}
       >
         {item.lastSentAt
           ? t("tryOnMarketing.reengagement.resendButton")
           : t("tryOnMarketing.reengagement.sendButton")}
       </Button>
     ) : (
-      <BlockStack gap="100">
+      <BlockStack gap="050">
         <Button size="slim" disabled>
           {t("tryOnMarketing.reengagement.sendButton")}
         </Button>
@@ -414,17 +447,13 @@ export default function TryOnMarketingPage() {
 
     return [
       item.contactMasked,
-      productCell,
-      item.recommendedSize,
+      productSizeCell,
       formatDateTime(item.tryonAt, locale),
-      optInBadge(item, t),
-      lastSentCell,
-      abandonmentStatusBadge(item.status, t),
+      statusCell,
       actionCell,
     ];
   });
 
-  // Existing Klaviyo rows
   const klaviyoRows = (data.leads || []).map((lead) => {
     const when = lead.created_at ? new Date(lead.created_at) : null;
     const whenLabel = when && !Number.isNaN(when.getTime()) ? when.toLocaleString(locale) : "—";
@@ -515,280 +544,240 @@ export default function TryOnMarketingPage() {
           <Card padding="0">
             <Tabs tabs={tabs} selected={selectedTab} onSelect={handleTabChange}>
               <div style={{ padding: "16px" }}>
-                <BlockStack gap="400">
-                  {currentChannel === "whatsapp" ? (
-                    <Banner tone="info">{t("tryOnMarketing.reengagement.whatsappManualNote")}</Banner>
-                  ) : (
-                    <Banner tone="info">{t("tryOnMarketing.reengagement.emailManualNote")}</Banner>
-                  )}
+                {isContactTab ? (
+                  <BlockStack gap="400">
+                    <InlineStack gap="300" align="space-between" blockAlign="end" wrap>
+                      <InlineStack gap="300" wrap>
+                        <div style={{ minWidth: 150 }}>
+                          <Select
+                            label={t("tryOnMarketing.reengagement.filterPeriod")}
+                            options={[
+                              { label: t("tryOnMarketing.reengagement.period7d"), value: "7" },
+                              { label: t("tryOnMarketing.reengagement.period30d"), value: "30" },
+                              { label: t("tryOnMarketing.reengagement.period90d"), value: "90" },
+                              { label: t("tryOnMarketing.reengagement.periodAll"), value: "all" },
+                            ]}
+                            value={data.periodDays || "30"}
+                            onChange={(val) => handleFilterChange("period", val)}
+                          />
+                        </div>
+                        <div style={{ minWidth: 160 }}>
+                          <Select
+                            label={t("tryOnMarketing.reengagement.filterStatus")}
+                            options={[
+                              { label: t("tryOnMarketing.reengagement.statusAll"), value: "all" },
+                              { label: t("tryOnMarketing.reengagement.statusAbandoned"), value: "abandoned" },
+                              { label: t("tryOnMarketing.reengagement.statusRecovered"), value: "recovered" },
+                              { label: t("tryOnMarketing.reengagement.statusUnsubscribed"), value: "unsubscribed" },
+                            ]}
+                            value={data.statusFilter || "all"}
+                            onChange={(val) => handleFilterChange("status", val)}
+                          />
+                        </div>
+                      </InlineStack>
+                      <InlineStack gap="200">
+                        <Badge tone="info">
+                          {t("tryOnMarketing.reengagement.summarySent", { count: reeng?.counts?.sent ?? 0 })}
+                        </Badge>
+                        <Badge tone="success">
+                          {t("tryOnMarketing.reengagement.summaryRecovered", { count: reeng?.counts?.recovered ?? 0 })}
+                        </Badge>
+                      </InlineStack>
+                    </InlineStack>
 
-                  <InlineStack gap="300" align="space-between" blockAlign="end" wrap>
+                    {abandonedRows.length ? (
+                      <DataTable
+                        columnContentTypes={["text", "text", "text", "text", "text"]}
+                        headings={[
+                          t("tryOnMarketing.reengagement.colContact"),
+                          t("tryOnMarketing.reengagement.colProductSize"),
+                          t("tryOnMarketing.reengagement.colDate"),
+                          t("tryOnMarketing.reengagement.colStatus"),
+                          t("tryOnMarketing.reengagement.colAction"),
+                        ]}
+                        rows={abandonedRows}
+                      />
+                    ) : (
+                      <Text as="p" tone="subdued">
+                        {activeTabKey === "whatsapp"
+                          ? t("tryOnMarketing.reengagement.emptyWhatsapp")
+                          : t("tryOnMarketing.reengagement.emptyEmail")}
+                      </Text>
+                    )}
+                  </BlockStack>
+                ) : null}
+
+                {activeTabKey === "settings" ? (
+                  <BlockStack gap="400">
+                    <Checkbox
+                      label={t("tryOnMarketing.reengagement.settingsEnabled")}
+                      checked={reengEnabled}
+                      onChange={setReengEnabled}
+                    />
                     <InlineStack gap="300" wrap>
-                      <div style={{ minWidth: 160 }}>
+                      <div style={{ minWidth: 180 }}>
                         <Select
-                          label={t("tryOnMarketing.reengagement.filterPeriod")}
+                          label={t("tryOnMarketing.reengagement.windowLabel")}
                           options={[
-                            { label: t("tryOnMarketing.reengagement.period7d"), value: "7" },
-                            { label: t("tryOnMarketing.reengagement.period30d"), value: "30" },
-                            { label: t("tryOnMarketing.reengagement.period90d"), value: "90" },
-                            { label: t("tryOnMarketing.reengagement.periodAll"), value: "all" },
+                            { label: t("tryOnMarketing.reengagement.window1h"), value: "1" },
+                            { label: t("tryOnMarketing.reengagement.window24h"), value: "24" },
+                            { label: t("tryOnMarketing.reengagement.window72h"), value: "72" },
                           ]}
-                          value={data.periodDays || "30"}
-                          onChange={(val) => handleFilterChange("period", val)}
+                          value={windowHours}
+                          onChange={setWindowHours}
                         />
                       </div>
                       <div style={{ minWidth: 180 }}>
+                        <TextField
+                          label={t("tryOnMarketing.reengagement.couponLabel")}
+                          value={couponCode}
+                          onChange={setCouponCode}
+                          placeholder="VOLTA10"
+                          autoComplete="off"
+                        />
+                      </div>
+                      <div style={{ minWidth: 140 }}>
                         <Select
-                          label={t("tryOnMarketing.reengagement.filterStatus")}
+                          label={t("tryOnMarketing.reengagement.max7dLabel")}
                           options={[
-                            { label: t("tryOnMarketing.reengagement.statusAll"), value: "all" },
-                            { label: t("tryOnMarketing.reengagement.statusAbandoned"), value: "abandoned" },
-                            { label: t("tryOnMarketing.reengagement.statusRecovered"), value: "recovered" },
-                            { label: t("tryOnMarketing.reengagement.statusUnsubscribed"), value: "unsubscribed" },
+                            { label: "1", value: "1" },
+                            { label: "2", value: "2" },
+                            { label: "3", value: "3" },
                           ]}
-                          value={data.statusFilter || "all"}
-                          onChange={(val) => handleFilterChange("status", val)}
+                          value={maxPer7d}
+                          onChange={setMaxPer7d}
+                        />
+                      </div>
+                      <div style={{ minWidth: 140 }}>
+                        <Select
+                          label={t("tryOnMarketing.reengagement.max30dLabel")}
+                          options={[
+                            { label: "1", value: "1" },
+                            { label: "2", value: "2" },
+                            { label: "3", value: "3" },
+                          ]}
+                          value={maxPer30d}
+                          onChange={setMaxPer30d}
                         />
                       </div>
                     </InlineStack>
-                    <InlineStack gap="200">
-                      <Badge tone="info">
-                        {t("tryOnMarketing.reengagement.summarySent", { count: reeng?.counts?.sent ?? 0 })}
-                      </Badge>
-                      <Badge tone="success">
-                        {t("tryOnMarketing.reengagement.summaryRecovered", { count: reeng?.counts?.recovered ?? 0 })}
-                      </Badge>
-                    </InlineStack>
-                  </InlineStack>
 
-                  {abandonedRows.length ? (
-                    <DataTable
-                      columnContentTypes={["text", "text", "text", "text", "text", "text", "text", "text"]}
-                      headings={[
-                        t("tryOnMarketing.reengagement.colContact"),
-                        t("tryOnMarketing.reengagement.colProduct"),
-                        t("tryOnMarketing.reengagement.colSize"),
-                        t("tryOnMarketing.reengagement.colDate"),
-                        t("tryOnMarketing.reengagement.colOptIn"),
-                        t("tryOnMarketing.reengagement.colLastSent"),
-                        t("tryOnMarketing.reengagement.colStatus"),
-                        t("tryOnMarketing.reengagement.colAction"),
-                      ]}
-                      rows={abandonedRows}
+                    <Divider />
+
+                    <TextField
+                      label={t("tryOnMarketing.reengagement.emailSubjectLabel")}
+                      value={emailSubject}
+                      onChange={setEmailSubject}
+                      autoComplete="off"
                     />
-                  ) : (
-                    <Text as="p" tone="subdued">
-                      {currentChannel === "whatsapp"
-                        ? t("tryOnMarketing.reengagement.emptyWhatsapp")
-                        : t("tryOnMarketing.reengagement.emptyEmail")}
-                    </Text>
-                  )}
-                </BlockStack>
+                    <TextField
+                      label={t("tryOnMarketing.reengagement.emailMessageLabel")}
+                      helpText={t("tryOnMarketing.reengagement.templateHelp")}
+                      value={emailMessage}
+                      onChange={setEmailMessage}
+                      multiline={3}
+                      autoComplete="off"
+                    />
+                    <TextField
+                      label={t("tryOnMarketing.reengagement.whatsappMessageLabel")}
+                      helpText={t("tryOnMarketing.reengagement.templateHelp")}
+                      value={whatsappMessage}
+                      onChange={setWhatsappMessage}
+                      multiline={3}
+                      autoComplete="off"
+                    />
+
+                    <InlineStack>
+                      <Button variant="primary" loading={busy} onClick={submitReengagementSettings}>
+                        {t("tryOnMarketing.reengagement.saveSettings")}
+                      </Button>
+                    </InlineStack>
+                  </BlockStack>
+                ) : null}
+
+                {activeTabKey === "integrations" ? (
+                  <BlockStack gap="500">
+                    <BlockStack gap="300">
+                      <Text as="h2" variant="headingMd">
+                        {t("tryOnMarketing.connectionTitle")}
+                      </Text>
+                      {settings?.connected ? (
+                        <Banner tone="success">
+                          {t("tryOnMarketing.connected", {
+                            account: settings.accountName || "Klaviyo",
+                          })}
+                          {settings.keyLast4
+                            ? ` ${t("tryOnMarketing.keySaved", { last4: settings.keyLast4 })}`
+                            : ""}
+                        </Banner>
+                      ) : null}
+                      {enabled && !listId.trim() ? (
+                        <Banner tone="warning">{t("tryOnMarketing.noListWarning")}</Banner>
+                      ) : null}
+                      <TextField
+                        label={t("tryOnMarketing.apiKey")}
+                        helpText={t("tryOnMarketing.apiKeyHelp")}
+                        type="password"
+                        autoComplete="off"
+                        value={apiKey}
+                        placeholder={settings?.connected ? t("tryOnMarketing.apiKeyPlaceholder") : "pk_..."}
+                        onChange={setApiKey}
+                      />
+                      <TextField
+                        label={t("tryOnMarketing.listId")}
+                        helpText={t("tryOnMarketing.listIdHelp")}
+                        autoComplete="off"
+                        value={listId}
+                        onChange={setListId}
+                      />
+                      <Checkbox label={t("tryOnMarketing.enabled")} checked={enabled} onChange={setEnabled} />
+                      <InlineStack gap="200">
+                        <Button variant="primary" loading={busy} onClick={() => submitKlaviyo("save")}>
+                          {t("tryOnMarketing.save")}
+                        </Button>
+                        <Button loading={busy} onClick={() => submitKlaviyo("test")}>
+                          {t("tryOnMarketing.test")}
+                        </Button>
+                        <Button url={KLAVIYO_KEYS_URL} target="_blank">
+                          {t("tryOnMarketing.openKlaviyo")}
+                        </Button>
+                      </InlineStack>
+                    </BlockStack>
+
+                    <Divider />
+
+                    <BlockStack gap="300">
+                      <Text as="h2" variant="headingMd">
+                        {t("tryOnMarketing.leadsTitle")}
+                      </Text>
+                      {klaviyoRows.length ? (
+                        <DataTable
+                          columnContentTypes={["text", "text", "text", "text"]}
+                          headings={[
+                            t("tryOnMarketing.colEmail"),
+                            t("tryOnMarketing.colProduct"),
+                            t("tryOnMarketing.colWhen"),
+                            t("tryOnMarketing.colStatus"),
+                          ]}
+                          rows={klaviyoRows}
+                        />
+                      ) : (
+                        <Text as="p" tone="subdued">
+                          {t("tryOnMarketing.leadsEmpty")}
+                        </Text>
+                      )}
+                      {data.leadsLimited ? (
+                        <Text as="p" tone="subdued">
+                          {t("tryOnMarketing.leadsLimit")}
+                        </Text>
+                      ) : null}
+                    </BlockStack>
+                  </BlockStack>
+                ) : null}
               </div>
             </Tabs>
           </Card>
         </Layout.Section>
-
-        <Layout.Section>
-          <Card>
-            <BlockStack gap="400">
-              <Text as="h2" variant="headingMd">
-                {t("tryOnMarketing.reengagement.settingsTitle")}
-              </Text>
-              <Checkbox
-                label={t("tryOnMarketing.reengagement.settingsEnabled")}
-                checked={reengEnabled}
-                onChange={setReengEnabled}
-              />
-              <InlineStack gap="300" wrap>
-                <div style={{ minWidth: 180 }}>
-                  <Select
-                    label={t("tryOnMarketing.reengagement.windowLabel")}
-                    options={[
-                      { label: t("tryOnMarketing.reengagement.window1h"), value: "1" },
-                      { label: t("tryOnMarketing.reengagement.window24h"), value: "24" },
-                      { label: t("tryOnMarketing.reengagement.window72h"), value: "72" },
-                    ]}
-                    value={windowHours}
-                    onChange={setWindowHours}
-                  />
-                </div>
-                <div style={{ minWidth: 180 }}>
-                  <TextField
-                    label={t("tryOnMarketing.reengagement.couponLabel")}
-                    value={couponCode}
-                    onChange={setCouponCode}
-                    placeholder="VOLTA10"
-                    autoComplete="off"
-                  />
-                </div>
-                <div style={{ minWidth: 140 }}>
-                  <Select
-                    label={t("tryOnMarketing.reengagement.max7dLabel")}
-                    options={[
-                      { label: "1", value: "1" },
-                      { label: "2", value: "2" },
-                      { label: "3", value: "3" },
-                    ]}
-                    value={maxPer7d}
-                    onChange={setMaxPer7d}
-                  />
-                </div>
-                <div style={{ minWidth: 140 }}>
-                  <Select
-                    label={t("tryOnMarketing.reengagement.max30dLabel")}
-                    options={[
-                      { label: "1", value: "1" },
-                      { label: "2", value: "2" },
-                      { label: "3", value: "3" },
-                    ]}
-                    value={maxPer30d}
-                    onChange={setMaxPer30d}
-                  />
-                </div>
-              </InlineStack>
-
-              {currentChannel === "email" ? (
-                <>
-                  <TextField
-                    label={t("tryOnMarketing.reengagement.emailSubjectLabel")}
-                    value={emailSubject}
-                    onChange={setEmailSubject}
-                    autoComplete="off"
-                  />
-                  <TextField
-                    label={t("tryOnMarketing.reengagement.emailMessageLabel")}
-                    helpText={t("tryOnMarketing.reengagement.templateHelp")}
-                    value={emailMessage}
-                    onChange={setEmailMessage}
-                    multiline={3}
-                    autoComplete="off"
-                  />
-                </>
-              ) : (
-                <TextField
-                  label={t("tryOnMarketing.reengagement.whatsappMessageLabel")}
-                  helpText={t("tryOnMarketing.reengagement.templateHelp")}
-                  value={whatsappMessage}
-                  onChange={setWhatsappMessage}
-                  multiline={3}
-                  autoComplete="off"
-                />
-              )}
-
-              <InlineStack>
-                <Button variant="primary" loading={busy} onClick={submitReengagementSettings}>
-                  {t("tryOnMarketing.reengagement.saveSettings")}
-                </Button>
-              </InlineStack>
-            </BlockStack>
-          </Card>
-        </Layout.Section>
-
-        {currentChannel === "email" ? (
-          <>
-            <Layout.Section>
-              <Divider />
-            </Layout.Section>
-            <Layout.Section>
-              <Card>
-                <BlockStack gap="400">
-                  <Text as="h2" variant="headingMd">
-                    {t("tryOnMarketing.connectionTitle")}
-                  </Text>
-                  <Banner tone="info">{t("tryOnMarketing.introHelp")}</Banner>
-                  {settings?.connected ? (
-                    <Banner tone="success">
-                      {t("tryOnMarketing.connected", {
-                        account: settings.accountName || "Klaviyo",
-                      })}
-                      {settings.keyLast4
-                        ? ` ${t("tryOnMarketing.keySaved", { last4: settings.keyLast4 })}`
-                        : ""}
-                    </Banner>
-                  ) : null}
-                  {enabled && !listId.trim() ? (
-                    <Banner tone="warning">{t("tryOnMarketing.noListWarning")}</Banner>
-                  ) : null}
-                  <TextField
-                    label={t("tryOnMarketing.apiKey")}
-                    helpText={t("tryOnMarketing.apiKeyHelp")}
-                    type="password"
-                    autoComplete="off"
-                    value={apiKey}
-                    placeholder={settings?.connected ? t("tryOnMarketing.apiKeyPlaceholder") : "pk_..."}
-                    onChange={setApiKey}
-                  />
-                  <TextField
-                    label={t("tryOnMarketing.listId")}
-                    helpText={t("tryOnMarketing.listIdHelp")}
-                    autoComplete="off"
-                    value={listId}
-                    onChange={setListId}
-                  />
-                  <Checkbox label={t("tryOnMarketing.enabled")} checked={enabled} onChange={setEnabled} />
-                  <InlineStack gap="200">
-                    <Button variant="primary" loading={busy} onClick={() => submitKlaviyo("save")}>
-                      {t("tryOnMarketing.save")}
-                    </Button>
-                    <Button loading={busy} onClick={() => submitKlaviyo("test")}>
-                      {t("tryOnMarketing.test")}
-                    </Button>
-                    <Button url={KLAVIYO_KEYS_URL} target="_blank">
-                      {t("tryOnMarketing.openKlaviyo")}
-                    </Button>
-                  </InlineStack>
-                </BlockStack>
-              </Card>
-            </Layout.Section>
-
-            <Layout.Section>
-              <Card>
-                <BlockStack gap="300">
-                  <Text as="h2" variant="headingMd">
-                    {t("tryOnMarketing.flowTitle")}
-                  </Text>
-                  <List type="number">
-                    <List.Item>{t("tryOnMarketing.flowStep1")}</List.Item>
-                    <List.Item>{t("tryOnMarketing.flowStep2")}</List.Item>
-                    <List.Item>{t("tryOnMarketing.flowStep3")}</List.Item>
-                  </List>
-                </BlockStack>
-              </Card>
-            </Layout.Section>
-
-            <Layout.Section>
-              <Card>
-                <BlockStack gap="300">
-                  <Text as="h2" variant="headingMd">
-                    {t("tryOnMarketing.leadsTitle")}
-                  </Text>
-                  {klaviyoRows.length ? (
-                    <DataTable
-                      columnContentTypes={["text", "text", "text", "text"]}
-                      headings={[
-                        t("tryOnMarketing.colEmail"),
-                        t("tryOnMarketing.colProduct"),
-                        t("tryOnMarketing.colWhen"),
-                        t("tryOnMarketing.colStatus"),
-                      ]}
-                      rows={klaviyoRows}
-                    />
-                  ) : (
-                    <Text as="p" tone="subdued">
-                      {t("tryOnMarketing.leadsEmpty")}
-                    </Text>
-                  )}
-                  {data.leadsLimited ? (
-                    <Text as="p" tone="subdued">
-                      {t("tryOnMarketing.leadsLimit")}
-                    </Text>
-                  ) : null}
-                </BlockStack>
-              </Card>
-            </Layout.Section>
-          </>
-        ) : null}
       </Layout>
 
       <Modal
@@ -873,6 +862,12 @@ export default function TryOnMarketingPage() {
                 multiline={4}
                 autoComplete="off"
               />
+
+              <Text as="p" variant="bodySm" tone="subdued">
+                {modalChannel === "whatsapp"
+                  ? t("tryOnMarketing.reengagement.whatsappManualNote")
+                  : t("tryOnMarketing.reengagement.emailManualNote")}
+              </Text>
             </BlockStack>
           ) : null}
         </Modal.Section>

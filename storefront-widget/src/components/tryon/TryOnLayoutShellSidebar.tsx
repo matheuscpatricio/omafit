@@ -77,19 +77,19 @@ export function TryOnLayoutShellSidebar({
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
       >
-        <div className="flex justify-center px-3 pb-2 pt-2.5">
+        <div className="flex justify-center px-3 pb-1.5 pt-2">
           {logoUrl ? (
             <img
               src={logoUrl}
               alt={storeName}
-              className="max-h-10 w-auto max-w-[min(220px,72vw)] object-contain object-center"
+              className="max-h-7 w-auto max-w-[min(180px,64vw)] object-contain object-center"
             />
           ) : (
             <div className="text-center text-sm font-semibold tracking-tight opacity-95">{storeName}</div>
           )}
         </div>
-        <div className="border-t border-white/15 px-3 py-2">
-          <div className="mb-1.5 flex items-center justify-between gap-2">
+        <div className="border-t border-white/15 px-3 py-1.5">
+          <div className="mb-1 flex items-center justify-between gap-2">
             <p className="text-[10px] font-semibold uppercase tracking-[0.14em] opacity-80">{progressTitle}</p>
             <span className="shrink-0 text-[10px] font-semibold tabular-nums tracking-tight opacity-90">
               {stepNum}/{totalSteps}
@@ -97,7 +97,7 @@ export function TryOnLayoutShellSidebar({
           </div>
           <SidebarProgressBlock progressVal={progressVal} dense />
           <p
-            className="mt-2 text-center text-[11px] font-semibold leading-tight tracking-tight sm:text-xs"
+            className="mt-1 text-center text-[11px] font-semibold leading-tight tracking-tight sm:text-xs"
             title={`${stepNum}. ${currentLabel}`}
           >
             <span className="tabular-nums opacity-95">{stepNum}. </span>

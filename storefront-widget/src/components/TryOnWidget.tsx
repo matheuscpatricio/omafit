@@ -5191,24 +5191,10 @@ const handleSubmit = async (
       `}</style>
 
       {/* Full Screen — layouts avançados usam chrome externo; `contents` evita wrapper extra no layout default */}
-      <div className={embed ? `flex h-full min-h-0 w-full min-w-0 flex-1 flex-col md:flex-row ${isHeroLayout ? 'relative' : ''}` : 'contents'}>
+      <div className={embed ? `flex h-full min-h-0 w-full min-w-0 flex-1 flex-col md:flex-row ${step !== 'result' ? 'overflow-y-auto md:overflow-hidden' : ''} ${isHeroLayout ? 'relative' : ''}` : 'contents'}>
         {heroChromeActive && (
           <>
-            <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex justify-center px-3 pt-3 md:hidden">
-              <div className="pointer-events-auto [filter:drop-shadow(0_1px_3px_rgba(0,0,0,0.55))]">
-                {localStoreLogo && localStoreLogo.trim() !== '' ? (
-                  <img
-                    src={localStoreLogo}
-                    alt={localStoreName || storeName || t('storeLogoAlt')}
-                    className="max-h-10 w-auto max-w-[min(220px,72vw)] object-contain object-center"
-                  />
-                ) : (localStoreName || storeName) ? (
-                  <div className="text-center text-sm font-semibold tracking-tight text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.55)]">
-                    {localStoreName || storeName}
-                  </div>
-                ) : null}
-              </div>
-            </div>
+
             <div
               className={`pointer-events-none absolute z-30 hidden md:block ${
                 step === 'calculator' || step === 'photo' ? 'left-14 top-3' : 'left-4 top-3'
@@ -5240,7 +5226,7 @@ const handleSubmit = async (
             steps={TRYON_CLOTHING_SIDEBAR_STEPS}
           />
         )}
-        <div className={embed ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden' : 'contents'}>
+        <div className={embed ? `flex min-w-0 flex-1 flex-col ${step === 'result' ? 'min-h-0 overflow-hidden' : 'md:min-h-0 md:overflow-hidden'}` : 'contents'}>
       {step === 'result' ? (
         <motion.div
           className={
@@ -5262,10 +5248,19 @@ const handleSubmit = async (
               <ArrowLeft className="h-5 w-5" />
             </button>
           ) : (
-            <div
-              className="flex items-center justify-between border-b p-4"
-              style={{ borderColor: localPrimaryColor }}
-            >
+            <>
+              <button
+                type="button"
+                onClick={resetWidget}
+                className="absolute left-2 top-2 z-20 flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 bg-white/95 text-gray-600 shadow-sm transition-colors hover:bg-white hover:text-gray-800 md:hidden"
+                aria-label={t('back')}
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </button>
+              <div
+                className="hidden items-center justify-between border-b p-4 md:flex"
+                style={{ borderColor: localPrimaryColor }}
+              >
               <button
                 onClick={resetWidget}
                 className="text-gray-500 transition-colors hover:text-gray-700"
@@ -5280,7 +5275,8 @@ const handleSubmit = async (
               </div>
 
               <div className="w-10" />
-            </div>
+              </div>
+            </>
           )}
 
           {/* Chat Messages — uma coluna; imagens de try-on vêm nas bolhas da loja */}
@@ -5289,6 +5285,15 @@ const handleSubmit = async (
               embed ? 'px-3 pb-2 pt-3 pl-14 md:px-4 md:pb-2 md:pt-3 md:pl-14' : 'p-3'
             }`}
           >
+            {!isSidebarLayout && localStoreLogo && localStoreLogo.trim() !== '' && (
+              <div className="flex justify-center pb-1 md:hidden">
+                <img
+                  src={localStoreLogo}
+                  alt={localStoreName || storeName || t('storeLogoAlt')}
+                  className="max-h-8 w-auto max-w-[min(190px,65vw)] object-contain object-center"
+                />
+              </div>
+            )}
             <AnimatePresence initial={false}>
             {chatMessages.map((message, index) => {
               if (
@@ -5588,13 +5593,24 @@ const handleSubmit = async (
               </div>
             )}
 
+            <div className="pt-2 pb-1 text-center md:hidden">
+              <a
+                href="https://omafit.co"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="by Omafit"
+                className="inline-block text-[11px] font-medium tracking-tight text-black/45 transition-opacity hover:text-black/70"
+              >
+                by <span className="font-bold">Omafit</span>
+              </a>
+            </div>
             <div ref={chatEndRef} />
           </div>
 
           {/* Input Area — chat disponível em todos os planos; chips/consultor de look só Growth+ */}
           {interactionCount < GPT_INTERACTION_LIMIT && chatMessages.length > 0 && !gptLoading && (
             <motion.div
-              className="p-4 border-t bg-gray-50"
+              className="border-t bg-gray-50 p-2.5 md:p-4"
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
@@ -5603,7 +5619,7 @@ const handleSubmit = async (
                 type="button"
                 onClick={handleAddToCart}
                 disabled={isAddingToCart}
-                className="omafit-apple-cta-primary mb-3 flex h-12 w-full items-center justify-center rounded-full px-6 text-[15px] font-semibold shadow-sm transition-all duration-200 hover:brightness-95 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
+                className="omafit-apple-cta-primary mb-2 flex h-11 w-full items-center justify-center rounded-full px-5 text-[15px] font-semibold shadow-sm transition-all duration-200 hover:brightness-95 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 md:mb-3 md:h-12 md:px-6"
                 style={{
                   backgroundColor: localPrimaryColor,
                   color: getContrastTextColor(localPrimaryColor)
@@ -5618,12 +5634,12 @@ const handleSubmit = async (
                 <p className="text-xs text-center text-gray-600 mb-3">{addToCartFeedback}</p>
               )}
 
-              <p className="text-sm text-gray-600 text-center mb-3">
+              <p className="mb-2 text-center text-xs text-gray-600 md:mb-3 md:text-sm">
                 {stylistEnabled ? t('chatStylingHint') : t('chatHint')}
               </p>
 
               {stylistEnabled && (
-                <div className="mb-3 flex flex-wrap justify-center gap-2">
+                <div className="mb-3 hidden flex-wrap justify-center gap-2 md:flex">
                   {(
                     currentLanguage === 'es'
                       ? [
@@ -5793,10 +5809,20 @@ const handleSubmit = async (
         </button>
       )}
 
-      {/* Layout clássico: barra superior completa */}
+      {/* Layout clássico: barra superior completa (desktop); no mobile o logo rola com o conteúdo */}
+      {!embed && step !== 'info' && step !== 'processing' && step !== 'result' && (
+        <button
+          type="button"
+          onClick={goBack}
+          className="absolute left-2 top-2 z-20 flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 bg-white/95 text-gray-600 shadow-sm transition-colors hover:bg-white hover:text-gray-800 md:hidden"
+          aria-label={t('back')}
+        >
+          <ArrowLeft className="h-4 w-4" />
+        </button>
+      )}
       {!embed && (
         <div
-          className="flex items-center justify-between border-b p-4"
+          className="hidden items-center justify-between border-b p-4 md:flex"
           style={{ borderColor: localPrimaryColor }}
         >
           {step !== 'info' && step !== 'processing' && step !== 'result' ? (
@@ -5868,8 +5894,26 @@ const handleSubmit = async (
                 : `overflow-y-auto p-2 md:p-4${step !== 'info' ? ' md:w-full' : ''}`
           }`}
         >
+          {!isSidebarLayout && (localStoreLogo?.trim() || (heroChromeActive && (localStoreName || storeName))) && (
+            <div className="mb-1.5 flex justify-center pt-1 md:hidden">
+              {localStoreLogo && localStoreLogo.trim() !== '' ? (
+                <img
+                  src={localStoreLogo}
+                  alt={localStoreName || storeName || t('storeLogoAlt')}
+                  className={`max-h-8 w-auto max-w-[min(190px,65vw)] object-contain object-center ${
+                    heroChromeActive ? '[filter:drop-shadow(0_1px_3px_rgba(0,0,0,0.45))]' : ''
+                  }`}
+                />
+              ) : (
+                <div className="text-center text-sm font-semibold tracking-tight text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.55)]">
+                  {localStoreName || storeName}
+                </div>
+              )}
+            </div>
+          )}
+
           {error && (
-            <div className="mb-4 rounded-[20px] border border-[#FF3B30]/20 bg-[#FF3B30]/10 px-4 py-3 text-left backdrop-blur-md">
+            <div className="mb-3 rounded-[20px] border border-[#FF3B30]/20 bg-[#FF3B30]/10 px-3.5 py-2.5 text-left backdrop-blur-md md:mb-4 md:px-4 md:py-3">
               <p className="text-sm font-medium text-[#C81E1E]">{error}</p>
             </div>
           )}
@@ -5889,16 +5933,16 @@ const handleSubmit = async (
           <motion.div
             className={
               embed && isHeroLayout
-                ? 'flex flex-1 flex-col items-center justify-end space-y-3 pb-5 pt-2 text-center'
-                : 'space-y-4 md:flex md:h-full md:flex-col md:justify-center md:space-y-4'
+                ? 'flex flex-1 flex-col items-center justify-end space-y-2.5 pb-3 pt-1 text-center'
+                : 'space-y-2.5 md:flex md:h-full md:flex-col md:justify-center md:space-y-4'
             }
             variants={tryonTextStaggerParent}
             initial={embed && isHeroLayout ? 'show' : 'hidden'}
             animate="show"
           >
             {!isHeroLayout && (
-              <motion.div variants={tryonTextStaggerChild} className="rounded-xl bg-gray-50 p-3 md:hidden">
-                <div className="aspect-[3/4] w-full overflow-hidden rounded-2xl bg-gray-100">
+              <motion.div variants={tryonTextStaggerChild} className="rounded-xl bg-gray-50 p-2 md:hidden">
+                <div className="flex h-44 max-h-[190px] w-full items-center justify-center overflow-hidden rounded-2xl bg-gray-100 p-1">
                   <img
                     src={displayImage}
                     alt={displayProductLabel}
@@ -5913,16 +5957,16 @@ const handleSubmit = async (
               variants={tryonTextStaggerChild}
               className={
                 isHeroLayout
-                  ? 'omafit-hero-glass w-full max-w-sm p-5 text-center'
+                  ? 'omafit-hero-glass w-full max-w-sm p-4 text-center'
                   : 'w-full text-center'
               }
             >
               <h3
-                className={`mb-1.5 font-semibold tracking-[-0.025em] ${isHeroLayout ? 'text-xl text-[#1D1D1F]' : 'text-2xl md:text-3xl text-[#1D1D1F]'}`}
+                className={`mb-1 font-semibold tracking-[-0.025em] ${isHeroLayout ? 'text-lg text-[#1D1D1F] md:text-xl' : 'text-xl md:text-3xl text-[#1D1D1F]'}`}
               >
                 {t('visualExperience')}
               </h3>
-              <p className={`text-[#6E6E73] ${isHeroLayout ? 'text-sm leading-relaxed' : 'text-base md:text-lg leading-relaxed'}`}>
+              <p className={`text-[#6E6E73] ${isHeroLayout ? 'text-xs leading-snug md:text-sm md:leading-relaxed' : 'text-sm leading-snug md:text-lg md:leading-relaxed'}`}>
                 {t('visualExperienceDesc')}
               </p>
             </motion.div>
@@ -6071,20 +6115,20 @@ const handleSubmit = async (
             animate={tryonFadeUp.animate}
             transition={tryonFadeUp.transition}
           >
-            <div className="space-y-4 md:hidden">
+            <div className="space-y-2.5 md:hidden">
               {/* Sempre mostrar imagem do produto no mobile */}
-              <div className="mb-4 w-full">
+              <div className="mb-1.5 w-full">
                 <motion.div
-                  className="mb-3 text-center"
+                  className="mb-1.5 text-center"
                   variants={tryonTextStaggerParent}
                   initial="hidden"
                   animate="show"
                 >
-                  <motion.h4 variants={tryonTextStaggerChild} className="text-lg font-semibold text-gray-900">
+                  <motion.h4 variants={tryonTextStaggerChild} className="text-sm font-semibold text-gray-900">
                     {t('productImage')}
                   </motion.h4>
                   {availableImages.length > 1 && (
-                    <motion.p variants={tryonTextStaggerChild} className="text-base text-gray-600">
+                    <motion.p variants={tryonTextStaggerChild} className="text-xs text-gray-600">
                       {t('chooseImageNote')}
                     </motion.p>
                   )}
@@ -6092,7 +6136,7 @@ const handleSubmit = async (
 
                 <div className="relative w-full">
                   <div
-                    className="aspect-[2/3] overflow-hidden rounded-lg border border-gray-200 bg-gray-50"
+                    className="flex h-36 max-h-[160px] w-full items-center justify-center overflow-hidden rounded-xl border border-gray-200 bg-gray-50 p-1.5 sm:h-40"
                     onTouchStart={handleTouchStart}
                     onTouchMove={handleTouchMove}
                     onTouchEnd={handleTouchEnd}
@@ -6101,7 +6145,7 @@ const handleSubmit = async (
                       src={selectedProductImage}
                       alt="Produto"
                       decoding="async"
-                      className="omafit-img-fade h-full w-full object-cover"
+                      className="omafit-img-fade h-full w-full object-contain"
                     />
                   </div>
 
@@ -6148,21 +6192,21 @@ const handleSubmit = async (
               </div>
 
               <motion.div
-                className="mb-3 text-center"
+                className="mb-1.5 text-center"
                 variants={tryonTextStaggerParent}
                 initial="hidden"
                 animate="show"
               >
-                <motion.h3 variants={tryonTextStaggerChild} className="mb-2 text-2xl font-semibold text-primary">
+                <motion.h3 variants={tryonTextStaggerChild} className="mb-1 text-lg font-semibold text-primary">
                   {t('yourPhoto')}
                 </motion.h3>
-                <motion.p variants={tryonTextStaggerChild} className="text-base text-gray-700">
+                <motion.p variants={tryonTextStaggerChild} className="text-xs text-gray-700">
                   {t('betterResults')}
                 </motion.p>
               </motion.div>
 
               <motion.div
-                className="mb-3 omafit-apple-block rounded-[20px] border border-black/[0.08] bg-white/90 p-4 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.08)] backdrop-blur-md"
+                className="mb-2 omafit-apple-block rounded-[18px] border border-black/[0.08] bg-white/90 p-3 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.08)] backdrop-blur-md"
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.36, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
@@ -6491,7 +6535,7 @@ const handleSubmit = async (
         {/* Processing */}
         {step === 'processing' && (
           <motion.div
-            className={`mx-auto max-w-lg py-8 text-center md:py-10 ${isHeroLayout ? 'omafit-hero-glass my-4 px-5' : 'px-2'}`}
+            className={`mx-auto max-w-lg py-4 text-center md:py-10 ${isHeroLayout ? 'omafit-hero-glass my-2 px-4 md:my-4 md:px-5' : 'px-2'}`}
             variants={tryonTextStaggerParent}
             initial="hidden"
             animate="show"
@@ -6534,7 +6578,7 @@ const handleSubmit = async (
                 <div className="omafit-scan-shadow" />
               </div>
             </motion.div>
-            <motion.h3 variants={tryonTextStaggerChild} className="text-2xl md:text-3xl font-semibold text-primary mb-3">
+            <motion.h3 variants={tryonTextStaggerChild} className="mb-2 text-xl font-semibold text-primary md:mb-3 md:text-3xl">
               {resultReadyPendingAccount
                 ? (currentLanguage === 'en' ? 'Your virtual try-on is ready!' : currentLanguage === 'es' ? '¡Tu probador virtual está listo!' : 'Seu provador virtual ficou pronto!')
                 : processingMessage}
@@ -6616,6 +6660,21 @@ const handleSubmit = async (
           </motion.div>
         )}
 
+          <div className="mt-3 flex justify-center pb-2 pt-1 md:hidden">
+            <a
+              href="https://omafit.co"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="by Omafit"
+              className={`text-[11px] font-medium tracking-tight transition-opacity ${
+                heroChromeActive
+                  ? 'text-white/80 [text-shadow:0_1px_2px_rgba(0,0,0,0.45)] hover:text-white'
+                  : 'text-black/45 hover:text-black/70'
+              }`}
+            >
+              by <span className="font-bold">Omafit</span>
+            </a>
+          </div>
         </div>
         {heroChromeActive && (
           <TryOnLayoutShellHero

@@ -189,18 +189,18 @@ export function SizeCalculator({
   };
 
   const surfaceClass = heroFooterCTAs
-    ? 'omafit-hero-glass mx-auto w-full max-w-2xl rounded-[24px] border border-white/55 bg-white/85 p-4 sm:p-6 shadow-[0_16px_40px_-14px_rgba(0,0,0,0.14)] backdrop-blur-[22px]'
-    : 'omafit-apple-card mx-auto w-full max-w-2xl rounded-[22px] border border-black/[0.08] bg-white p-4 sm:p-6 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.08)]';
+    ? 'omafit-hero-glass mx-auto w-full max-w-2xl rounded-[24px] border border-white/55 bg-white/85 p-3 sm:p-6 shadow-[0_16px_40px_-14px_rgba(0,0,0,0.14)] backdrop-blur-[22px]'
+    : 'omafit-apple-card mx-auto w-full max-w-2xl rounded-[22px] border border-black/[0.08] bg-white p-3 sm:p-6 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.08)]';
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2 sm:px-4 sm:py-3">
         <div className={surfaceClass}>
-          <h2 className="mb-4 text-lg font-semibold tracking-[-0.025em] text-[#1D1D1F] sm:text-xl">
+          <h2 className="mb-2.5 text-base font-semibold tracking-[-0.025em] text-[#1D1D1F] sm:mb-4 sm:text-xl">
             {t('sizeCalculatorTitle')}
           </h2>
 
-          <div className="space-y-4">
+          <div className="space-y-2.5 md:space-y-4">
             {!forcedGender && (
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-[#6E6E73]">
@@ -251,7 +251,7 @@ export function SizeCalculator({
             )}
 
             <div>
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+              <div className="grid grid-cols-3 gap-2 md:gap-2.5">
                 <div className="min-w-0">
                   <label className="mb-1.5 flex items-center gap-1.5 truncate text-xs font-medium text-[#6E6E73]">
                     <span className="truncate">{t('heightLabel')}</span>
@@ -274,7 +274,7 @@ export function SizeCalculator({
                     }}
                     onFocus={inputFocus}
                     onBlur={inputBlur}
-                    className="omafit-apple-input w-full rounded-2xl border px-3.5 py-2.5 text-sm text-[#1D1D1F] placeholder:text-[#86868B] transition-all duration-200"
+                    className="omafit-apple-input w-full rounded-2xl border px-2.5 py-2 text-sm text-[#1D1D1F] placeholder:text-[#86868B] transition-all duration-200 md:px-3.5 md:py-2.5"
                   />
                 </div>
 
@@ -295,11 +295,11 @@ export function SizeCalculator({
                     }}
                     onFocus={inputFocus}
                     onBlur={inputBlur}
-                    className="omafit-apple-input w-full rounded-2xl border px-3.5 py-2.5 text-sm text-[#1D1D1F] placeholder:text-[#86868B] transition-all duration-200"
+                    className="omafit-apple-input w-full rounded-2xl border px-2.5 py-2 text-sm text-[#1D1D1F] placeholder:text-[#86868B] transition-all duration-200 md:px-3.5 md:py-2.5"
                   />
                 </div>
 
-                <div className="col-span-2 min-w-0 sm:col-span-1">
+                <div className="min-w-0">
                   <label className="mb-1.5 block truncate text-xs font-medium text-[#6E6E73]">
                     {t('ageLabel')}
                   </label>
@@ -317,7 +317,7 @@ export function SizeCalculator({
                     }}
                     onFocus={inputFocus}
                     onBlur={inputBlur}
-                    className="omafit-apple-input w-full rounded-2xl border px-3.5 py-2.5 text-sm text-[#1D1D1F] placeholder:text-[#86868B] transition-all duration-200"
+                    className="omafit-apple-input w-full rounded-2xl border px-2.5 py-2 text-sm text-[#1D1D1F] placeholder:text-[#86868B] transition-all duration-200 md:px-3.5 md:py-2.5"
                   />
                 </div>
               </div>
@@ -355,7 +355,7 @@ export function SizeCalculator({
                           type="button"
                           onClick={() => setBodyTypeIndex(index)}
                           style={bodyTypeIndex === index ? selectedMannequinOutline : {}}
-                          className={`relative aspect-[3/4] overflow-hidden rounded-[16px] border bg-[#F5F5F7] transition-all duration-200 ${
+                          className={`relative aspect-[3/4] max-h-[88px] w-full overflow-hidden rounded-[14px] border bg-[#F5F5F7] transition-all duration-200 md:max-h-none md:rounded-[16px] ${
                             bodyTypeIndex === index
                               ? 'scale-[1.01]'
                               : 'border-black/[0.08] hover:border-black/20'
@@ -389,7 +389,7 @@ export function SizeCalculator({
                             width: 'calc(50% - 0.25rem)',
                             ...(bodyTypeIndex === index + 3 ? selectedMannequinOutline : {}),
                           }}
-                          className={`relative aspect-[3/4] overflow-hidden rounded-[16px] border bg-[#F5F5F7] transition-all duration-200 ${
+                          className={`relative aspect-[3/4] max-h-[88px] w-full overflow-hidden rounded-[14px] border bg-[#F5F5F7] transition-all duration-200 md:max-h-none md:rounded-[16px] ${
                             bodyTypeIndex === index + 3
                               ? 'scale-[1.01]'
                               : 'border-black/[0.08] hover:border-black/20'
@@ -416,7 +416,7 @@ export function SizeCalculator({
                           type="button"
                           onClick={() => setBodyTypeIndex(index)}
                           style={bodyTypeIndex === index ? selectedMannequinOutline : {}}
-                          className={`relative aspect-[3/4] overflow-hidden rounded-[16px] border bg-[#F5F5F7] transition-all duration-200 ${
+                          className={`relative aspect-[3/4] max-h-[88px] w-full overflow-hidden rounded-[14px] border bg-[#F5F5F7] transition-all duration-200 md:max-h-none md:rounded-[16px] ${
                             bodyTypeIndex === index
                               ? 'scale-[1.01]'
                               : 'border-black/[0.08] hover:border-black/20'

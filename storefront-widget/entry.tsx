@@ -39,10 +39,17 @@ async function mount(): Promise<void> {
     Page = mod.WidgetPage;
   }
   createRoot(rootEl).render(<Page />);
-  try {
-    window.parent.postMessage({ type: "omafit-embed-ready" }, "*");
-  } catch {
-    /* a página da loja segue com o spinner até o load do iframe */
+  const notifyReady = () => {
+    try {
+      window.parent.postMessage({ type: "omafit-embed-ready" }, "*");
+    } catch {
+      /* a página da loja segue com o loader até o fallback */
+    }
+  };
+  if (typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(() => requestAnimationFrame(notifyReady));
+  } else {
+    notifyReady();
   }
 }
 

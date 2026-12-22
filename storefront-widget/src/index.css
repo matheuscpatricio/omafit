@@ -195,3 +195,47 @@
       radial-gradient(600px 360px at 80% 10%, rgba(129, 7, 7, 0.05), transparent 60%);
   }
 }
+
+/* Smooth GPU-only content reveal inside widget */
+@keyframes omafit-content-reveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.omafit-content-reveal {
+  animation: omafit-content-reveal 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: opacity, transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .omafit-content-reveal {
+    animation: none !important;
+    transform: none !important;
+  }
+}
+
+@keyframes omafit-img-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.omafit-img-fade {
+  animation: omafit-img-fade 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .omafit-img-fade {
+    animation: none !important;
+  }
+}

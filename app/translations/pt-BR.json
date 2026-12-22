@@ -12,7 +12,7 @@
     "widget": "Widget",
     "sizeChart": "Tabelas de Medidas",
     "analytics": "Dados",
-    "tryOnMarketing": "Recuperação",
+    "tryOnMarketing": "Recuperação de vendas",
     "arEyewear": "Acessórios"
   },
   "common": {
@@ -810,7 +810,7 @@
       "cancelled": "Cancelada"
     },
     "reengagement": {
-      "pageTitle": "Recuperação",
+      "pageTitle": "Recuperação de vendas",
       "pageSubtitle": "Recupere try-ons abandonados por E-mail e WhatsApp com opt-in e controle de frequência.",
       "tabEmail": "E-mail",
       "tabWhatsapp": "WhatsApp",

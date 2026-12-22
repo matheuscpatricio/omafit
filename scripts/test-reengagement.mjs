@@ -10,6 +10,7 @@ import {
   deriveLatestConsentStatus,
   isContactUnsubscribed,
   matchShopperByDeviceTimestamp,
+  deduplicateReengagementItems,
   DEFAULT_REENGAGEMENT_SETTINGS,
 } from "../app/reengagement-utils.js";
 import {
@@ -193,6 +194,71 @@ test("matches shopper_id via shopper_devices linked_at within tolerance and defa
   ];
   assert.equal(matchShopperByDeviceTimestamp("2026-12-21T12:41:04.398Z", devices), "shopper-a");
   assert.equal(matchShopperByDeviceTimestamp("2026-12-21T18:00:00.000Z", devices), null);
+});
+
+test("deduplicates contacts keeping newest try-on, counting extra sessions, and enforcing strictest unsubscribe", () => {
+  const deduped = deduplicateReengagementItems([
+    {
+      id: "row-old",
+      contactKey: "hash-a",
+      contactMasked: "mp***@gmail.com",
+      productTitle: "Jaqueta Antiga",
+      productUrl: "https://shop.test/old",
+      recommendedSize: "M",
+      tryonAt: "2026-12-21T10:00:00.000Z",
+      status: "unsubscribed",
+      isUnsubscribed: true,
+      lastSentAt: "2026-12-21T11:00:00.000Z",
+      eligible: false,
+      canResendWithConfirm: false,
+      blockReason: "unsubscribed",
+    },
+    {
+      id: "row-new",
+      contactKey: "hash-a",
+      contactMasked: "mp***@gmail.com",
+      productTitle: "Sobretudo Maroni Preto",
+      productUrl: "https://shop.test/new",
+      recommendedSize: "G",
+      tryonAt: "2026-12-21T12:41:00.000Z",
+      status: "abandoned",
+      isUnsubscribed: false,
+      lastSentAt: null,
+      eligible: true,
+      canResendWithConfirm: false,
+      blockReason: null,
+    },
+    {
+      id: "row-other",
+      contactKey: "hash-b",
+      contactMasked: "jo***@gmail.com",
+      productTitle: "Calça Alfaiataria",
+      productUrl: "",
+      recommendedSize: "42",
+      tryonAt: "2026-12-21T12:00:00.000Z",
+      status: "abandoned",
+      isUnsubscribed: false,
+      lastSentAt: null,
+      eligible: true,
+      canResendWithConfirm: false,
+      blockReason: null,
+    },
+  ]);
+
+  assert.equal(deduped.length, 2);
+  assert.equal(deduped[0].id, "row-new");
+  assert.equal(deduped[0].productTitle, "Sobretudo Maroni Preto");
+  assert.equal(deduped[0].recommendedSize, "G");
+  assert.equal(deduped[0].sessionCount, 2);
+  assert.equal(deduped[0].status, "unsubscribed");
+  assert.equal(deduped[0].isUnsubscribed, true);
+  assert.equal(deduped[0].eligible, false);
+  assert.equal(deduped[0].blockReason, "unsubscribed");
+  assert.equal(deduped[0].lastSentAt, "2026-12-21T11:00:00.000Z");
+
+  assert.equal(deduped[1].id, "row-other");
+  assert.equal(deduped[1].sessionCount, 1);
+  assert.equal(deduped[1].eligible, true);
 });
 
 console.log(`\nAll ${passed} reengagement tests passed.`);

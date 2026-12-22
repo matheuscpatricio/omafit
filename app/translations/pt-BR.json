@@ -12,7 +12,7 @@
     "widget": "Widget",
     "sizeChart": "Tabelas de Medidas",
     "analytics": "Dados",
-    "tryOnMarketing": "Recuperação",
+    "tryOnMarketing": "Recuperação de vendas",
     "arEyewear": "Acessórios"
   },
   "common": {
@@ -676,7 +676,7 @@
     "enterprise": "Enterprise"
   },
   "tryOnMarketing": {
-    "title": "Recuperação",
+    "title": "Recuperação de vendas",
     "subtitle": "O provador pede o e-mail e envia o contato para o Klaviyo da sua loja.",
     "introHelp": "A foto do provador não é guardada. O Klaviyo recebe o e-mail e o produto, para você montar a recuperação de vendas.",
     "pilotLocked": "A captura de e-mail ainda não está disponível para esta loja.",
@@ -810,7 +810,7 @@
       "cancelled": "Cancelada"
     },
     "reengagement": {
-      "pageTitle": "Recuperação",
+      "pageTitle": "Recuperação de vendas",
       "pageSubtitle": "Recupere try-ons abandonados por E-mail e WhatsApp com opt-in e controle de frequência.",
       "tabEmail": "E-mail",
       "tabWhatsapp": "WhatsApp",
@@ -887,7 +887,11 @@
         "empty_message": "Escreva uma mensagem antes de enviar.",
         "email_send_failed": "Falha ao enviar o e-mail; o disparo não foi marcado como enviado.",
         "send_failed": "Não foi possível concluir o envio."
-      }
+      },
+      "tabSettings": "Configurações",
+      "tabIntegrations": "Integrações",
+      "colProductSize": "Peça / Tamanho",
+      "sizeShort": "Tam. {{size}}"
     }
   },
   "tutorial": {

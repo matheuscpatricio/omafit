@@ -2015,6 +2015,15 @@ function formatCandidatePriceLine(
   return ` | price: ${Number(amount)}${cur ? ` ${cur}` : ""}`;
 }
 
+function isStylistFollowUpTurn(data: ValidateSizeRequest): boolean {
+  const styleMatchStatus = String(data.style_match_status || "").trim();
+  return (
+    (data.interaction_count ?? 0) > 0 ||
+    data.intencao_usuario === "custom_message" ||
+    Boolean(data.style_intent || data.stylist_brief?.style_intent || styleMatchStatus)
+  );
+}
+
 function buildStylistBriefContextForPrompt(
   data: ValidateSizeRequest,
   language: string
@@ -2022,10 +2031,7 @@ function buildStylistBriefContextForPrompt(
   const b = (data.stylist_brief && typeof data.stylist_brief === "object") ? data.stylist_brief : null;
   const styleIntent = String(data.style_intent || b?.style_intent || "").trim();
   const styleMatchStatus = String(data.style_match_status || "").trim();
-  const isFollowUpChatTurn =
-    (data.interaction_count ?? 0) > 0 ||
-    data.intencao_usuario === "custom_message" ||
-    Boolean(data.style_intent || data.stylist_brief?.style_intent || styleMatchStatus);
+  const isFollowUpChatTurn = isStylistFollowUpTurn(data);
   const excludedList = [
     ...(Array.isArray(data.exclude_handles) ? data.exclude_handles : []),
     ...(Array.isArray(b?.exclude_handles) ? b.exclude_handles : []),
@@ -2119,6 +2125,7 @@ function buildStylistConsultantPrompt(data: ValidateSizeRequest, language: strin
         ? "(full = full-body garment; balance proportion and occasion.)"
         : "(upper = tops; think bottoms (jeans, trousers…) for silhouette and color.)";
 
+  const isFollowUpChatTurn = isStylistFollowUpTurn(data);
   const openingRuleEs = isFollowUpChatTurn
     ? "TURNO DE SEGUIMIENTO: NO repitas la talla recomendada, las medidas ni la frase 'Para el/la PRODUCTO, tu talla ideal es...' ni 'ya llevas esta prenda'. Responde directo y natural al pedido de estilo."
     : 'OBLIGATORIO — primera frase de explicacao: debe ser exactamente del tipo: "Para el/la NOMBRE_DEL_PRODUCTO, tu talla ideal es TALLA" (elige "el" o "la" según el nombre) usando el nombre del producto del contexto y exactamente el valor tamanho_final (debe coincidir con la talla recomendada del contexto).\nOBLIGATORIO — texto tras esa primera frase: la siguiente frase debe dejar claro que el cliente ya lleva esa prenda (nombre del producto en contexto) y solo entonces sugerir 1–3 complementos de los CANDIDATOS.';

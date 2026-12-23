@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   attemptGoogleFedCmSignIn,
+  getGoogleFedCmBridgeUrl,
+  shouldUseGoogleFedCmBridge,
   buildShopperAccountConsents,
   buildShopperOAuthPopupUrl,
   exchangeGoogleIdToken,
@@ -423,5 +425,182 @@ describe('Google One Tap / FedCM inline sign-in', () => {
     });
     expect(onFallbackPopup).not.toHaveBeenCalled();
     expect(onCancelled).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Google FedCM Railway bridge", () => {
+  let messageListeners: Array<(ev: MessageEvent) => void> = [];
+  let store: Map<string, string>;
+
+  const emitMessage = (origin: string, data: unknown) => {
+    const ev = { origin, data } as MessageEvent;
+    for (const fn of [...messageListeners]) fn(ev);
+  };
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    messageListeners = [];
+    store = new Map<string, string>();
+    vi.stubGlobal("window", {
+      location: { origin: "https://arrascaneta-2.myshopify.com" },
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+        removeItem: (k: string) => store.delete(k),
+      },
+      addEventListener: (type: string, fn: (ev: MessageEvent) => void) => {
+        if (type === "message") messageListeners.push(fn);
+      },
+      removeEventListener: (type: string, fn: (ev: MessageEvent) => void) => {
+        if (type === "message") {
+          messageListeners = messageListeners.filter((l) => l !== fn);
+        }
+      },
+    });
+  });
+
+  it("enables the bridge on merchant origins and disables it on the Railway origin", () => {
+    expect(getGoogleFedCmBridgeUrl()).toBe("https://omafit-production.up.railway.app/oauth/google-fedcm");
+    expect(shouldUseGoogleFedCmBridge("https://arrascaneta-2.myshopify.com")).toBe(true);
+    expect(shouldUseGoogleFedCmBridge("null")).toBe(true);
+    expect(shouldUseGoogleFedCmBridge("https://omafit-production.up.railway.app")).toBe(false);
+  });
+
+  it("exchanges credential via Railway bridge and ignores messages from wrong origin or requestId", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true,
+        session_token: "omf_ses_bridge_token_1234567890",
+        shopper: {
+          id: "shp_bridge_1",
+          email_masked: "m***@gmail.com",
+          first_name: "Matheus",
+          email_verified: true,
+          consents: [],
+        },
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    let capturedStart: { requestId: string; clientId: string; hashedNonce?: string } | null = null;
+    const fakeIframe = {
+      contentWindow: {
+        postMessage: vi.fn((payload: { requestId: string; clientId: string; hashedNonce?: string }) => {
+          capturedStart = payload;
+        }),
+      },
+    } as unknown as HTMLIFrameElement;
+
+    const onVerified = vi.fn();
+    const onFallbackPopup = vi.fn();
+
+    const outcome = await attemptGoogleFedCmSignIn({
+      googleClientId: "952336878701-test.apps.googleusercontent.com",
+      shopDomain: "arrascaneta-2.myshopify.com",
+      publicId: "wgt_pub_123",
+      deviceId: "dev_1",
+      platform: "shopify",
+      consents: [],
+      onVerified,
+      onFallbackPopup,
+      useBridge: true,
+      preloadBridge: async () => fakeIframe,
+    });
+
+    expect(outcome).toBe("prompted");
+    expect(capturedStart).not.toBeNull();
+    expect(capturedStart!.clientId).toBe("952336878701-test.apps.googleusercontent.com");
+
+    // Wrong origin must be ignored
+    emitMessage("https://evil.example.com", {
+      type: "omafit-google-fedcm-result",
+      requestId: capturedStart!.requestId,
+      status: "credential",
+      credential: "forged-jwt",
+    });
+
+    // Wrong requestId must be ignored
+    emitMessage("https://omafit-production.up.railway.app", {
+      type: "omafit-google-fedcm-result",
+      requestId: "wrong-request-id",
+      status: "credential",
+      credential: "stale-jwt",
+    });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Valid origin + matching requestId triggers token exchange
+    emitMessage("https://omafit-production.up.railway.app", {
+      type: "omafit-google-fedcm-result",
+      requestId: capturedStart!.requestId,
+      status: "credential",
+      credential: "valid-google-id-token",
+    });
+
+    await vi.waitFor(() => {
+      expect(onVerified).toHaveBeenCalledTimes(1);
+    });
+    expect(onFallbackPopup).not.toHaveBeenCalled();
+    expect(onVerified.mock.calls[0][1]).toBe("omf_ses_bridge_token_1234567890");
+    expect(store.get(SHOPPER_SESSION_STORAGE_KEY)).toBe("omf_ses_bridge_token_1234567890");
+  });
+
+  it("handles bridge cancelled and fallback statuses cleanly", async () => {
+    let capturedRequestId = "";
+    const fakeIframe = {
+      contentWindow: {
+        postMessage: vi.fn((payload: { requestId: string }) => {
+          capturedRequestId = payload.requestId;
+        }),
+      },
+    } as unknown as HTMLIFrameElement;
+
+    const onCancelled = vi.fn();
+    const onFallback1 = vi.fn();
+    await attemptGoogleFedCmSignIn({
+      googleClientId: "952336878701-test.apps.googleusercontent.com",
+      shopDomain: "arrascaneta-2.myshopify.com",
+      publicId: "wgt_pub_123",
+      deviceId: "dev_1",
+      platform: "shopify",
+      consents: [],
+      onVerified: vi.fn(),
+      onFallbackPopup: onFallback1,
+      onCancelled,
+      useBridge: true,
+      preloadBridge: async () => fakeIframe,
+    });
+
+    emitMessage("https://omafit-production.up.railway.app", {
+      type: "omafit-google-fedcm-result",
+      requestId: capturedRequestId,
+      status: "cancelled",
+    });
+    expect(onCancelled).toHaveBeenCalledTimes(1);
+    expect(onFallback1).not.toHaveBeenCalled();
+
+    const onFallback2 = vi.fn();
+    await attemptGoogleFedCmSignIn({
+      googleClientId: "952336878701-test.apps.googleusercontent.com",
+      shopDomain: "arrascaneta-2.myshopify.com",
+      publicId: "wgt_pub_123",
+      deviceId: "dev_1",
+      platform: "shopify",
+      consents: [],
+      onVerified: vi.fn(),
+      onFallbackPopup: onFallback2,
+      useBridge: true,
+      preloadBridge: async () => fakeIframe,
+    });
+
+    emitMessage("https://omafit-production.up.railway.app", {
+      type: "omafit-google-fedcm-result",
+      requestId: capturedRequestId,
+      status: "fallback",
+      reason: "not_displayed",
+    });
+    expect(onFallback2).toHaveBeenCalledTimes(1);
   });
 });

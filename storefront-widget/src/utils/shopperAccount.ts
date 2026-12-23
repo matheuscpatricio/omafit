@@ -422,12 +422,12 @@ export function loadGoogleIdentityScript(timeoutMs = 5000): Promise<GoogleAccoun
     const finish = (api: GoogleAccountsIdApi | null) => {
       if (done) return;
       done = true;
-      window.clearTimeout(timer);
+      clearTimeout(timer);
       if (!api) googleGsiLoadPromise = null;
       resolve(api);
     };
 
-    const timer = window.setTimeout(() => finish(getWindowGoogleAccountsId()), timeoutMs);
+    const timer = setTimeout(() => finish(getWindowGoogleAccountsId()), timeoutMs);
 
     const existingScript = document.querySelector<HTMLScriptElement>(
       `script[src="${GOOGLE_GSI_SCRIPT_URL}"]`,
@@ -506,6 +506,238 @@ export async function exchangeGoogleIdToken(params: {
   });
 }
 
+
+export const GOOGLE_FEDCM_BRIDGE_IFRAME_ID = "omafit-google-fedcm-bridge";
+
+export function getGoogleFedCmBridgeUrl(): string {
+  return `${getShopperOAuthOrigin()}/oauth/google-fedcm`;
+}
+
+export function shouldUseGoogleFedCmBridge(
+  currentOrigin?: string | null,
+  bridgeOrigin?: string | null,
+): boolean {
+  const targetOrigin = String(bridgeOrigin ?? getShopperOAuthOrigin()).trim();
+  if (!targetOrigin) return false;
+  const actualOrigin =
+    currentOrigin !== undefined
+      ? String(currentOrigin || "").trim()
+      : typeof window !== "undefined" && typeof window.location?.origin === "string"
+        ? window.location.origin
+        : "";
+  if (!actualOrigin || actualOrigin === "null") return true;
+  return actualOrigin !== targetOrigin;
+}
+
+let googleFedCmBridgeReadyPromise: Promise<HTMLIFrameElement | null> | null = null;
+
+export function resetGoogleFedCmBridgeForTests(): void {
+  googleFedCmBridgeReadyPromise = null;
+  if (typeof document !== "undefined") {
+    const existing = document.getElementById(GOOGLE_FEDCM_BRIDGE_IFRAME_ID);
+    if (existing && existing.parentNode) {
+      existing.parentNode.removeChild(existing);
+    }
+  }
+}
+
+export function preloadGoogleFedCmBridgeIframe(
+  timeoutMs = 5000,
+): Promise<HTMLIFrameElement | null> {
+  if (typeof window === "undefined" || typeof document === "undefined") {
+    return Promise.resolve(null);
+  }
+  const existing = document.getElementById(
+    GOOGLE_FEDCM_BRIDGE_IFRAME_ID,
+  ) as HTMLIFrameElement | null;
+  if (existing && existing.dataset.omafitReady === "1") {
+    return Promise.resolve(existing);
+  }
+  if (googleFedCmBridgeReadyPromise) return googleFedCmBridgeReadyPromise;
+
+  const bridgeOrigin = getShopperOAuthOrigin();
+  const bridgeUrl = getGoogleFedCmBridgeUrl();
+
+  googleFedCmBridgeReadyPromise = new Promise<HTMLIFrameElement | null>((resolve) => {
+    let done = false;
+    const iframe = existing || document.createElement("iframe");
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      window.removeEventListener("message", onReadyMessage);
+    };
+
+    const finish = (el: HTMLIFrameElement | null) => {
+      if (done) return;
+      done = true;
+      cleanup();
+      if (el) {
+        el.dataset.omafitReady = "1";
+      } else {
+        googleFedCmBridgeReadyPromise = null;
+      }
+      resolve(el);
+    };
+
+    const onReadyMessage = (event: MessageEvent) => {
+      if (event.origin !== bridgeOrigin) return;
+      if (event.data?.type === "omafit-google-fedcm-ready") {
+        finish(iframe);
+      }
+    };
+
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    window.addEventListener("message", onReadyMessage);
+
+    if (!existing) {
+      iframe.id = GOOGLE_FEDCM_BRIDGE_IFRAME_ID;
+      iframe.title = "Google Sign-In";
+      iframe.setAttribute("allow", "identity-credentials-get");
+      iframe.allow = "identity-credentials-get";
+      iframe.setAttribute("aria-hidden", "true");
+      iframe.tabIndex = -1;
+      iframe.style.position = "fixed";
+      iframe.style.width = "1px";
+      iframe.style.height = "1px";
+      iframe.style.opacity = "0";
+      iframe.style.pointerEvents = "none";
+      iframe.style.border = "0";
+      iframe.style.left = "-9999px";
+      iframe.style.top = "-9999px";
+      iframe.addEventListener("load", () => finish(iframe), { once: true });
+      iframe.addEventListener("error", () => finish(null), { once: true });
+      iframe.src = bridgeUrl;
+      (document.body || document.documentElement).appendChild(iframe);
+    } else {
+      iframe.addEventListener("load", () => finish(iframe), { once: true });
+      iframe.addEventListener("error", () => finish(null), { once: true });
+    }
+  });
+
+  return googleFedCmBridgeReadyPromise;
+}
+
+async function attemptGoogleFedCmViaBridge(params: {
+  clientId: string;
+  shopDomain: string;
+  publicId: string;
+  deviceId: string;
+  platform: "shopify" | "nuvemshop" | "vtex" | "omafit";
+  locale?: string;
+  consents: ShopperConsentInput[];
+  tryonSessionId?: string | null;
+  onVerified: (shopper: ShopperSessionSummary, opaqueToken: string) => void;
+  onFallbackPopup: () => void;
+  onCancelled?: () => void;
+  onError?: (errorCode: string) => void;
+  preloadBridge?: () => Promise<HTMLIFrameElement | null>;
+  bridgeTimeoutMs?: number;
+}): Promise<"prompted" | "fallback"> {
+  if (typeof window === "undefined") {
+    params.onFallbackPopup();
+    return "fallback";
+  }
+
+  const bridgeOrigin = getShopperOAuthOrigin();
+  const iframe = await (params.preloadBridge
+    ? params.preloadBridge()
+    : preloadGoogleFedCmBridgeIframe());
+  const contentWindow = iframe?.contentWindow;
+  if (!iframe || !contentWindow) {
+    params.onFallbackPopup();
+    return "fallback";
+  }
+
+  const { rawNonce, hashedNonce } = await generateGoogleIdTokenNonce();
+  const requestId = generateOAuthNonce();
+  let settled = false;
+
+  const cleanup = () => {
+    clearTimeout(timer);
+    window.removeEventListener("message", onBridgeMessage);
+  };
+
+  const onBridgeMessage = (event: MessageEvent) => {
+    if (settled) return;
+    if (event.origin !== bridgeOrigin) return;
+    if (event.data?.requestId !== requestId) return;
+    if (event.data?.type === "omafit-google-fedcm-displayed") {
+      clearTimeout(timer);
+      return;
+    }
+    if (event.data?.type !== "omafit-google-fedcm-result") return;
+
+    settled = true;
+    cleanup();
+
+    const status = String(event.data?.status || "");
+    if (status === "credential") {
+      const credential = String(event.data?.credential || "").trim();
+      if (!credential) {
+        params.onFallbackPopup();
+        return;
+      }
+      void exchangeGoogleIdToken({
+        idToken: credential,
+        nonce: rawNonce,
+        shopDomain: params.shopDomain,
+        publicId: params.publicId,
+        deviceId: params.deviceId,
+        platform: params.platform,
+        locale: params.locale,
+        consents: params.consents,
+        tryonSessionId: params.tryonSessionId,
+      }).then((res) => {
+        const token = res.data?.session_token;
+        const shopper = res.data?.shopper;
+        if (res.ok && isOpaqueShopperToken(token) && shopper) {
+          writeOpaqueShopperToken(token);
+          params.onVerified(shopper, token);
+        } else {
+          params.onError?.(res.errorCode || "oauth_id_token_failed");
+        }
+      });
+      return;
+    }
+
+    if (status === "cancelled") {
+      params.onCancelled?.();
+      return;
+    }
+
+    params.onFallbackPopup();
+  };
+
+  const timer = setTimeout(() => {
+    if (settled) return;
+    settled = true;
+    cleanup();
+    params.onFallbackPopup();
+  }, params.bridgeTimeoutMs ?? 12000);
+
+  window.addEventListener("message", onBridgeMessage);
+
+  try {
+    contentWindow.postMessage(
+      {
+        type: "omafit-google-fedcm-start",
+        requestId,
+        clientId: params.clientId,
+        ...(hashedNonce ? { hashedNonce } : {}),
+      },
+      bridgeOrigin,
+    );
+    return "prompted";
+  } catch {
+    if (!settled) {
+      settled = true;
+      cleanup();
+      params.onFallbackPopup();
+    }
+    return "fallback";
+  }
+}
+
 export async function attemptGoogleFedCmSignIn(params: {
   googleClientId: string | null | undefined;
   shopDomain: string;
@@ -520,11 +752,37 @@ export async function attemptGoogleFedCmSignIn(params: {
   onCancelled?: () => void;
   onError?: (errorCode: string) => void;
   loadGsi?: () => Promise<GoogleAccountsIdApi | null>;
+  useBridge?: boolean;
+  preloadBridge?: () => Promise<HTMLIFrameElement | null>;
+  bridgeTimeoutMs?: number;
 }): Promise<'prompted' | 'fallback'> {
   const clientId = String(params.googleClientId || '').trim();
   if (!clientId) {
     params.onFallbackPopup();
     return 'fallback';
+  }
+
+  const shouldBridge =
+    params.useBridge !== undefined
+      ? params.useBridge
+      : !params.loadGsi && shouldUseGoogleFedCmBridge();
+  if (shouldBridge) {
+    return attemptGoogleFedCmViaBridge({
+      clientId,
+      shopDomain: params.shopDomain,
+      publicId: params.publicId,
+      deviceId: params.deviceId,
+      platform: params.platform,
+      locale: params.locale,
+      consents: params.consents,
+      tryonSessionId: params.tryonSessionId,
+      onVerified: params.onVerified,
+      onFallbackPopup: params.onFallbackPopup,
+      onCancelled: params.onCancelled,
+      onError: params.onError,
+      preloadBridge: params.preloadBridge,
+      bridgeTimeoutMs: params.bridgeTimeoutMs,
+    });
   }
 
   const gsiApi = await (params.loadGsi ? params.loadGsi() : loadGoogleIdentityScript());

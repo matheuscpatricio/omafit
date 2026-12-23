@@ -9,6 +9,8 @@ import {
   getShopperOAuthOrigin,
   isOpaqueShopperToken,
   loadGoogleIdentityScript,
+  preloadGoogleFedCmBridgeIframe,
+  shouldUseGoogleFedCmBridge,
   normalizeShopperEmailInput,
   resolveShopperOpenerOrigin,
   saveShopperEmailAsync,
@@ -141,7 +143,11 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
       if (!active) return;
       setProviders(p);
       if (p.google && p.googleClientId) {
-        void loadGoogleIdentityScript();
+        if (shouldUseGoogleFedCmBridge()) {
+          void preloadGoogleFedCmBridgeIframe();
+        } else {
+          void loadGoogleIdentityScript();
+        }
       }
     });
     return () => {

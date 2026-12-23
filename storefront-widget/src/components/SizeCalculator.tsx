@@ -87,7 +87,6 @@ export function SizeCalculator({
   const [bodyTypeIndex, setBodyTypeIndex] = useState<number | null>(null);
   const [fitIndex, setFitIndex] = useState<number>(1);
   const [age, setAge] = useState<string>('');
-  const [confirmedAdult, setConfirmedAdult] = useState(false);
   const weightInputRef = useRef<HTMLInputElement>(null);
 
   const t = (key: WidgetTranslationKey) => widgetTranslations[language][key] || widgetTranslations.en[key] || key;
@@ -131,7 +130,7 @@ export function SizeCalculator({
       heightCm: heightNum,
       weightKg: weightNum,
       ageYears,
-      confirmedAdult: confirmedAdult || (typeof ageYears === 'number' && ageYears >= 18),
+      confirmedAdult: true,
     });
     if (!gate.ok) {
       const messageKey = gate.reason === 'underage'
@@ -321,16 +320,6 @@ export function SizeCalculator({
                   />
                 </div>
               </div>
-              <label className="mt-2.5 flex cursor-pointer select-none items-start gap-2 text-xs leading-snug text-[#6E6E73]">
-                <input
-                  type="checkbox"
-                  checked={confirmedAdult}
-                  onChange={(e) => setConfirmedAdult(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-black/20"
-                  style={{ accentColor }}
-                />
-                <span>{t('confirmAdult')}</span>
-              </label>
             </div>
 
             <div>
@@ -355,7 +344,7 @@ export function SizeCalculator({
                           type="button"
                           onClick={() => setBodyTypeIndex(index)}
                           style={bodyTypeIndex === index ? selectedMannequinOutline : {}}
-                          className={`relative aspect-[3/4] max-h-[88px] w-full overflow-hidden rounded-[14px] border bg-[#F5F5F7] transition-all duration-200 md:max-h-none md:rounded-[16px] ${
+                          className={`relative aspect-[3/4] w-full overflow-hidden rounded-[14px] border bg-[#F5F5F7] transition-all duration-200 md:rounded-[16px] ${
                             bodyTypeIndex === index
                               ? 'scale-[1.01]'
                               : 'border-black/[0.08] hover:border-black/20'
@@ -364,7 +353,7 @@ export function SizeCalculator({
                           <motion.img
                             src={type.image}
                             alt={t(type.labelKey as WidgetTranslationKey)}
-                            className="h-full w-full object-cover object-top"
+                            className="h-full w-full object-contain object-center"
                             width={240}
                             height={320}
                             loading="eager"
@@ -389,7 +378,7 @@ export function SizeCalculator({
                             width: 'calc(50% - 0.25rem)',
                             ...(bodyTypeIndex === index + 3 ? selectedMannequinOutline : {}),
                           }}
-                          className={`relative aspect-[3/4] max-h-[88px] w-full overflow-hidden rounded-[14px] border bg-[#F5F5F7] transition-all duration-200 md:max-h-none md:rounded-[16px] ${
+                          className={`relative aspect-[3/4] w-full overflow-hidden rounded-[14px] border bg-[#F5F5F7] transition-all duration-200 md:rounded-[16px] ${
                             bodyTypeIndex === index + 3
                               ? 'scale-[1.01]'
                               : 'border-black/[0.08] hover:border-black/20'
@@ -398,7 +387,7 @@ export function SizeCalculator({
                           <motion.img
                             src={type.image}
                             alt={t(type.labelKey as WidgetTranslationKey)}
-                            className="h-full w-full object-cover object-top"
+                            className="h-full w-full object-contain object-center"
                             loading="lazy"
                             decoding="async"
                             initial={{ opacity: 0.9, scale: 1.01 }}
@@ -416,7 +405,7 @@ export function SizeCalculator({
                           type="button"
                           onClick={() => setBodyTypeIndex(index)}
                           style={bodyTypeIndex === index ? selectedMannequinOutline : {}}
-                          className={`relative aspect-[3/4] max-h-[88px] w-full overflow-hidden rounded-[14px] border bg-[#F5F5F7] transition-all duration-200 md:max-h-none md:rounded-[16px] ${
+                          className={`relative aspect-[3/4] w-full overflow-hidden rounded-[14px] border bg-[#F5F5F7] transition-all duration-200 md:rounded-[16px] ${
                             bodyTypeIndex === index
                               ? 'scale-[1.01]'
                               : 'border-black/[0.08] hover:border-black/20'
@@ -425,7 +414,7 @@ export function SizeCalculator({
                           <motion.img
                             src={type.image}
                             alt={t(type.labelKey as WidgetTranslationKey)}
-                            className="h-full w-full object-cover object-top"
+                            className="h-full w-full object-contain object-center"
                             width={240}
                             height={320}
                             loading={index < 3 ? 'eager' : 'lazy'}

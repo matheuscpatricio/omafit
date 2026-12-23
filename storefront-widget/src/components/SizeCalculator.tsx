@@ -344,7 +344,7 @@ export function SizeCalculator({
                           type="button"
                           onClick={() => setBodyTypeIndex(index)}
                           style={bodyTypeIndex === index ? selectedMannequinOutline : {}}
-                          className={`relative aspect-[3/4] w-full overflow-hidden rounded-[14px] border bg-[#F5F5F7] transition-all duration-200 md:rounded-[16px] ${
+                          className={`relative aspect-[2/3] w-full overflow-hidden rounded-[14px] border bg-[#F5F5F7] transition-all duration-200 md:rounded-[16px] ${
                             bodyTypeIndex === index
                               ? 'scale-[1.01]'
                               : 'border-black/[0.08] hover:border-black/20'
@@ -353,7 +353,7 @@ export function SizeCalculator({
                           <motion.img
                             src={type.image}
                             alt={t(type.labelKey as WidgetTranslationKey)}
-                            className="h-full w-full object-contain object-center"
+                            className="h-full w-full object-cover object-center"
                             width={240}
                             height={320}
                             loading="eager"
@@ -378,7 +378,7 @@ export function SizeCalculator({
                             width: 'calc(50% - 0.25rem)',
                             ...(bodyTypeIndex === index + 3 ? selectedMannequinOutline : {}),
                           }}
-                          className={`relative aspect-[3/4] w-full overflow-hidden rounded-[14px] border bg-[#F5F5F7] transition-all duration-200 md:rounded-[16px] ${
+                          className={`relative aspect-[2/3] w-full overflow-hidden rounded-[14px] border bg-[#F5F5F7] transition-all duration-200 md:rounded-[16px] ${
                             bodyTypeIndex === index + 3
                               ? 'scale-[1.01]'
                               : 'border-black/[0.08] hover:border-black/20'
@@ -387,7 +387,7 @@ export function SizeCalculator({
                           <motion.img
                             src={type.image}
                             alt={t(type.labelKey as WidgetTranslationKey)}
-                            className="h-full w-full object-contain object-center"
+                            className="h-full w-full object-cover object-center"
                             loading="lazy"
                             decoding="async"
                             initial={{ opacity: 0.9, scale: 1.01 }}
@@ -405,7 +405,7 @@ export function SizeCalculator({
                           type="button"
                           onClick={() => setBodyTypeIndex(index)}
                           style={bodyTypeIndex === index ? selectedMannequinOutline : {}}
-                          className={`relative aspect-[3/4] w-full overflow-hidden rounded-[14px] border bg-[#F5F5F7] transition-all duration-200 md:rounded-[16px] ${
+                          className={`relative aspect-[2/3] w-full overflow-hidden rounded-[14px] border bg-[#F5F5F7] transition-all duration-200 md:rounded-[16px] ${
                             bodyTypeIndex === index
                               ? 'scale-[1.01]'
                               : 'border-black/[0.08] hover:border-black/20'
@@ -414,7 +414,7 @@ export function SizeCalculator({
                           <motion.img
                             src={type.image}
                             alt={t(type.labelKey as WidgetTranslationKey)}
-                            className="h-full w-full object-contain object-center"
+                            className="h-full w-full object-cover object-center"
                             width={240}
                             height={320}
                             loading={index < 3 ? 'eager' : 'lazy'}

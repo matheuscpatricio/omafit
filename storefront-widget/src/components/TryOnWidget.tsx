@@ -6169,9 +6169,9 @@ const handleSubmit = async (
                   )}
                 </motion.div>
 
-                <div className="relative w-full">
+                <div className="flex w-full justify-center">
                   <div
-                    className="flex h-72 max-h-[340px] w-full items-center justify-center overflow-hidden rounded-xl border border-gray-200 bg-gray-50 p-1.5 sm:h-80"
+                    className="relative inline-flex w-fit max-w-full items-center justify-center overflow-hidden rounded-xl border border-gray-200 bg-gray-50 p-1.5"
                     onTouchStart={handleTouchStart}
                     onTouchMove={handleTouchMove}
                     onTouchEnd={handleTouchEnd}
@@ -6180,49 +6180,49 @@ const handleSubmit = async (
                       src={selectedProductImage}
                       alt="Produto"
                       decoding="async"
-                      className="omafit-img-fade h-full w-full object-contain"
+                      className="omafit-img-fade block max-h-[340px] w-auto max-w-full rounded-lg object-contain"
                     />
+
+                    {availableImages.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={prevImage}
+                          className="omafit-product-gallery-arrow absolute left-2 top-1/2 -translate-y-1/2 rounded-full bg-white/90 p-2 shadow-lg transition hover:bg-white"
+                          style={{ color: effectivePrimaryColor }}
+                        >
+                          <ArrowLeft className="h-5 w-5" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={nextImage}
+                          className="omafit-product-gallery-arrow absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-white/90 p-2 shadow-lg transition hover:bg-white"
+                          style={{ color: effectivePrimaryColor }}
+                        >
+                          <ArrowRight className="h-5 w-5" />
+                        </button>
+
+                        <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-1.5">
+                          {availableImages.map((_, index) => (
+                            <button
+                              key={index}
+                              type="button"
+                              onClick={() => setCurrentImageIndex(index)}
+                              className={`h-2 w-2 rounded-full transition-all ${
+                                index === currentImageIndex ? 'w-6' : 'bg-white/70 hover:bg-white'
+                              }`}
+                              style={
+                                index === currentImageIndex
+                                  ? { backgroundColor: effectivePrimaryColor }
+                                  : undefined
+                              }
+                            />
+                          ))}
+                        </div>
+                      </>
+                    )}
                   </div>
-
-                  {availableImages.length > 1 && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={prevImage}
-                        className="omafit-product-gallery-arrow absolute left-2 top-1/2 -translate-y-1/2 rounded-full bg-white/90 p-2 shadow-lg transition hover:bg-white"
-                        style={{ color: effectivePrimaryColor }}
-                      >
-                        <ArrowLeft className="h-5 w-5" />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={nextImage}
-                        className="omafit-product-gallery-arrow absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-white/90 p-2 shadow-lg transition hover:bg-white"
-                        style={{ color: effectivePrimaryColor }}
-                      >
-                        <ArrowRight className="h-5 w-5" />
-                      </button>
-
-                      <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-1.5">
-                        {availableImages.map((_, index) => (
-                          <button
-                            key={index}
-                            type="button"
-                            onClick={() => setCurrentImageIndex(index)}
-                            className={`h-2 w-2 rounded-full transition-all ${
-                              index === currentImageIndex ? 'w-6' : 'bg-white/70 hover:bg-white'
-                            }`}
-                            style={
-                              index === currentImageIndex
-                                ? { backgroundColor: effectivePrimaryColor }
-                                : undefined
-                            }
-                          />
-                        ))}
-                      </div>
-                    </>
-                  )}
                 </div>
               </div>
 

@@ -111,4 +111,19 @@ const widgetLoaderSrc = fs.readFileSync(
 );
 assert.match(widgetLoaderSrc, /identity-credentials-get/);
 
+// 8. Railway /oauth/google-fedcm bridge route contract checks
+const fedcmRouteSrc = fs.readFileSync(
+  new URL('../app/routes/oauth.google-fedcm.jsx', import.meta.url),
+  'utf8'
+);
+assert.match(fedcmRouteSrc, /export const loader = async/);
+assert.match(fedcmRouteSrc, /"Content-Type":\s*"text\/html; charset=utf-8"/);
+assert.doesNotMatch(fedcmRouteSrc, /X-Frame-Options/i);
+assert.match(fedcmRouteSrc, /frame-ancestors \*/);
+assert.match(fedcmRouteSrc, /https:\/\/accounts\.google\.com\/gsi\/client/);
+assert.match(fedcmRouteSrc, /use_fedcm_for_prompt:\s*true/);
+assert.match(fedcmRouteSrc, /omafit-google-fedcm-start/);
+assert.match(fedcmRouteSrc, /omafit-google-fedcm-result/);
+assert.match(fedcmRouteSrc, /omafit-google-fedcm-displayed/);
+
 console.log('pr-b-shopper-account.test.mjs: OK');

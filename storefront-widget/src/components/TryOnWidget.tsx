@@ -4866,6 +4866,15 @@ const handleSubmit = async (
   const embed = isSidebarLayout || isHeroLayout;
   /** Hero visual (fundo + logos + texto claro): desligado no chat/resultado para ficar como layout default. */
   const heroChromeActive = isHeroLayout && step !== 'result';
+  const heroPrimaryContrast = getContrastTextColor(effectivePrimaryColor);
+  const heroHasLightPrimary = heroPrimaryContrast === '#111827';
+  const heroOutsideTextColor = heroHasLightPrimary ? '#111827' : '#FFFFFF';
+  const heroOutsideMutedTextColor = heroHasLightPrimary
+    ? 'rgba(17, 24, 39, 0.72)'
+    : 'rgba(255, 255, 255, 0.82)';
+  const heroOutsideTextShadow = heroHasLightPrimary
+    ? undefined
+    : '0 1px 3px rgba(0, 0, 0, 0.45)';
 
   return (
     <>
@@ -5208,7 +5217,10 @@ const handleSubmit = async (
                     className="h-11 w-auto max-w-[min(280px,40vw)] object-contain object-left"
                   />
                 ) : (localStoreName || storeName) ? (
-                  <span className="text-sm font-semibold tracking-tight text-white drop-shadow-md">
+                  <span
+                    className="text-sm font-semibold tracking-tight"
+                    style={{ color: heroOutsideTextColor, textShadow: heroOutsideTextShadow }}
+                  >
                     {localStoreName || storeName}
                   </span>
                 ) : null}
@@ -5905,7 +5917,14 @@ const handleSubmit = async (
                   }`}
                 />
               ) : (
-                <div className="text-center text-sm font-semibold tracking-tight text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.55)]">
+                <div
+                  className="text-center text-sm font-semibold tracking-tight"
+                  style={
+                    heroChromeActive
+                      ? { color: heroOutsideTextColor, textShadow: heroOutsideTextShadow }
+                      : undefined
+                  }
+                >
                   {localStoreName || storeName}
                 </div>
               )}
@@ -6056,7 +6075,7 @@ const handleSubmit = async (
           >
             <Loader2
               className="h-8 w-8 animate-spin"
-              style={{ color: primaryColor }}
+              style={{ color: heroChromeActive ? heroOutsideTextColor : primaryColor }}
               aria-hidden="true"
             />
           </motion.div>
@@ -6124,11 +6143,27 @@ const handleSubmit = async (
                   initial="hidden"
                   animate="show"
                 >
-                  <motion.h4 variants={tryonTextStaggerChild} className="text-sm font-semibold text-gray-900">
+                  <motion.h4
+                    variants={tryonTextStaggerChild}
+                    className="text-sm font-semibold text-gray-900"
+                    style={
+                      heroChromeActive
+                        ? { color: heroOutsideTextColor, textShadow: heroOutsideTextShadow }
+                        : undefined
+                    }
+                  >
                     {t('productImage')}
                   </motion.h4>
                   {availableImages.length > 1 && (
-                    <motion.p variants={tryonTextStaggerChild} className="text-xs text-gray-600">
+                    <motion.p
+                      variants={tryonTextStaggerChild}
+                      className="text-xs text-gray-600"
+                      style={
+                        heroChromeActive
+                          ? { color: heroOutsideMutedTextColor, textShadow: heroOutsideTextShadow }
+                          : undefined
+                      }
+                    >
                       {t('chooseImageNote')}
                     </motion.p>
                   )}
@@ -6136,7 +6171,7 @@ const handleSubmit = async (
 
                 <div className="relative w-full">
                   <div
-                    className="flex h-36 max-h-[160px] w-full items-center justify-center overflow-hidden rounded-xl border border-gray-200 bg-gray-50 p-1.5 sm:h-40"
+                    className="flex h-72 max-h-[340px] w-full items-center justify-center overflow-hidden rounded-xl border border-gray-200 bg-gray-50 p-1.5 sm:h-80"
                     onTouchStart={handleTouchStart}
                     onTouchMove={handleTouchMove}
                     onTouchEnd={handleTouchEnd}
@@ -6197,10 +6232,26 @@ const handleSubmit = async (
                 initial="hidden"
                 animate="show"
               >
-                <motion.h3 variants={tryonTextStaggerChild} className="mb-1 text-lg font-semibold text-primary">
+                <motion.h3
+                  variants={tryonTextStaggerChild}
+                  className="mb-1 text-lg font-semibold text-primary"
+                  style={
+                    heroChromeActive
+                      ? { color: heroOutsideTextColor, textShadow: heroOutsideTextShadow }
+                      : undefined
+                  }
+                >
                   {t('yourPhoto')}
                 </motion.h3>
-                <motion.p variants={tryonTextStaggerChild} className="text-xs text-gray-700">
+                <motion.p
+                  variants={tryonTextStaggerChild}
+                  className="text-xs text-gray-700"
+                  style={
+                    heroChromeActive
+                      ? { color: heroOutsideMutedTextColor, textShadow: heroOutsideTextShadow }
+                      : undefined
+                  }
+                >
                   {t('betterResults')}
                 </motion.p>
               </motion.div>
@@ -6258,7 +6309,14 @@ const handleSubmit = async (
                   className="hidden"
                 />
               </motion.div>
-              <p className="text-center text-xs text-gray-500 sm:text-sm">{t('privacyNote')}</p>
+              <p
+                className="text-center text-xs text-gray-500 sm:text-sm"
+                style={
+                  heroChromeActive
+                    ? { color: heroOutsideMutedTextColor, textShadow: heroOutsideTextShadow }
+                    : undefined
+                }
+              >{t('privacyNote')}</p>
             </div>
 
             {(!embed || (embed && isHeroLayout)) && (
@@ -6271,11 +6329,27 @@ const handleSubmit = async (
                   initial="hidden"
                   animate="show"
                 >
-                  <motion.h4 variants={tryonTextStaggerChild} className="text-xl font-semibold text-gray-900">
+                  <motion.h4
+                    variants={tryonTextStaggerChild}
+                    className="text-xl font-semibold text-gray-900"
+                    style={
+                      heroChromeActive
+                        ? { color: heroOutsideTextColor, textShadow: heroOutsideTextShadow }
+                        : undefined
+                    }
+                  >
                     {t('productImage')}
                   </motion.h4>
                   {availableImages.length > 1 && (
-                    <motion.p variants={tryonTextStaggerChild} className="text-base text-gray-600">
+                    <motion.p
+                      variants={tryonTextStaggerChild}
+                      className="text-base text-gray-600"
+                      style={
+                        heroChromeActive
+                          ? { color: heroOutsideMutedTextColor, textShadow: heroOutsideTextShadow }
+                          : undefined
+                      }
+                    >
                       {t('chooseImageNote')}
                     </motion.p>
                   )}
@@ -6346,10 +6420,26 @@ const handleSubmit = async (
                   initial="hidden"
                   animate="show"
                 >
-                  <motion.h3 variants={tryonTextStaggerChild} className="text-2xl font-semibold text-primary mb-1">
+                  <motion.h3
+                    variants={tryonTextStaggerChild}
+                    className="text-2xl font-semibold text-primary mb-1"
+                    style={
+                      heroChromeActive
+                        ? { color: heroOutsideTextColor, textShadow: heroOutsideTextShadow }
+                        : undefined
+                    }
+                  >
                     {t('yourPhoto')}
                   </motion.h3>
-                  <motion.p variants={tryonTextStaggerChild} className="text-gray-700 text-base">
+                  <motion.p
+                    variants={tryonTextStaggerChild}
+                    className="text-gray-700 text-base"
+                    style={
+                      heroChromeActive
+                        ? { color: heroOutsideMutedTextColor, textShadow: heroOutsideTextShadow }
+                        : undefined
+                    }
+                  >
                     {t('betterResults')}
                   </motion.p>
                 </motion.div>
@@ -6384,7 +6474,11 @@ const handleSubmit = async (
 
                 <motion.div
                   onClick={() => fileInputRef.current?.click()}
-                  className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center cursor-pointer hover:border-primary transition-all duration-300 ease-in-out"
+                  className={
+                    heroChromeActive
+                      ? 'cursor-pointer rounded-[22px] border border-dashed border-black/20 bg-white/90 p-8 text-center shadow-[0_12px_32px_-12px_rgba(0,0,0,0.08)] backdrop-blur-md transition-all duration-200 hover:border-black/40 hover:bg-white'
+                      : 'border-2 border-dashed border-gray-300 rounded-lg p-8 text-center cursor-pointer hover:border-primary transition-all duration-300 ease-in-out'
+                  }
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.34, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
@@ -6401,7 +6495,14 @@ const handleSubmit = async (
                     className="hidden"
                   />
                 </motion.div>
-                <p className="text-center text-xs text-gray-500 sm:text-sm">{t('privacyNote')}</p>
+                <p
+                className="text-center text-xs text-gray-500 sm:text-sm"
+                style={
+                  heroChromeActive
+                    ? { color: heroOutsideMutedTextColor, textShadow: heroOutsideTextShadow }
+                    : undefined
+                }
+              >{t('privacyNote')}</p>
               </div>
             </div>
             )}
@@ -6668,9 +6769,14 @@ const handleSubmit = async (
               aria-label="by Omafit"
               className={`text-[11px] font-medium tracking-tight transition-opacity ${
                 heroChromeActive
-                  ? 'text-white/80 [text-shadow:0_1px_2px_rgba(0,0,0,0.45)] hover:text-white'
+                  ? 'hover:opacity-100'
                   : 'text-black/45 hover:text-black/70'
               }`}
+              style={
+                heroChromeActive
+                  ? { color: heroOutsideMutedTextColor, textShadow: heroOutsideTextShadow }
+                  : undefined
+              }
             >
               by <span className="font-bold">Omafit</span>
             </a>

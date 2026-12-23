@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { contrastTextOnHex } from '../utils/contrastText';
 import {
+  attemptGoogleFedCmSignIn,
   buildShopperAccountConsents,
   buildShopperOAuthPopupUrl,
   fetchShopperAuthProviders,
   generateOAuthNonce,
   getShopperOAuthOrigin,
   isOpaqueShopperToken,
+  loadGoogleIdentityScript,
   normalizeShopperEmailInput,
   resolveShopperOpenerOrigin,
   saveShopperEmailAsync,
@@ -116,6 +118,7 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
     google: true,
     apple: false,
     email: true,
+    googleClientId: null,
   });
   const [email, setEmail] = useState('');
   const agenticShare = false; // Agentic sharing stays off without explicit opt-in
@@ -135,7 +138,11 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
   useEffect(() => {
     let active = true;
     fetchShopperAuthProviders().then((p) => {
-      if (active) setProviders(p);
+      if (!active) return;
+      setProviders(p);
+      if (p.google && p.googleClientId) {
+        void loadGoogleIdentityScript();
+      }
     });
     return () => {
       active = false;
@@ -239,6 +246,45 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
     }, 400);
   };
 
+  const handleGoogleSignIn = () => {
+    setErrorMsg(null);
+    if (!providers.googleClientId) {
+      handleOAuthPopup('google');
+      return;
+    }
+    setBusy(true);
+    const consents = buildShopperAccountConsents({
+      agenticShareChecked: agenticShare,
+      platform,
+    });
+    void attemptGoogleFedCmSignIn({
+      googleClientId: providers.googleClientId,
+      shopDomain,
+      publicId,
+      deviceId,
+      platform,
+      locale: language === 'en' ? 'en-US' : language === 'es' ? 'es-ES' : 'pt-BR',
+      consents,
+      tryonSessionId,
+      onVerified: (shopper, token) => {
+        setBusy(false);
+        setErrorMsg(null);
+        onVerified(shopper, token);
+      },
+      onFallbackPopup: () => {
+        setBusy(false);
+        handleOAuthPopup('google');
+      },
+      onCancelled: () => {
+        setBusy(false);
+      },
+      onError: () => {
+        setBusy(false);
+        setErrorMsg(c.errPopup);
+      },
+    });
+  };
+
   const handleSaveEmail = async (e?: React.FormEvent) => {
     e?.preventDefault();
     setErrorMsg(null);
@@ -304,7 +350,7 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => handleOAuthPopup('google')}
+                onClick={handleGoogleSignIn}
                 className="omafit-shopper-oauth-google flex h-11 w-full items-center justify-center gap-2 rounded-full border border-black/[0.1] bg-white px-4 text-xs font-semibold text-[#1D1D1F] shadow-sm transition-all duration-200 hover:bg-[#F5F5F7] disabled:opacity-60"
                 data-testid="shopper-oauth-google"
               >

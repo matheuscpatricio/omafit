@@ -35,6 +35,7 @@ export interface ShopperAuthProviders {
   google: boolean;
   apple: boolean;
   email: boolean;
+  googleClientId?: string | null;
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -271,11 +272,19 @@ async function postShopperAccount<T>(
 }
 
 export async function fetchShopperAuthProviders(): Promise<ShopperAuthProviders> {
-  const res = await postShopperAccount<{ ok: boolean; providers?: ShopperAuthProviders }>({
+  const res = await postShopperAccount<{
+    ok: boolean;
+    providers?: ShopperAuthProviders;
+    googleClientId?: string | null;
+  }>({
     action: 'providers',
   });
-  if (res.ok && res.data?.providers) return res.data.providers;
-  return { google: true, apple: false, email: true };
+  if (res.ok && res.data?.providers) {
+    const rawId = res.data.providers.googleClientId ?? res.data.googleClientId ?? null;
+    const googleClientId = typeof rawId === 'string' && rawId.trim() ? rawId.trim() : null;
+    return { ...res.data.providers, googleClientId };
+  }
+  return { google: true, apple: false, email: true, googleClientId: null };
 }
 
 export async function checkShopperAccountSession(params: {
@@ -360,4 +369,242 @@ export function prependShopperFirstNameGreeting(
   if (language === 'en') return `Hi ${safe}! ${cleanText}`;
   if (language === 'es') return `¡Hola, ${safe}! ${cleanText}`;
   return `Oi, ${safe}! ${cleanText}`;
+}
+
+export interface GooglePromptMomentNotification {
+  isNotDisplayed?: () => boolean;
+  isSkippedMoment?: () => boolean;
+  isDismissedMoment?: () => boolean;
+  getDismissedReason?: () => string;
+}
+
+export interface GoogleAccountsIdApi {
+  initialize: (config: {
+    client_id: string;
+    callback: (response: { credential?: string }) => void;
+    nonce?: string;
+    auto_select?: boolean;
+    cancel_on_tap_outside?: boolean;
+    use_fedcm_for_prompt?: boolean;
+  }) => void;
+  prompt: (momentListener?: (notification: GooglePromptMomentNotification) => void) => void;
+  cancel?: () => void;
+}
+
+export const GOOGLE_GSI_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
+
+let googleGsiLoadPromise: Promise<GoogleAccountsIdApi | null> | null = null;
+
+function getWindowGoogleAccountsId(): GoogleAccountsIdApi | null {
+  if (typeof window === 'undefined') return null;
+  const g = (window as unknown as { google?: { accounts?: { id?: GoogleAccountsIdApi } } }).google;
+  const api = g?.accounts?.id;
+  if (api && typeof api.initialize === 'function' && typeof api.prompt === 'function') {
+    return api;
+  }
+  return null;
+}
+
+export function resetGoogleIdentityLoaderForTests(): void {
+  googleGsiLoadPromise = null;
+}
+
+export function loadGoogleIdentityScript(timeoutMs = 5000): Promise<GoogleAccountsIdApi | null> {
+  const existing = getWindowGoogleAccountsId();
+  if (existing) return Promise.resolve(existing);
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return Promise.resolve(null);
+  }
+  if (googleGsiLoadPromise) return googleGsiLoadPromise;
+
+  googleGsiLoadPromise = new Promise<GoogleAccountsIdApi | null>((resolve) => {
+    let done = false;
+    const finish = (api: GoogleAccountsIdApi | null) => {
+      if (done) return;
+      done = true;
+      window.clearTimeout(timer);
+      if (!api) googleGsiLoadPromise = null;
+      resolve(api);
+    };
+
+    const timer = window.setTimeout(() => finish(getWindowGoogleAccountsId()), timeoutMs);
+
+    const existingScript = document.querySelector<HTMLScriptElement>(
+      `script[src="${GOOGLE_GSI_SCRIPT_URL}"]`,
+    );
+    if (existingScript) {
+      existingScript.addEventListener('load', () => finish(getWindowGoogleAccountsId()), { once: true });
+      existingScript.addEventListener('error', () => finish(null), { once: true });
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = GOOGLE_GSI_SCRIPT_URL;
+    script.async = true;
+    script.defer = true;
+    script.onload = () => finish(getWindowGoogleAccountsId());
+    script.onerror = () => finish(null);
+    (document.head || document.documentElement).appendChild(script);
+  });
+
+  return googleGsiLoadPromise;
+}
+
+export async function generateGoogleIdTokenNonce(): Promise<{
+  rawNonce: string | null;
+  hashedNonce: string | null;
+}> {
+  try {
+    if (typeof crypto === 'undefined' || !crypto.getRandomValues) {
+      return { rawNonce: null, hashedNonce: null };
+    }
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    const rawNonce = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    if (!crypto.subtle?.digest || typeof TextEncoder === 'undefined') {
+      return { rawNonce: null, hashedNonce: null };
+    }
+    const encoded = new TextEncoder().encode(rawNonce);
+    const hashBuffer = await crypto.subtle.digest('SHA-256', encoded);
+    const hashedNonce = Array.from(new Uint8Array(hashBuffer), (b) =>
+      b.toString(16).padStart(2, '0'),
+    ).join('');
+    return { rawNonce, hashedNonce };
+  } catch {
+    return { rawNonce: null, hashedNonce: null };
+  }
+}
+
+export async function exchangeGoogleIdToken(params: {
+  idToken: string;
+  nonce?: string | null;
+  shopDomain: string;
+  publicId: string;
+  deviceId: string;
+  platform: 'shopify' | 'nuvemshop' | 'vtex' | 'omafit';
+  locale?: string;
+  consents: ShopperConsentInput[];
+  tryonSessionId?: string | null;
+}) {
+  return postShopperAccount<{
+    ok: boolean;
+    status?: string;
+    session_token?: string;
+    expires_at?: string;
+    shopper?: ShopperSessionSummary;
+  }>({
+    action: 'oauth-id-token',
+    id_token: params.idToken,
+    ...(params.nonce ? { nonce: params.nonce } : {}),
+    shop_domain: params.shopDomain,
+    public_id: params.publicId,
+    device_id: params.deviceId,
+    platform: params.platform,
+    locale: params.locale || 'pt-BR',
+    consents: params.consents,
+    ...(params.tryonSessionId ? { tryon_session_id: params.tryonSessionId } : {}),
+  });
+}
+
+export async function attemptGoogleFedCmSignIn(params: {
+  googleClientId: string | null | undefined;
+  shopDomain: string;
+  publicId: string;
+  deviceId: string;
+  platform: 'shopify' | 'nuvemshop' | 'vtex' | 'omafit';
+  locale?: string;
+  consents: ShopperConsentInput[];
+  tryonSessionId?: string | null;
+  onVerified: (shopper: ShopperSessionSummary, opaqueToken: string) => void;
+  onFallbackPopup: () => void;
+  onCancelled?: () => void;
+  onError?: (errorCode: string) => void;
+  loadGsi?: () => Promise<GoogleAccountsIdApi | null>;
+}): Promise<'prompted' | 'fallback'> {
+  const clientId = String(params.googleClientId || '').trim();
+  if (!clientId) {
+    params.onFallbackPopup();
+    return 'fallback';
+  }
+
+  const gsiApi = await (params.loadGsi ? params.loadGsi() : loadGoogleIdentityScript());
+  if (!gsiApi) {
+    params.onFallbackPopup();
+    return 'fallback';
+  }
+
+  const { rawNonce, hashedNonce } = await generateGoogleIdTokenNonce();
+  let settled = false;
+
+  try {
+    gsiApi.initialize({
+      client_id: clientId,
+      ...(hashedNonce ? { nonce: hashedNonce } : {}),
+      auto_select: false,
+      cancel_on_tap_outside: true,
+      use_fedcm_for_prompt: true,
+      callback: (response) => {
+        if (settled) return;
+        settled = true;
+        const credential = String(response?.credential || '').trim();
+        if (!credential) {
+          params.onFallbackPopup();
+          return;
+        }
+        void exchangeGoogleIdToken({
+          idToken: credential,
+          nonce: rawNonce,
+          shopDomain: params.shopDomain,
+          publicId: params.publicId,
+          deviceId: params.deviceId,
+          platform: params.platform,
+          locale: params.locale,
+          consents: params.consents,
+          tryonSessionId: params.tryonSessionId,
+        }).then((res) => {
+          const token = res.data?.session_token;
+          const shopper = res.data?.shopper;
+          if (res.ok && isOpaqueShopperToken(token) && shopper) {
+            writeOpaqueShopperToken(token);
+            params.onVerified(shopper, token);
+          } else {
+            params.onError?.(res.errorCode || 'oauth_id_token_failed');
+          }
+        });
+      },
+    });
+
+    gsiApi.prompt((notification) => {
+      if (settled) return;
+      const notDisplayed =
+        typeof notification?.isNotDisplayed === 'function' && notification.isNotDisplayed();
+      const skipped =
+        typeof notification?.isSkippedMoment === 'function' && notification.isSkippedMoment();
+      if (notDisplayed || skipped) {
+        settled = true;
+        params.onFallbackPopup();
+        return;
+      }
+      const dismissed =
+        typeof notification?.isDismissedMoment === 'function' && notification.isDismissedMoment();
+      if (dismissed) {
+        const reason =
+          typeof notification?.getDismissedReason === 'function'
+            ? notification.getDismissedReason()
+            : '';
+        if (reason !== 'credential_returned') {
+          settled = true;
+          params.onCancelled?.();
+        }
+      }
+    });
+
+    return 'prompted';
+  } catch {
+    if (!settled) {
+      settled = true;
+      params.onFallbackPopup();
+    }
+    return 'fallback';
+  }
 }

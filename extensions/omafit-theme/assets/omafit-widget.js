@@ -201,7 +201,7 @@
     iframe.setAttribute('aria-hidden', 'true');
     iframe.tabIndex = -1;
     iframe.style.cssText = 'width:1px;height:1px;border:0;opacity:0;pointer-events:none;';
-    iframe.setAttribute('allow', 'camera *; microphone *; fullscreen *');
+    iframe.setAttribute('allow', 'camera *; microphone *; fullscreen *; identity-credentials-get');
     iframe.addEventListener('load', function () {
       const entry = OMAFIT_WARM_POOL[path];
       if (entry) entry.ready = true;
@@ -2369,7 +2369,7 @@
     const iframe = document.createElement('iframe');
     iframe.className = 'omafit-modal-iframe';
     (function setIframeCameraDelegationEarly() {
-      var allowVal = 'camera *; microphone *; fullscreen *';
+      var allowVal = 'camera *; microphone *; fullscreen *; identity-credentials-get';
       iframe.setAttribute('allow', allowVal);
       iframe.allow = allowVal;
     })();

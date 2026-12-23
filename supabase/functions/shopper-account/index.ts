@@ -32,6 +32,9 @@ const corsHeaders = {
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") || "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+const GOOGLE_OAUTH_CLIENT_ID = String(
+  Deno.env.get("GOOGLE_OAUTH_CLIENT_ID") || Deno.env.get("GOOGLE_CLIENT_ID") || ""
+).trim();
 const HASH_SECRET =
   Deno.env.get("OMAFIT_EDGE_SECRET") ||
   Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ||
@@ -499,8 +502,16 @@ Deno.serve(async (req: Request) => {
 
     // 0. PROVIDERS (returns live enabled OAuth providers in Supabase Auth)
     if (action === "providers") {
-      const providers = await getEnabledAuthProviders();
-      return jsonResponse({ ok: true, providers }, 200);
+      const baseProviders = await getEnabledAuthProviders();
+      const googleClientId = baseProviders.google && GOOGLE_OAUTH_CLIENT_ID ? GOOGLE_OAUTH_CLIENT_ID : null;
+      return jsonResponse(
+        {
+          ok: true,
+          providers: { ...baseProviders, googleClientId },
+          googleClientId,
+        },
+        200
+      );
     }
 
     const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
@@ -531,6 +542,55 @@ Deno.serve(async (req: Request) => {
       const googleFirstName = extractGoogleShopperFirstName(userData.user);
       const result = await upsertVerifiedShopperAndCreateSession(supabase, {
         authUserId: userData.user.id,
+        email,
+        shopDomain,
+        deviceId,
+        locale: body.locale ? String(body.locale) : null,
+        firstName: googleFirstName,
+        tryonSessionId: body.tryon_session_id ? String(body.tryon_session_id) : null,
+        consents: Array.isArray(body.consents) ? (body.consents as ConsentInput[]) : [],
+        platform: String(body.platform || "shopify"),
+        ipHash,
+        uaHash,
+      });
+      return jsonResponse(result, 200);
+    }
+
+    // 1b. OAUTH ID TOKEN (Google One Tap / FedCM inline -> signInWithIdToken -> opaque omf_ses_ token)
+    if (action === "oauth-id-token") {
+      const shopDomain = normalizeShopDomain(body.shop_domain);
+      const publicId = String(body.public_id || "").trim();
+      const deviceId = String(body.device_id || "").trim();
+      const idToken = String(body.id_token || body.token || "").trim();
+      const nonce =
+        typeof body.nonce === "string" && body.nonce.trim().length > 0
+          ? body.nonce.trim()
+          : undefined;
+
+      if (!shopDomain || !publicId || !deviceId || !idToken) {
+        return jsonResponse({ error: "Missing OAuth ID token parameters" }, 400);
+      }
+      const widgetCheck = await validateWidgetKey(supabase, publicId, shopDomain);
+      if (!widgetCheck.ok) {
+        return jsonResponse({ error: "Invalid widget" }, 403);
+      }
+
+      const authClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY || SUPABASE_SERVICE_ROLE_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      const { data: signInData, error: signInErr } = await authClient.auth.signInWithIdToken({
+        provider: "google",
+        token: idToken,
+        ...(nonce ? { nonce } : {}),
+      });
+      const email = normalizeShopperEmail(signInData?.user?.email);
+      if (signInErr || !signInData?.user?.id || !email) {
+        return jsonResponse({ error: "invalid_oauth_id_token" }, 401);
+      }
+
+      const googleFirstName = extractGoogleShopperFirstName(signInData.user);
+      const result = await upsertVerifiedShopperAndCreateSession(supabase, {
+        authUserId: signInData.user.id,
         email,
         shopDomain,
         deviceId,

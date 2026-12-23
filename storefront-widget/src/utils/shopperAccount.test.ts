@@ -1,8 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  attemptGoogleFedCmSignIn,
   buildShopperAccountConsents,
   buildShopperOAuthPopupUrl,
+  exchangeGoogleIdToken,
+  fetchShopperAuthProviders,
+  generateGoogleIdTokenNonce,
   generateOAuthNonce,
+  resetGoogleIdentityLoaderForTests,
   getShopperOAuthOrigin,
   clearOpaqueShopperToken,
   isOpaqueShopperToken,
@@ -174,5 +179,249 @@ describe('sanitizeShopperFirstName and prependShopperFirstNameGreeting', () => {
     expect(prependShopperFirstNameGreeting('La talla M queda mejor.', 'Matheus', 'es')).toBe(
       '¡Hola, Matheus! La talla M queda mejor.',
     );
+  });
+});
+
+describe('Google One Tap / FedCM inline sign-in', () => {
+  beforeEach(() => {
+    resetGoogleIdentityLoaderForTests();
+    const store = new Map<string, string>();
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+        removeItem: (k: string) => store.delete(k),
+      },
+      parent: null,
+    });
+  });
+
+  it('returns googleClientId from fetchShopperAuthProviders when configured', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          providers: {
+            google: true,
+            apple: false,
+            email: true,
+            googleClientId: '123456-abc.apps.googleusercontent.com',
+          },
+        }),
+      }),
+    );
+
+    const providers = await fetchShopperAuthProviders();
+    expect(providers.google).toBe(true);
+    expect(providers.googleClientId).toBe('123456-abc.apps.googleusercontent.com');
+  });
+
+  it('generates a raw nonce and matching SHA-256 hex hashedNonce', async () => {
+    const { rawNonce, hashedNonce } = await generateGoogleIdTokenNonce();
+    expect(rawNonce).toMatch(/^[0-9a-f]{64}$/);
+    expect(hashedNonce).toMatch(/^[0-9a-f]{64}$/);
+    expect(hashedNonce).not.toBe(rawNonce);
+  });
+
+  it('exchanges Google ID token via action oauth-id-token and returns opaque session token', async () => {
+    const opaqueToken = 'omf_ses_fedcm_abcdefghijklmnopqrstuvwxyz0123456789';
+    const fetchMock = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true,
+        status: 'verified',
+        session_token: opaqueToken,
+        shopper: {
+          id: 'shopper-1',
+          email_masked: 'ma***@gmail.com',
+          first_name: 'Matheus',
+          verified: true,
+        },
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await exchangeGoogleIdToken({
+      idToken: 'google-id-token-jwt',
+      nonce: 'raw-nonce-value',
+      shopDomain: 'arrascaneta-2.myshopify.com',
+      publicId: 'wgt_pub_123',
+      deviceId: 'dev_1',
+      platform: 'shopify',
+      locale: 'pt-BR',
+      consents: buildShopperAccountConsents({ agenticShareChecked: false, platform: 'shopify' }),
+      tryonSessionId: '11111111-1111-4111-8111-111111111111',
+    });
+
+    expect(res.ok).toBe(true);
+    expect(res.data?.session_token).toBe(opaqueToken);
+    const sentBody = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(sentBody.action).toBe('oauth-id-token');
+    expect(sentBody.id_token).toBe('google-id-token-jwt');
+    expect(sentBody.nonce).toBe('raw-nonce-value');
+    expect(sentBody.tryon_session_id).toBe('11111111-1111-4111-8111-111111111111');
+  });
+
+  it('completes inline FedCM sign-in with use_fedcm_for_prompt: true and persists opaque token without popup', async () => {
+    const opaqueToken = 'omf_ses_inline_abcdefghijklmnopqrstuvwxyz0123456789';
+    const fetchMock = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true,
+        status: 'verified',
+        session_token: opaqueToken,
+        shopper: {
+          id: 'shopper-inline',
+          email_masked: 'ma***@gmail.com',
+          first_name: 'Matheus',
+          verified: true,
+        },
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    let capturedInitConfig: any = null;
+    const mockGsi = {
+      initialize: vi.fn((cfg) => {
+        capturedInitConfig = cfg;
+      }),
+      prompt: vi.fn((listener) => {
+        capturedInitConfig.callback({ credential: 'fake-google-credential' });
+        listener?.({
+          isNotDisplayed: () => false,
+          isSkippedMoment: () => false,
+          isDismissedMoment: () => true,
+          getDismissedReason: () => 'credential_returned',
+        });
+      }),
+    };
+
+    const onVerified = vi.fn();
+    const onFallbackPopup = vi.fn();
+    const onError = vi.fn();
+
+    const outcome = await attemptGoogleFedCmSignIn({
+      googleClientId: '123456-abc.apps.googleusercontent.com',
+      shopDomain: 'arrascaneta-2.myshopify.com',
+      publicId: 'wgt_pub_123',
+      deviceId: 'dev_1',
+      platform: 'shopify',
+      locale: 'pt-BR',
+      consents: buildShopperAccountConsents({ agenticShareChecked: false, platform: 'shopify' }),
+      onVerified,
+      onFallbackPopup,
+      onError,
+      loadGsi: async () => mockGsi,
+    });
+
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(outcome).toBe('prompted');
+    expect(capturedInitConfig.use_fedcm_for_prompt).toBe(true);
+    expect(capturedInitConfig.client_id).toBe('123456-abc.apps.googleusercontent.com');
+    expect(capturedInitConfig.nonce).toMatch(/^[0-9a-f]{64}$/);
+    expect(onFallbackPopup).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
+    expect(onVerified).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'shopper-inline', first_name: 'Matheus' }),
+      opaqueToken,
+    );
+    expect(readOpaqueShopperToken()).toBe(opaqueToken);
+  });
+
+  it('falls back to popup when googleClientId is missing or FedCM is not displayed/skipped', async () => {
+    const onFallbackMissing = vi.fn();
+    const outcomeMissing = await attemptGoogleFedCmSignIn({
+      googleClientId: null,
+      shopDomain: 'arrascaneta-2.myshopify.com',
+      publicId: 'wgt_pub_123',
+      deviceId: 'dev_1',
+      platform: 'shopify',
+      consents: [],
+      onVerified: vi.fn(),
+      onFallbackPopup: onFallbackMissing,
+    });
+    expect(outcomeMissing).toBe('fallback');
+    expect(onFallbackMissing).toHaveBeenCalledTimes(1);
+
+    const onFallbackBlocked = vi.fn();
+    await attemptGoogleFedCmSignIn({
+      googleClientId: '123456-abc.apps.googleusercontent.com',
+      shopDomain: 'arrascaneta-2.myshopify.com',
+      publicId: 'wgt_pub_123',
+      deviceId: 'dev_1',
+      platform: 'shopify',
+      consents: [],
+      onVerified: vi.fn(),
+      onFallbackPopup: onFallbackBlocked,
+      loadGsi: async () => ({
+        initialize: vi.fn(),
+        prompt: (listener) => {
+          listener?.({
+            isNotDisplayed: () => true,
+            isSkippedMoment: () => false,
+            isDismissedMoment: () => false,
+          });
+        },
+      }),
+    });
+    expect(onFallbackBlocked).toHaveBeenCalledTimes(1);
+
+    const onFallbackSkipped = vi.fn();
+    await attemptGoogleFedCmSignIn({
+      googleClientId: '123456-abc.apps.googleusercontent.com',
+      shopDomain: 'arrascaneta-2.myshopify.com',
+      publicId: 'wgt_pub_123',
+      deviceId: 'dev_1',
+      platform: 'shopify',
+      consents: [],
+      onVerified: vi.fn(),
+      onFallbackPopup: onFallbackSkipped,
+      loadGsi: async () => ({
+        initialize: vi.fn(),
+        prompt: (listener) => {
+          listener?.({
+            isNotDisplayed: () => false,
+            isSkippedMoment: () => true,
+            isDismissedMoment: () => false,
+          });
+        },
+      }),
+    });
+    expect(onFallbackSkipped).toHaveBeenCalledTimes(1);
+  });
+
+  it('calls onCancelled without opening popup when user explicitly dismisses the inline prompt', async () => {
+    const onFallbackPopup = vi.fn();
+    const onCancelled = vi.fn();
+    await attemptGoogleFedCmSignIn({
+      googleClientId: '123456-abc.apps.googleusercontent.com',
+      shopDomain: 'arrascaneta-2.myshopify.com',
+      publicId: 'wgt_pub_123',
+      deviceId: 'dev_1',
+      platform: 'shopify',
+      consents: [],
+      onVerified: vi.fn(),
+      onFallbackPopup,
+      onCancelled,
+      loadGsi: async () => ({
+        initialize: vi.fn(),
+        prompt: (listener) => {
+          listener?.({
+            isNotDisplayed: () => false,
+            isSkippedMoment: () => false,
+            isDismissedMoment: () => true,
+            getDismissedReason: () => 'cancel_called',
+          });
+        },
+      }),
+    });
+    expect(onFallbackPopup).not.toHaveBeenCalled();
+    expect(onCancelled).toHaveBeenCalledTimes(1);
   });
 });

@@ -96,4 +96,19 @@ assert.match(fnSrc, /rate_limit_exceeded/);
 assert.match(fnSrc, /generateOpaqueSessionToken/);
 assert.doesNotMatch(fnSrc, /access_token:\s*verifyData\.session/);
 
+// 7. Google One Tap / FedCM inline OAuth contract checks
+assert.match(fnSrc, /GOOGLE_OAUTH_CLIENT_ID/);
+assert.match(fnSrc, /googleClientId/);
+assert.match(fnSrc, /action === "oauth-id-token"/);
+assert.match(fnSrc, /signInWithIdToken/);
+assert.match(fnSrc, /extractGoogleShopperFirstName/);
+assert.match(fnSrc, /upsertVerifiedShopperAndCreateSession/);
+assert.doesNotMatch(fnSrc, /signInData.session.access_token/);
+
+const widgetLoaderSrc = fs.readFileSync(
+  new URL('../extensions/omafit-theme/assets/omafit-widget.js', import.meta.url),
+  'utf8'
+);
+assert.match(widgetLoaderSrc, /identity-credentials-get/);
+
 console.log('pr-b-shopper-account.test.mjs: OK');

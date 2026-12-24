@@ -1052,6 +1052,84 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ ok: true, consents });
     }
 
+    // 6b. UPDATE PHONE (authenticated shopper adds/updates WhatsApp after Google/Apple login)
+    if (action === "update-phone") {
+      const opaqueToken = extractOpaqueToken(req, body);
+      const session = await resolveOpaqueSession(supabase, opaqueToken);
+      if (!session) {
+        return jsonResponse({ error: "unauthorized" }, 401);
+      }
+
+      const normalizedPhone = body.phone_e164
+        ? normalizePhoneE164(String(body.phone_e164))
+        : null;
+      if (!normalizedPhone) {
+        return jsonResponse({ error: "invalid_phone" }, 400);
+      }
+
+      const nowIso = new Date().toISOString();
+      const phoneEncrypted = await encryptPhoneE164(normalizedPhone);
+      const phoneMasked = maskPhoneE164(normalizedPhone);
+
+      const { data: shopper, error: updErr } = await supabase
+        .from("shoppers")
+        .update({
+          phone_e164_encrypted: phoneEncrypted,
+          phone_masked: phoneMasked,
+          updated_at: nowIso,
+        })
+        .eq("id", session.shopperId)
+        .is("deleted_at", null)
+        .select("id, email, phone_masked, locale, email_verified_at")
+        .maybeSingle();
+
+      if (updErr || !shopper) {
+        return jsonResponse({ error: "shopper_not_found" }, 404);
+      }
+
+      const shopDomain = normalizeShopDomain(body.shop_domain || session.shopDomain);
+      const platform = String(body.platform || "shopify");
+      const updateConsents: ConsentInput[] = Array.isArray(body.consents)
+        ? [...(body.consents as ConsentInput[])]
+        : [];
+      if (!updateConsents.some((c) => c?.scope === "merchant_reengagement_whatsapp")) {
+        updateConsents.push({
+          scope: "merchant_reengagement_whatsapp",
+          status: "granted",
+          consent_version: "v1",
+          shop_domain: shopDomain,
+          platform,
+          source: "widget",
+        });
+      }
+
+      await appendConsents(supabase, {
+        shopperId: session.shopperId,
+        consents: updateConsents,
+        defaultShopDomain: shopDomain,
+        defaultPlatform: platform,
+        defaultSource: "widget",
+        ipHash,
+        uaHash,
+      });
+
+      const consents = await listDerivedConsents(supabase, session.shopperId);
+      return jsonResponse(
+        {
+          ok: true,
+          shopper: {
+            id: shopper.id,
+            email_masked: maskEmail(shopper.email),
+            phone_masked: shopper.phone_masked,
+            locale: shopper.locale,
+            verified: Boolean(shopper.email_verified_at),
+          },
+          consents,
+        },
+        200
+      );
+    }
+
     // 7. LOGOUT
     if (action === "logout") {
       const opaqueToken = extractOpaqueToken(req, body);

@@ -146,6 +146,7 @@ export async function loadStoreWhatsappStatus({
   const envCfg = getMetaEmbeddedSignupEnv();
   const empty = {
     connected: false,
+    missingWabaId: false,
     displayPhone: null,
     wabaId: null,
     phoneNumberId: null,
@@ -173,8 +174,12 @@ export async function loadStoreWhatsappStatus({
     if (!conn) {
       return { ...empty, templateStatus };
     }
+    const hasWabaId = Boolean(String(conn.waba_id || "").trim());
+    const hasPhoneId = Boolean(String(conn.phone_number_id || "").trim());
+    const hasToken = Boolean(String(conn.access_token || "").trim());
     return {
-      connected: true,
+      connected: hasWabaId && hasPhoneId && hasToken,
+      missingWabaId: hasPhoneId && hasToken && !hasWabaId,
       displayPhone: conn.display_phone || null,
       wabaId: conn.waba_id || null,
       phoneNumberId: conn.phone_number_id || null,

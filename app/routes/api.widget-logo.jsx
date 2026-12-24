@@ -5,6 +5,11 @@
 import { authenticate } from "../shopify.server";
 import { storageUpload } from "../ar-eyewear.server.js";
 import { getSupabaseConfig, hasServiceRoleKey } from "../supabase-rest.server.js";
+import {
+  InvalidWidgetImageError,
+  optimizeWidgetUploadImage,
+  WIDGET_UPLOAD_CACHE_CONTROL,
+} from "../widget-image-optimizer.server.js";
 
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -41,7 +46,7 @@ export async function action({ request }) {
 
     const form = await request.formData();
     const file = form.get("file");
-    const kind = String(form.get("kind") || "logo");
+    const kind = String(form.get("kind") || "logo") === "hero" ? "hero" : "logo";
     if (!file || typeof file.arrayBuffer !== "function") {
       return Response.json({ error: "file_required" }, { status: 400 });
     }
@@ -53,10 +58,22 @@ export async function action({ request }) {
     if (bytes.byteLength <= 0 || bytes.byteLength > MAX_BYTES) {
       return Response.json({ error: "file_too_large" }, { status: 400 });
     }
-    const extension = type === "image/jpeg" ? "jpg" : type.split("/")[1] || "png";
+
+    let optimized;
+    try {
+      optimized = await optimizeWidgetUploadImage(bytes, { kind, contentType: type });
+    } catch (err) {
+      if (err instanceof InvalidWidgetImageError) {
+        return Response.json({ error: "invalid_image" }, { status: 400 });
+      }
+      throw err;
+    }
+
     const prefix = kind === "hero" ? "hero-bg-" : "";
-    const path = `widget-logos/${shop}/${prefix}${crypto.randomUUID()}.${extension}`;
-    await storageUpload(BUCKET, path, bytes, type);
+    const path = `widget-logos/${shop}/${prefix}${crypto.randomUUID()}.${optimized.extension}`;
+    await storageUpload(BUCKET, path, optimized.buffer, optimized.contentType, {
+      cacheControl: WIDGET_UPLOAD_CACHE_CONTROL,
+    });
     return Response.json({ ok: true, publicUrl: publicObjectUrl(path) });
   } catch (error) {
     if (error instanceof Response) {

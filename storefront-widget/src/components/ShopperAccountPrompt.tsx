@@ -286,9 +286,12 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
       }
       const next = pendingSocialWhatsapp;
       setPendingSocialWhatsapp(null);
-      const updatedShopper = res.data?.phone_masked
-        ? { ...next.shopper, phone_masked: res.data.phone_masked }
-        : next.shopper;
+      const updatedPhoneMasked = res.data?.shopper?.phone_masked ?? res.data?.phone_masked ?? null;
+      const updatedShopper = res.data?.shopper
+        ? { ...next.shopper, ...res.data.shopper }
+        : updatedPhoneMasked
+          ? { ...next.shopper, phone_masked: updatedPhoneMasked }
+          : next.shopper;
       onVerified(updatedShopper, next.token);
     };
 

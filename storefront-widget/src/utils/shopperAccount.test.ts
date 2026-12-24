@@ -768,7 +768,7 @@ describe('shouldPromptWhatsappAfterSocialLogin & updateShopperPhoneAsync', () =>
 
   it('calls shopper-account action update-phone with session_token and phone_e164', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(JSON.stringify({ ok: true, phone_masked: '+55*******99' }), {
+      new Response(JSON.stringify({ ok: true, shopper: { id: 'sh_1', email_masked: 'm***@omafit.co', phone_masked: '+55*******99' } }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       }),
@@ -791,7 +791,7 @@ describe('shouldPromptWhatsappAfterSocialLogin & updateShopperPhoneAsync', () =>
     });
 
     expect(res.ok).toBe(true);
-    expect(res.data?.phone_masked).toBe('+55*******99');
+    expect(res.data?.shopper?.phone_masked).toBe('+55*******99');
     const body = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body || '{}'));
     expect(body.action).toBe('update-phone');
     expect(body.session_token).toBe('omf_ses_test_token');

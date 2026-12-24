@@ -861,7 +861,7 @@
       "settingsTitle": "Reengagement settings",
       "settingsEnabled": "Enable abandonment recovery for this store",
       "windowLabel": "Abandonment window",
-      "window1h": "1 hour (default)",
+      "window1h": "1 hour",
       "window24h": "24 hours",
       "window72h": "72 hours",
       "couponLabel": "Coupon (optional)",
@@ -939,7 +939,12 @@
       "waConnectCancelled": "Meta connection cancelled.",
       "waConnectError": "Could not connect WhatsApp Business.",
       "waTemplateSyncError": "Could not create/sync the template.",
-      "waManageConnection": "Manage connection"
+      "waManageConnection": "Manage connection",
+      "window5m": "5 minutes",
+      "window15m": "15 minutes",
+      "window30m": "30 minutes",
+      "window2h": "2 hours",
+      "window6h": "6 hours"
     }
   },
   "tutorial": {

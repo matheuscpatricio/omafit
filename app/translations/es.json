@@ -859,7 +859,7 @@
       "settingsTitle": "Configuración de reenganche",
       "settingsEnabled": "Habilitar recuperación de abandonos en esta tienda",
       "windowLabel": "Ventana de abandono",
-      "window1h": "1 hora (predeterminado)",
+      "window1h": "1 hora",
       "window24h": "24 horas",
       "window72h": "72 horas",
       "couponLabel": "Cupón (opcional)",
@@ -937,7 +937,12 @@
       "waConnectCancelled": "Conexión con Meta cancelada.",
       "waConnectError": "No se pudo conectar WhatsApp Business.",
       "waTemplateSyncError": "No se pudo crear/sincronizar la plantilla.",
-      "waManageConnection": "Gestionar conexión"
+      "waManageConnection": "Gestionar conexión",
+      "window5m": "5 minutos",
+      "window15m": "15 minutos",
+      "window30m": "30 minutos",
+      "window2h": "2 horas",
+      "window6h": "6 horas"
     }
   },
   "tutorial": {

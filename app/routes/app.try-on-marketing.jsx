@@ -114,9 +114,11 @@ export const action = async ({ request }) => {
 
   try {
     if (intent === "save_reengagement") {
+      const abandonmentWindowMinutes = Number(form.get("abandonmentWindowMinutes") || 60);
       const result = await saveReengagementSettings(session.shop, {
         enabled: String(form.get("reengagementEnabled") || "") === "1",
-        abandonmentWindowHours: Number(form.get("abandonmentWindowHours") || 1),
+        abandonmentWindowMinutes,
+        abandonmentWindowHours: Math.max(1, Math.round(abandonmentWindowMinutes / 60)),
         couponCode: String(form.get("couponCode") || ""),
         emailSubject: String(form.get("emailSubject") || ""),
         emailMessage: String(form.get("emailMessage") || ""),
@@ -248,7 +250,12 @@ export default function TryOnMarketingPage() {
   const reeng = data.reengagement;
   const reengSettings = reeng?.settings || {};
   const [reengEnabled, setReengEnabled] = useState(Boolean(reengSettings.enabled));
-  const [windowHours, setWindowHours] = useState(String(reengSettings.abandonmentWindowHours || 1));
+  const initialWindowMinutes = Number(
+    reengSettings.abandonmentWindowMinutes ??
+      reengSettings.abandonment_window_minutes ??
+      (reengSettings.abandonmentWindowHours ? Number(reengSettings.abandonmentWindowHours) * 60 : 60),
+  );
+  const [windowMinutes, setWindowMinutes] = useState(String(Number.isFinite(initialWindowMinutes) && initialWindowMinutes > 0 ? initialWindowMinutes : 60));
   const [couponCode, setCouponCode] = useState(reengSettings.couponCode || "");
   const [emailSubject, setEmailSubject] = useState(reengSettings.emailSubject || "");
   const [emailMessage, setEmailMessage] = useState(reengSettings.emailMessage || "");
@@ -373,7 +380,8 @@ export default function TryOnMarketingPage() {
     const form = new FormData();
     form.set("intent", "save_reengagement");
     form.set("reengagementEnabled", reengEnabled ? "1" : "0");
-    form.set("abandonmentWindowHours", windowHours);
+    form.set("abandonmentWindowMinutes", windowMinutes);
+    form.set("abandonmentWindowHours", String(Math.max(1, Math.round(Number(windowMinutes || 60) / 60))));
     form.set("couponCode", couponCode);
     form.set("emailSubject", emailSubject);
     form.set("emailMessage", emailMessage);
@@ -757,12 +765,16 @@ export default function TryOnMarketingPage() {
                         <Select
                           label={t("tryOnMarketing.reengagement.windowLabel")}
                           options={[
-                            { label: t("tryOnMarketing.reengagement.window1h"), value: "1" },
-                            { label: t("tryOnMarketing.reengagement.window24h"), value: "24" },
-                            { label: t("tryOnMarketing.reengagement.window72h"), value: "72" },
+                            { label: t("tryOnMarketing.reengagement.window5m"), value: "5" },
+                            { label: t("tryOnMarketing.reengagement.window15m"), value: "15" },
+                            { label: t("tryOnMarketing.reengagement.window30m"), value: "30" },
+                            { label: t("tryOnMarketing.reengagement.window1h"), value: "60" },
+                            { label: t("tryOnMarketing.reengagement.window2h"), value: "120" },
+                            { label: t("tryOnMarketing.reengagement.window6h"), value: "360" },
+                            { label: t("tryOnMarketing.reengagement.window24h"), value: "1440" },
                           ]}
-                          value={windowHours}
-                          onChange={setWindowHours}
+                          value={windowMinutes}
+                          onChange={setWindowMinutes}
                         />
                       </div>
                       <div style={{ minWidth: 180 }}>

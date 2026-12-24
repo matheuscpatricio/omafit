@@ -4884,7 +4884,7 @@ const handleSubmit = async (
       }${heroChromeActive ? ' omafit-tryon-hero' : ''}`}
       onContextMenu={(e) => e.preventDefault()}
       initial={false}
-      animate={{ opacity: 1, y: 0 }}
+      animate={{ opacity: 1 }}
       transition={{ duration: 0.52, ease: [0.22, 1, 0.36, 1] }}
     >
       <style>{`

@@ -8,6 +8,9 @@ import {
 } from "./utils/meta-whatsapp-recovery.server.js";
 import {
   ALLOWED_WINDOW_HOURS,
+  ALLOWED_WINDOW_MINUTES,
+  normalizeAbandonmentWindowMinutes,
+  toLegacyAbandonmentWindowHours,
   DEFAULT_REENGAGEMENT_SETTINGS,
   normalizeShopDomain,
   normalizeEmail,
@@ -31,6 +34,9 @@ import {
 
 export {
   ALLOWED_WINDOW_HOURS,
+  ALLOWED_WINDOW_MINUTES,
+  normalizeAbandonmentWindowMinutes,
+  toLegacyAbandonmentWindowHours,
   DEFAULT_REENGAGEMENT_SETTINGS,
   normalizeShopDomain,
   normalizeEmail,
@@ -98,12 +104,17 @@ function isMissingTable(response, body) {
 
 function toSettingsView(row) {
   if (!row) return { ...DEFAULT_REENGAGEMENT_SETTINGS };
+  const windowMinutes = normalizeAbandonmentWindowMinutes(
+    row.abandonment_window_minutes,
+    row.abandonment_window_hours,
+  );
   const windowHours = ALLOWED_WINDOW_HOURS.includes(Number(row.abandonment_window_hours))
     ? Number(row.abandonment_window_hours)
-    : 24;
+    : toLegacyAbandonmentWindowHours(windowMinutes);
   return {
     enabled: Boolean(row.enabled),
     abandonmentWindowHours: windowHours,
+    abandonmentWindowMinutes: windowMinutes,
     couponCode: String(row.coupon_code || ""),
     emailSubject: String(row.email_subject || DEFAULT_REENGAGEMENT_SETTINGS.emailSubject),
     emailMessage: String(row.email_message || DEFAULT_REENGAGEMENT_SETTINGS.emailMessage),
@@ -135,8 +146,11 @@ export async function getReengagementSettings(shopDomain) {
 
 export async function saveReengagementSettings(shopDomain, input = {}) {
   const shop = normalizeShopDomain(shopDomain);
-  const windowRaw = Number(input.abandonmentWindowHours);
-  const abandonmentWindowHours = ALLOWED_WINDOW_HOURS.includes(windowRaw) ? windowRaw : 24;
+  const abandonmentWindowMinutes = normalizeAbandonmentWindowMinutes(
+    input.abandonmentWindowMinutes,
+    input.abandonmentWindowHours,
+  );
+  const abandonmentWindowHours = toLegacyAbandonmentWindowHours(abandonmentWindowMinutes);
   const maxPer7d = Math.min(3, Math.max(1, Number(input.maxPer7d || 1)));
   const maxPer30d = Math.min(10, Math.max(maxPer7d, Number(input.maxPer30d || 3)));
 
@@ -144,6 +158,7 @@ export async function saveReengagementSettings(shopDomain, input = {}) {
     shop_domain: shop,
     enabled: Boolean(input.enabled),
     abandonment_window_hours: abandonmentWindowHours,
+    abandonment_window_minutes: abandonmentWindowMinutes,
     coupon_code: String(input.couponCode || "").trim().slice(0, 64) || null,
     email_subject: String(input.emailSubject || DEFAULT_REENGAGEMENT_SETTINGS.emailSubject).trim().slice(0, 180),
     email_message: String(input.emailMessage || DEFAULT_REENGAGEMENT_SETTINGS.emailMessage).trim().slice(0, 2000),
@@ -164,8 +179,12 @@ export async function saveReengagementSettings(shopDomain, input = {}) {
   if (!response.ok) {
     const firstBody = await readBody(response.clone ? response.clone() : response);
     const errText = typeof firstBody === "string" ? firstBody : JSON.stringify(firstBody || "");
-    if (errText.includes("whatsapp_auto_enabled")) {
-      const { whatsapp_auto_enabled: _drop, ...fallbackRow } = row;
+    if (errText.includes("whatsapp_auto_enabled") || errText.includes("abandonment_window_minutes")) {
+      const {
+        whatsapp_auto_enabled: _dropAuto,
+        abandonment_window_minutes: _dropMins,
+        ...fallbackRow
+      } = row;
       response = await sb(`/rest/v1/reengagement_settings?on_conflict=shop_domain`, {
         method: "POST",
         prefer: "resolution=merge-duplicates,return=representation",
@@ -188,10 +207,16 @@ export async function saveReengagementSettings(shopDomain, input = {}) {
  * Materializes recent completed try-ons with shopper contacts past the abandonment window into `abandoned_tryons`.
  * Insert-only on conflict so existing recovered/unsubscribed statuses are never overwritten.
  */
-export async function syncAbandonedTryonsForShop(shopDomain, windowHours = DEFAULT_REENGAGEMENT_SETTINGS.abandonmentWindowHours) {
+export async function syncAbandonedTryonsForShop(
+  shopDomain,
+  windowInput = { windowMinutes: DEFAULT_REENGAGEMENT_SETTINGS.abandonmentWindowMinutes },
+) {
   const shop = normalizeShopDomain(shopDomain);
-  const effectiveHours = Math.max(1, Number(windowHours || DEFAULT_REENGAGEMENT_SETTINGS.abandonmentWindowHours));
-  const cutoffIso = new Date(Date.now() - effectiveHours * 3600 * 1000).toISOString();
+  const effectiveMinutes =
+    windowInput && typeof windowInput === "object"
+      ? normalizeAbandonmentWindowMinutes(windowInput.windowMinutes, windowInput.windowHours)
+      : Math.max(5, Number(windowInput || DEFAULT_REENGAGEMENT_SETTINGS.abandonmentWindowHours) * 60);
+  const cutoffIso = new Date(Date.now() - effectiveMinutes * 60 * 1000).toISOString();
   const lookbackIso = new Date(Date.now() - 90 * 24 * 3600 * 1000).toISOString();
 
   // Pull existing abandoned_tryons keys for idempotent insert (avoids partial unique index 42P10 on PostgREST upsert)
@@ -454,7 +479,7 @@ export async function getReengagementAdminState(shopDomain, { periodDays = 30, s
 
   // Best-effort sync of newly abandoned try-ons for this shop
   try {
-    await syncAbandonedTryonsForShop(shop, settings.abandonmentWindowHours);
+    await syncAbandonedTryonsForShop(shop, { windowMinutes: settings.abandonmentWindowMinutes });
   } catch (err) {
     console.warn("[reengagement] syncAbandonedTryonsForShop failed:", err?.message || err);
   }
@@ -1202,7 +1227,10 @@ export async function runAutoWhatsappReengagement({
     }
 
     const settings = toSettingsView(row);
-    const cutoffIso = new Date(nowMs - settings.abandonmentWindowHours * 3600 * 1000).toISOString();
+    await syncAbandonedTryonsForShop(shop, {
+      windowMinutes: settings.abandonmentWindowMinutes,
+    }).catch(() => {});
+    const cutoffIso = new Date(nowMs - settings.abandonmentWindowMinutes * 60 * 1000).toISOString();
     const minWindowIso = new Date(nowMs - 14 * 24 * 3600 * 1000).toISOString();
 
     const abRes = await sb(

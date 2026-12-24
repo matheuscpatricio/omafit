@@ -110,3 +110,23 @@ assert.equal(failRes.error, "meta_send_failed");
 assert.ok(failRes.detail.includes("Template paused"));
 
 console.log("test-whatsapp-meta-backend: ALL PASSED");
+
+// 7. Minute-level abandonment window normalization & legacy fallback
+import {
+  ALLOWED_WINDOW_MINUTES,
+  normalizeAbandonmentWindowMinutes,
+  toLegacyAbandonmentWindowHours,
+} from "../app/reengagement-utils.js";
+
+assert.deepEqual(ALLOWED_WINDOW_MINUTES, [5, 15, 30, 60, 120, 360, 1440]);
+assert.equal(normalizeAbandonmentWindowMinutes(5, 1), 5);
+assert.equal(normalizeAbandonmentWindowMinutes(15, 24), 15);
+assert.equal(normalizeAbandonmentWindowMinutes(30, null), 30);
+assert.equal(normalizeAbandonmentWindowMinutes(null, 1), 60);
+assert.equal(normalizeAbandonmentWindowMinutes(null, 24), 1440);
+assert.equal(normalizeAbandonmentWindowMinutes(null, 72), 1440);
+assert.equal(normalizeAbandonmentWindowMinutes(undefined, undefined), 60);
+assert.equal(toLegacyAbandonmentWindowHours(5), 1);
+assert.equal(toLegacyAbandonmentWindowHours(360), 1);
+assert.equal(toLegacyAbandonmentWindowHours(1440), 24);
+console.log("test-whatsapp-meta-backend (window minutes): ALL PASSED");

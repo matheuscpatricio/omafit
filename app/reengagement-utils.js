@@ -1,8 +1,28 @@
 export const ALLOWED_WINDOW_HOURS = [1, 24, 72];
+export const ALLOWED_WINDOW_MINUTES = [5, 15, 30, 60, 120, 360, 1440];
+
+export function normalizeAbandonmentWindowMinutes(minutesInput, legacyHoursInput) {
+  const mins = Number(minutesInput);
+  if (ALLOWED_WINDOW_MINUTES.includes(mins)) return mins;
+  const hrs = Number(legacyHoursInput);
+  if (Number.isFinite(hrs) && hrs > 0) {
+    const derived = Math.round(hrs * 60);
+    if (ALLOWED_WINDOW_MINUTES.includes(derived)) return derived;
+    if (derived >= 1440) return 1440;
+  }
+  return 60;
+}
+
+export function toLegacyAbandonmentWindowHours(minutes) {
+  const mins = normalizeAbandonmentWindowMinutes(minutes);
+  return mins >= 1440 ? 24 : 1;
+}
 
 export const DEFAULT_REENGAGEMENT_SETTINGS = Object.freeze({
   enabled: false,
+  whatsappAutoEnabled: false,
   abandonmentWindowHours: 1,
+  abandonmentWindowMinutes: 60,
   couponCode: "",
   emailSubject: "Você provou {{produto}} — seu tamanho {{tamanho}} está esperando",
   emailMessage:

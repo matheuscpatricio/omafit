@@ -946,7 +946,13 @@
       "captureEmailEnabledLabel": "Capturar correo en el probador",
       "captureEmailEnabledHelp": "Muestra inicio de sesión con Google/Apple y campo de correo en el probador virtual. Desactívalo si no deseas pedir correo.",
       "captureWhatsappEnabledLabel": "Capturar WhatsApp en el probador",
-      "captureWhatsappEnabledHelp": "Muestra el campo de WhatsApp en el probador virtual para recuperar ventas por mensaje. Si correo y WhatsApp están desactivados, el resultado abre directo."
+      "captureWhatsappEnabledHelp": "Muestra el campo de WhatsApp en el probador virtual para recuperar ventas por mensaje. Si correo y WhatsApp están desactivados, el resultado abre directo.",
+      "waMissingWabaBadge": "Conexión incompleta (falta WABA ID)",
+      "waMissingWabaBanner": "Tu conexión actual no tiene el WhatsApp Business Account ID (WABA ID). Abre Configuración manual de credenciales abajo y completa el WABA ID para crear y sincronizar plantillas.",
+      "waMissingWabaError": "Falta el WhatsApp Business Account ID (WABA ID) en la conexión. Completa el campo WABA ID en Configuración manual de credenciales y guarda nuevamente.",
+      "waDisconnectButton": "Desconectar",
+      "waDisconnectSuccess": "Conexión de WhatsApp Business eliminada.",
+      "waDisconnectError": "No se pudo eliminar la conexión de WhatsApp Business."
     }
   },
   "tutorial": {

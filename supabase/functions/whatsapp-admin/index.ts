@@ -152,6 +152,19 @@ Deno.serve(async (req: Request) => {
   const segments = path.split("/").filter(Boolean);
 
   try {
+    if (
+      (req.method === "DELETE" && segments[0] === "connection") ||
+      (req.method === "POST" && segments[0] === "disconnect")
+    ) {
+      const { error: delErr } = await supabase
+        .from("shop_whatsapp_connections")
+        .delete()
+        .eq("store_platform", store.store_platform)
+        .eq("store_key", store.store_key);
+      if (delErr) return json({ error: delErr.message }, 500);
+      return json({ ok: true, ...buildConnectionPayload(null, "not_created") });
+    }
+
     if (req.method === "GET" && segments[0] === "connection") {
       const [{ data }, tplInfo] = await Promise.all([
         storeScope(supabase, store).maybeSingle(),
@@ -249,10 +262,25 @@ Deno.serve(async (req: Request) => {
       const phoneNumberId = String(body.phone_number_id || "").trim();
       const accessTokenPlain = String(body.access_token || "").trim();
       const accessToken = await encryptAccessToken(accessTokenPlain);
-      const wabaId = body.waba_id ? String(body.waba_id).trim() : null;
-      const displayPhone = body.display_phone ? String(body.display_phone).trim() : null;
+      let wabaId = body.waba_id ? String(body.waba_id).trim() : null;
+      let displayPhone = body.display_phone ? String(body.display_phone).trim() : null;
       if (!phoneNumberId || !accessTokenPlain) {
         return json({ error: "phone_number_id and access_token are required" }, 400);
+      }
+      if ((!wabaId || !displayPhone) && META_APP_ID && META_APP_SECRET) {
+        try {
+          const resolved = await resolveEmbeddedSignupIds({
+            accessToken: accessTokenPlain,
+            appId: META_APP_ID,
+            appSecret: META_APP_SECRET,
+            wabaId,
+            phoneNumberId,
+          });
+          if (!wabaId && resolved.wabaId) wabaId = resolved.wabaId;
+          if (!displayPhone && resolved.displayPhone) displayPhone = resolved.displayPhone;
+        } catch (resolveErr) {
+          console.warn("[whatsapp-admin] connect auto-resolve skipped", resolveErr);
+        }
       }
       const now = new Date().toISOString();
       const { data, error } = await supabase
@@ -298,6 +326,33 @@ Deno.serve(async (req: Request) => {
     if (req.method === "POST" && segments[0] === "templates" && segments[1] === "sync") {
       const { data: conn } = await storeScope(supabase, store).maybeSingle();
       const connDecrypted = await decryptWhatsappConnectionRow(conn);
+      if (connDecrypted?.access_token && !connDecrypted.waba_id && META_APP_ID && META_APP_SECRET) {
+        try {
+          const resolved = await resolveEmbeddedSignupIds({
+            accessToken: connDecrypted.access_token,
+            appId: META_APP_ID,
+            appSecret: META_APP_SECRET,
+            wabaId: null,
+            phoneNumberId: connDecrypted.phone_number_id || null,
+          });
+          if (resolved.wabaId) {
+            connDecrypted.waba_id = resolved.wabaId;
+            await supabase
+              .from("shop_whatsapp_connections")
+              .update({
+                waba_id: resolved.wabaId,
+                ...(resolved.displayPhone && !connDecrypted.display_phone
+                  ? { display_phone: resolved.displayPhone }
+                  : {}),
+                updated_at: new Date().toISOString(),
+              })
+              .eq("store_platform", store.store_platform)
+              .eq("store_key", store.store_key);
+          }
+        } catch (resolveErr) {
+          console.warn("[whatsapp-admin] template sync waba auto-resolve failed", resolveErr);
+        }
+      }
       if (!connDecrypted?.waba_id || !connDecrypted.access_token) {
         const missingWaba = Boolean(connDecrypted?.phone_number_id && connDecrypted?.access_token && !connDecrypted?.waba_id);
         return json(
@@ -345,6 +400,33 @@ Deno.serve(async (req: Request) => {
     if (req.method === "POST" && segments[0] === "templates" && segments[1] === "recovery" && (segments.length === 2 || segments[2] === "sync")) {
       const { data: conn } = await storeScope(supabase, store).maybeSingle();
       const connDecrypted = await decryptWhatsappConnectionRow(conn);
+      if (connDecrypted?.access_token && !connDecrypted.waba_id && META_APP_ID && META_APP_SECRET) {
+        try {
+          const resolved = await resolveEmbeddedSignupIds({
+            accessToken: connDecrypted.access_token,
+            appId: META_APP_ID,
+            appSecret: META_APP_SECRET,
+            wabaId: null,
+            phoneNumberId: connDecrypted.phone_number_id || null,
+          });
+          if (resolved.wabaId) {
+            connDecrypted.waba_id = resolved.wabaId;
+            await supabase
+              .from("shop_whatsapp_connections")
+              .update({
+                waba_id: resolved.wabaId,
+                ...(resolved.displayPhone && !connDecrypted.display_phone
+                  ? { display_phone: resolved.displayPhone }
+                  : {}),
+                updated_at: new Date().toISOString(),
+              })
+              .eq("store_platform", store.store_platform)
+              .eq("store_key", store.store_key);
+          }
+        } catch (resolveErr) {
+          console.warn("[whatsapp-admin] template sync waba auto-resolve failed", resolveErr);
+        }
+      }
       if (!connDecrypted?.waba_id || !connDecrypted.access_token) {
         const missingWaba = Boolean(connDecrypted?.phone_number_id && connDecrypted?.access_token && !connDecrypted?.waba_id);
         return json(

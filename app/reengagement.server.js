@@ -120,6 +120,8 @@ function toSettingsView(row) {
     emailMessage: String(row.email_message || DEFAULT_REENGAGEMENT_SETTINGS.emailMessage),
     whatsappMessage: String(row.whatsapp_message || DEFAULT_REENGAGEMENT_SETTINGS.whatsappMessage),
     whatsappAutoEnabled: Boolean(row.whatsapp_auto_enabled ?? false),
+    captureEmailEnabled: row.capture_email_enabled !== false,
+    captureWhatsappEnabled: row.capture_whatsapp_enabled !== false,
     maxPer7d: Math.min(3, Math.max(1, Number(row.max_per_7d ?? 1))),
     maxPer30d: Math.min(10, Math.max(1, Number(row.max_per_30d ?? 3))),
   };
@@ -166,6 +168,8 @@ export async function saveReengagementSettings(shopDomain, input = {}) {
       .trim()
       .slice(0, 1000),
     whatsapp_auto_enabled: Boolean(input.whatsappAutoEnabled),
+    capture_email_enabled: input.captureEmailEnabled !== false,
+    capture_whatsapp_enabled: input.captureWhatsappEnabled !== false,
     max_per_7d: maxPer7d,
     max_per_30d: maxPer30d,
     updated_at: new Date().toISOString(),
@@ -179,10 +183,17 @@ export async function saveReengagementSettings(shopDomain, input = {}) {
   if (!response.ok) {
     const firstBody = await readBody(response.clone ? response.clone() : response);
     const errText = typeof firstBody === "string" ? firstBody : JSON.stringify(firstBody || "");
-    if (errText.includes("whatsapp_auto_enabled") || errText.includes("abandonment_window_minutes")) {
+    if (
+      errText.includes("whatsapp_auto_enabled") ||
+      errText.includes("abandonment_window_minutes") ||
+      errText.includes("capture_email_enabled") ||
+      errText.includes("capture_whatsapp_enabled")
+    ) {
       const {
         whatsapp_auto_enabled: _dropAuto,
         abandonment_window_minutes: _dropMins,
+        capture_email_enabled: _dropCapEmail,
+        capture_whatsapp_enabled: _dropCapWa,
         ...fallbackRow
       } = row;
       response = await sb(`/rest/v1/reengagement_settings?on_conflict=shop_domain`, {

@@ -54,6 +54,8 @@ export function buildStorefrontConfigValue(input) {
     excludedCollections: normalizeExcludedCollections(input?.excludedCollections),
     billingPlan: input?.stylistModeEnabled ? "growth" : null,
     stylistModeEnabled: !!input?.stylistModeEnabled,
+    captureEmailEnabled: input?.captureEmailEnabled !== false,
+    captureWhatsappEnabled: input?.captureWhatsappEnabled !== false,
     shopDomain: String(input?.shopDomain || "").trim(),
   };
 }

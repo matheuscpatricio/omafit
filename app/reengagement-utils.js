@@ -21,6 +21,8 @@ export function toLegacyAbandonmentWindowHours(minutes) {
 export const DEFAULT_REENGAGEMENT_SETTINGS = Object.freeze({
   enabled: false,
   whatsappAutoEnabled: false,
+  captureEmailEnabled: true,
+  captureWhatsappEnabled: true,
   abandonmentWindowHours: 1,
   abandonmentWindowMinutes: 60,
   couponCode: "",

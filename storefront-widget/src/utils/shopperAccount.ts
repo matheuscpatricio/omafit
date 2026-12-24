@@ -61,6 +61,15 @@ export function getShopperCaptureMode(config: ShopperCaptureConfig): ShopperCapt
   return 'none';
 }
 
+export function shouldPromptWhatsappAfterSocialLogin(params: {
+  captureWhatsappEnabled: boolean;
+  submittedPhoneE164?: string | null;
+  existingPhoneMasked?: string | null;
+}): boolean {
+  const hasExisting = Boolean(String(params.existingPhoneMasked || '').trim());
+  return Boolean(params.captureWhatsappEnabled) && !params.submittedPhoneE164 && !hasExisting;
+}
+
 export interface ShopperAuthProviders {
   google: boolean;
   apple: boolean;
@@ -469,6 +478,37 @@ export async function checkShopperAccountSession(params: {
     },
     { Authorization: `Bearer ${params.sessionToken}` },
   );
+}
+
+export async function updateShopperPhoneAsync(params: {
+  sessionToken: string;
+  shopDomain: string;
+  publicId: string;
+  deviceId: string;
+  phoneE164: string;
+  consents: ShopperConsentInput[];
+  tryonSessionId?: string | null;
+  locale?: string;
+  platform: 'shopify' | 'nuvemshop' | 'vtex' | 'omafit';
+}) {
+  return postShopperAccount<{
+    ok: boolean;
+    status?: string;
+    shopper?: ShopperSessionSummary | null;
+    phone_masked?: string | null;
+    message?: string;
+  }>({
+    action: 'update-phone',
+    session_token: params.sessionToken,
+    shop_domain: params.shopDomain,
+    public_id: params.publicId,
+    device_id: params.deviceId,
+    phone_e164: params.phoneE164,
+    consents: params.consents,
+    locale: params.locale || 'pt-BR',
+    platform: params.platform,
+    ...(params.tryonSessionId ? { tryon_session_id: params.tryonSessionId } : {}),
+  });
 }
 
 export async function saveShopperEmailAsync(params: {

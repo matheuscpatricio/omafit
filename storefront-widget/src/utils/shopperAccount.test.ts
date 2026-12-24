@@ -17,6 +17,8 @@ import {
   formatShopperPhoneInput,
   getShopperCaptureMode,
   resolveShopperCaptureConfig,
+  shouldPromptWhatsappAfterSocialLogin,
+  updateShopperPhoneAsync,
   normalizeShopperEmailInput,
   normalizeShopperPhoneToE164,
   saveShopperEmailAsync,
@@ -744,6 +746,57 @@ describe('resolveShopperCaptureConfig, getShopperCaptureMode & fetchShopperCaptu
     expect(body.email).toBeUndefined();
     expect(body.phone_e164).toBe('+5511999999999');
     expect(body.consents.some((c: any) => c.scope === 'merchant_reengagement_whatsapp')).toBe(true);
+    fetchSpy.mockRestore();
+  });
+});
+
+describe('shouldPromptWhatsappAfterSocialLogin & updateShopperPhoneAsync', () => {
+  it('prompts for WhatsApp after Google/Apple login only when captureWhatsappEnabled is true and shopper has no phone yet', () => {
+    expect(
+      shouldPromptWhatsappAfterSocialLogin({ captureWhatsappEnabled: true, submittedPhoneE164: null, existingPhoneMasked: null }),
+    ).toBe(true);
+    expect(
+      shouldPromptWhatsappAfterSocialLogin({ captureWhatsappEnabled: true, submittedPhoneE164: null, existingPhoneMasked: '+55*******99' }),
+    ).toBe(false);
+    expect(
+      shouldPromptWhatsappAfterSocialLogin({ captureWhatsappEnabled: true, submittedPhoneE164: '+5511999999999', existingPhoneMasked: null }),
+    ).toBe(false);
+    expect(
+      shouldPromptWhatsappAfterSocialLogin({ captureWhatsappEnabled: false, submittedPhoneE164: null, existingPhoneMasked: null }),
+    ).toBe(false);
+  });
+
+  it('calls shopper-account action update-phone with session_token and phone_e164', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: true, shopper: { id: 'sh_1', email_masked: 'm***@omafit.co', phone_masked: '+55*******99' } }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    const res = await updateShopperPhoneAsync({
+      sessionToken: 'omf_ses_test_token',
+      shopDomain: 'test-shop.myshopify.com',
+      publicId: 'wgt_pub_1',
+      deviceId: 'dev_1',
+      phoneE164: '+5511999999999',
+      consents: buildShopperAccountConsents({
+        agenticShareChecked: false,
+        whatsappOptIn: true,
+        shopDomain: 'test-shop.myshopify.com',
+        platform: 'shopify',
+      }),
+      tryonSessionId: 'try_123',
+      platform: 'shopify',
+    });
+
+    expect(res.ok).toBe(true);
+    expect(res.data?.shopper?.phone_masked).toBe('+55*******99');
+    const body = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body || '{}'));
+    expect(body.action).toBe('update-phone');
+    expect(body.session_token).toBe('omf_ses_test_token');
+    expect(body.phone_e164).toBe('+5511999999999');
+    expect(body.tryon_session_id).toBe('try_123');
     fetchSpy.mockRestore();
   });
 });

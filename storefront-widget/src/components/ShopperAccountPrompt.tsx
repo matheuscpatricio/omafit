@@ -11,7 +11,9 @@ import {
   loadGoogleIdentityScript,
   preloadGoogleFedCmBridgeIframe,
   shouldUseGoogleFedCmBridge,
+  formatShopperPhoneInput,
   normalizeShopperEmailInput,
+  normalizeShopperPhoneToE164,
   resolveShopperOpenerOrigin,
   saveShopperEmailAsync,
   writeOpaqueShopperToken,
@@ -43,6 +45,8 @@ const COPY = {
     continueApple: 'Continuar com Apple',
     orEmail: 'ou salve com seu e-mail',
     emailPlaceholder: 'seu@email.com',
+    whatsappPlaceholder: 'WhatsApp (opcional) — ex: (11) 99999-9999',
+    errInvalidWhatsapp: 'Digite um WhatsApp válido com DDD (ex: (11) 99999-9999 ou +55...).',
     agenticLabel:
       'Autorizo a Omafit a compartilhar minhas medidas com agentes de compra que eu usar (compras agênticas). Posso revogar quando quiser.',
     saveEmail: 'Salvar',
@@ -65,6 +69,8 @@ const COPY = {
     continueApple: 'Continue with Apple',
     orEmail: 'or save with email',
     emailPlaceholder: 'you@email.com',
+    whatsappPlaceholder: 'WhatsApp (optional) — e.g. +1 555 123 4567',
+    errInvalidWhatsapp: 'Please enter a valid WhatsApp number with country code (e.g. +1 555 123 4567).',
     agenticLabel:
       'I authorize Omafit to share my measurements with shopping agents I use (agentic shopping). I can revoke this anytime.',
     saveEmail: 'Save',
@@ -87,6 +93,8 @@ const COPY = {
     continueApple: 'Continuar con Apple',
     orEmail: 'o guarda con tu correo',
     emailPlaceholder: 'tu@correo.com',
+    whatsappPlaceholder: 'WhatsApp (opcional) — ej: +34 600 123 456',
+    errInvalidWhatsapp: 'Ingresa un WhatsApp válido con código de país (ej: +34 600 123 456).',
     agenticLabel:
       'Autorizo a Omafit a compartir mis medidas con agentes de compra que yo use (compras agénticas). Puedo revocarlo cuando quiera.',
     saveEmail: 'Guardar',
@@ -123,6 +131,7 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
     googleClientId: null,
   });
   const [email, setEmail] = useState('');
+  const [whatsapp, setWhatsapp] = useState('');
   const agenticShare = false; // Agentic sharing stays off without explicit opt-in
   const [savedEmailMasked, setSavedEmailMasked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -215,6 +224,7 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
     setErrorMsg(null);
     const nonce = generateOAuthNonce();
     pendingOAuthNonceRef.current = nonce;
+    const optionalPhoneE164 = normalizeShopperPhoneToE164(whatsapp, language);
     const url = buildShopperOAuthPopupUrl({
       provider,
       shopDomain,
@@ -226,6 +236,7 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
       tryonSessionId,
       openerOrigin: resolveShopperOpenerOrigin(shopDomain),
       oauthNonce: nonce,
+      phoneE164: optionalPhoneE164,
     });
     const w = 500;
     const h = 640;
@@ -259,8 +270,11 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
       return;
     }
     setBusy(true);
+    const optionalPhoneE164 = normalizeShopperPhoneToE164(whatsapp, language);
     const consents = buildShopperAccountConsents({
       agenticShareChecked: agenticShare,
+      whatsappOptIn: Boolean(optionalPhoneE164),
+      shopDomain,
       platform,
     });
     void attemptGoogleFedCmSignIn({
@@ -271,6 +285,7 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
       platform,
       locale: language === 'en' ? 'en-US' : language === 'es' ? 'es-ES' : 'pt-BR',
       consents,
+      phoneE164: optionalPhoneE164,
       tryonSessionId,
       onVerified: (shopper, token) => {
         setBusy(false);
@@ -300,9 +315,18 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
       return;
     }
 
+    const hasWhatsappInput = whatsapp.trim().length > 0;
+    const phoneE164 = hasWhatsappInput ? normalizeShopperPhoneToE164(whatsapp, language) : null;
+    if (hasWhatsappInput && !phoneE164) {
+      setErrorMsg(c.errInvalidWhatsapp);
+      return;
+    }
+
     setBusy(true);
     const consents = buildShopperAccountConsents({
       agenticShareChecked: agenticShare,
+      whatsappOptIn: Boolean(phoneE164),
+      shopDomain,
       platform,
     });
     const res = await saveShopperEmailAsync({
@@ -310,6 +334,7 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
       publicId,
       deviceId,
       email: normalized,
+      phoneE164,
       consents,
       tryonSessionId,
       locale: language === 'en' ? 'en-US' : language === 'es' ? 'es-ES' : 'pt-BR',
@@ -394,16 +419,27 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
           </div>
         ) : null}
 
-        <form onSubmit={handleSaveEmail} className="space-y-3">
+        <form onSubmit={handleSaveEmail} className="space-y-2.5">
+          <input
+            type="email"
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder={c.emailPlaceholder}
+            disabled={busy}
+            className="omafit-shopper-email-input w-full rounded-2xl border border-black/[0.08] bg-[#F5F5F7] px-3.5 py-2.5 text-sm text-[#1D1D1F] placeholder:text-[#86868B] transition-all duration-200 focus:border-black/25 focus:bg-white focus:outline-none"
+          />
           <div className="flex gap-2">
             <input
-              type="email"
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder={c.emailPlaceholder}
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              value={whatsapp}
+              onChange={(e) => setWhatsapp(formatShopperPhoneInput(e.target.value, language))}
+              placeholder={c.whatsappPlaceholder}
               disabled={busy}
-              className="omafit-shopper-email-input min-w-0 flex-1 rounded-2xl border border-black/[0.08] bg-[#F5F5F7] px-3.5 py-2.5 text-sm text-[#1D1D1F] placeholder:text-[#86868B] transition-all duration-200 focus:border-black/25 focus:bg-white focus:outline-none"
+              data-testid="shopper-whatsapp-input"
+              className="omafit-shopper-whatsapp-input min-w-0 flex-1 rounded-2xl border border-black/[0.08] bg-[#F5F5F7] px-3.5 py-2.5 text-sm text-[#1D1D1F] placeholder:text-[#86868B] transition-all duration-200 focus:border-black/25 focus:bg-white focus:outline-none"
             />
             <button
               type="submit"

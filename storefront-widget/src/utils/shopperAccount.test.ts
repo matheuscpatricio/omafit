@@ -13,7 +13,10 @@ import {
   getShopperOAuthOrigin,
   clearOpaqueShopperToken,
   isOpaqueShopperToken,
+  formatShopperPhoneInput,
   normalizeShopperEmailInput,
+  normalizeShopperPhoneToE164,
+  saveShopperEmailAsync,
   prependShopperFirstNameGreeting,
   readOpaqueShopperToken,
   sanitizeShopperFirstName,
@@ -602,5 +605,73 @@ describe("Google FedCM Railway bridge", () => {
       reason: "not_displayed",
     });
     expect(onFallback2).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("WhatsApp capture & E.164 normalization", () => {
+  it("normalizes Brazilian 10- and 11-digit numbers to +55 in pt", () => {
+    expect(normalizeShopperPhoneToE164("(11) 99999-8888", "pt")).toBe("+5511999998888");
+    expect(normalizeShopperPhoneToE164("7332311234", "pt")).toBe("+557332311234");
+    expect(normalizeShopperPhoneToE164("5511999998888", "pt")).toBe("+5511999998888");
+    expect(normalizeShopperPhoneToE164("+55 11 99999-8888", "pt")).toBe("+5511999998888");
+  });
+
+  it("normalizes international E.164 numbers and rejects ambiguous/short ones", () => {
+    expect(normalizeShopperPhoneToE164("+1 (555) 123-4567", "en")).toBe("+15551234567");
+    expect(normalizeShopperPhoneToE164("0034 600 123 456", "es")).toBe("+34600123456");
+    expect(normalizeShopperPhoneToE164("12345", "pt")).toBeNull();
+    expect(normalizeShopperPhoneToE164("5551234567", "en")).toBeNull();
+    expect(normalizeShopperPhoneToE164("", "pt")).toBeNull();
+  });
+
+  it("formats Brazilian local input with mask and preserves explicit + prefix", () => {
+    expect(formatShopperPhoneInput("11999998888", "pt")).toBe("(11) 99999-8888");
+    expect(formatShopperPhoneInput("1132311234", "pt")).toBe("(11) 3231-1234");
+    expect(formatShopperPhoneInput("+55 11 99999", "pt")).toBe("+55 11 99999");
+  });
+
+  it("adds merchant_reengagement_whatsapp consent when whatsappOptIn is true", () => {
+    const consents = buildShopperAccountConsents({
+      agenticShareChecked: false,
+      whatsappOptIn: true,
+      shopDomain: "loja.myshopify.com",
+      platform: "shopify",
+    });
+    expect(consents.some((c) => c.scope === "merchant_reengagement_whatsapp" && c.status === "granted" && c.shop_domain === "loja.myshopify.com")).toBe(true);
+  });
+
+  it("sends phone_e164 in saveShopperEmailAsync only when provided", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, status: "pending", email_masked: "a***@b.com" }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      await saveShopperEmailAsync({
+        shopDomain: "loja.myshopify.com",
+        publicId: "pub_1",
+        deviceId: "dev_1",
+        email: "alice@example.com",
+        phoneE164: "+5511999998888",
+        consents: [],
+        platform: "shopify",
+      });
+      const bodyWithPhone = JSON.parse(fetchMock.mock.calls[0][1].body);
+      expect(bodyWithPhone.phone_e164).toBe("+5511999998888");
+
+      await saveShopperEmailAsync({
+        shopDomain: "loja.myshopify.com",
+        publicId: "pub_1",
+        deviceId: "dev_1",
+        email: "alice@example.com",
+        consents: [],
+        platform: "shopify",
+      });
+      const bodyWithoutPhone = JSON.parse(fetchMock.mock.calls[1][1].body);
+      expect(bodyWithoutPhone.phone_e164).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -101,7 +101,11 @@
     "excludedCollectionsTitle": "Collections where the widget should NOT appear",
     "excludedCollectionsHelp": "Select collections to hide the Omafit widget on those product pages.",
     "loadingCollections": "Loading collections...",
-    "noCollectionsFound": "No collections found."
+    "noCollectionsFound": "No collections found.",
+    "fontModeLabel": "Widget font",
+    "fontModeHelp": "Choose whether the try-on widget inherits your store font or uses Omafit's modern default font (Plus Jakarta Sans).",
+    "fontModeStore": "Use store font",
+    "fontModeOmafit": "Use Omafit default font (Plus Jakarta Sans)"
   },
   "dashboard": {
     "title": "Omafit Dashboard",

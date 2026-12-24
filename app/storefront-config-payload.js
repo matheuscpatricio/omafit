@@ -50,6 +50,7 @@ export function buildStorefrontConfigValue(input) {
     ctaButtonBorderRadius: Number.isFinite(radius) ? Math.max(0, Math.min(40, Math.round(radius))) : 40,
     tryonLayout,
     tryonLayoutBackgroundImage: String(input?.tryonLayoutBackgroundImage || "").trim(),
+    fontMode: String(input?.fontMode || "").trim().toLowerCase() === "omafit" ? "omafit" : "store",
     excludedCollections: normalizeExcludedCollections(input?.excludedCollections),
     billingPlan: input?.stylistModeEnabled ? "growth" : null,
     stylistModeEnabled: !!input?.stylistModeEnabled,

@@ -26,6 +26,7 @@ function hasHeroAccess(plan) {
 }
 
 const WIDGET_CONFIG_SELECT_VARIANTS = [
+  "id,shop_domain,link_text,store_logo,primary_color,widget_enabled,excluded_collections,admin_locale,embed_position,cta_type,cta_button_border_radius,tryon_layout,tryon_layout_background_image,font_mode,created_at,updated_at",
   "id,shop_domain,link_text,store_logo,primary_color,widget_enabled,excluded_collections,admin_locale,embed_position,cta_type,cta_button_border_radius,tryon_layout,tryon_layout_background_image,created_at,updated_at",
   "id,shop_domain,link_text,store_logo,primary_color,widget_enabled,excluded_collections,admin_locale,embed_position,cta_type,cta_button_border_radius,tryon_layout,created_at,updated_at",
   "id,shop_domain,link_text,store_logo,primary_color,widget_enabled,excluded_collections,admin_locale,embed_position,cta_type,cta_button_border_radius,created_at,updated_at",
@@ -57,6 +58,10 @@ function normalizeLayout(value, heroAllowed) {
   return "default";
 }
 
+function normalizeFontMode(value) {
+  return String(value || "").trim().toLowerCase() === "omafit" ? "omafit" : "store";
+}
+
 function normalizePayload(body, shopDomain, heroAllowed) {
   const radius = Number(body?.cta_button_border_radius);
   const bg = String(body?.tryon_layout_background_image || "").trim();
@@ -73,35 +78,62 @@ function normalizePayload(body, shopDomain, heroAllowed) {
     cta_button_border_radius: Number.isFinite(radius) ? Math.max(0, Math.min(40, Math.round(radius))) : 40,
     tryon_layout: normalizeLayout(body?.tryon_layout, heroAllowed),
     tryon_layout_background_image: bg || null,
+    font_mode: normalizeFontMode(body?.font_mode),
   };
 }
 
 async function updateConfigByShopDomain(shopDomain, payload) {
-  const res = await fetch(
-    `${SUPABASE_URL}/rest/v1/widget_configurations?shop_domain=eq.${encodeURIComponent(shopDomain)}`,
-    {
-      method: "PATCH",
-      headers: supabaseHeaders({ Prefer: "return=representation" }),
-      body: JSON.stringify(payload),
-    },
-  );
+  const run = async (bodyPayload) => {
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/widget_configurations?shop_domain=eq.${encodeURIComponent(shopDomain)}`,
+      {
+        method: "PATCH",
+        headers: supabaseHeaders({ Prefer: "return=representation" }),
+        body: JSON.stringify(bodyPayload),
+      },
+    );
+    return res;
+  };
+  let res = await run(payload);
   if (!res.ok) {
     const body = await res.text().catch(() => "");
-    throw new Error(body || `widget_configurations patch failed (${res.status})`);
+    if (res.status === 400 && body.includes("font_mode") && "font_mode" in payload) {
+      const { font_mode: _ignored, ...fallbackPayload } = payload;
+      res = await run(fallbackPayload);
+      if (!res.ok) {
+        const retryBody = await res.text().catch(() => "");
+        throw new Error(retryBody || `widget_configurations patch failed (${res.status})`);
+      }
+    } else {
+      throw new Error(body || `widget_configurations patch failed (${res.status})`);
+    }
   }
   const rows = await res.json();
   return Array.isArray(rows) ? rows : [];
 }
 
 async function insertConfig(payload) {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/widget_configurations`, {
-    method: "POST",
-    headers: supabaseHeaders({ Prefer: "return=representation" }),
-    body: JSON.stringify(payload),
-  });
+  const run = async (bodyPayload) => {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/widget_configurations`, {
+      method: "POST",
+      headers: supabaseHeaders({ Prefer: "return=representation" }),
+      body: JSON.stringify(bodyPayload),
+    });
+    return res;
+  };
+  let res = await run(payload);
   if (!res.ok) {
     const body = await res.text().catch(() => "");
-    throw new Error(body || `widget_configurations insert failed (${res.status})`);
+    if (res.status === 400 && body.includes("font_mode") && "font_mode" in payload) {
+      const { font_mode: _ignored, ...fallbackPayload } = payload;
+      res = await run(fallbackPayload);
+      if (!res.ok) {
+        const retryBody = await res.text().catch(() => "");
+        throw new Error(retryBody || `widget_configurations insert failed (${res.status})`);
+      }
+    } else {
+      throw new Error(body || `widget_configurations insert failed (${res.status})`);
+    }
   }
   const rows = await res.json();
   return Array.isArray(rows) && rows.length ? rows[0] : null;

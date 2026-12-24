@@ -103,6 +103,7 @@ export async function publishStorefrontConfig({ admin, shopDomain, config }) {
     ctaButtonBorderRadius: config?.cta_button_border_radius,
     tryonLayout: config?.tryon_layout,
     tryonLayoutBackgroundImage: config?.tryon_layout_background_image,
+    fontMode: config?.font_mode,
     excludedCollections: normalizeExcludedCollections(config?.excluded_collections),
     stylistModeEnabled,
     shopDomain,

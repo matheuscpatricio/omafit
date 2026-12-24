@@ -101,7 +101,11 @@
     "excludedCollectionsTitle": "Coleções onde o widget NÃO deve aparecer",
     "excludedCollectionsHelp": "Marque as coleções para ocultar o widget Omafit nessas páginas de produto.",
     "loadingCollections": "Carregando coleções...",
-    "noCollectionsFound": "Nenhuma coleção encontrada."
+    "noCollectionsFound": "Nenhuma coleção encontrada.",
+    "fontModeLabel": "Fonte do widget",
+    "fontModeHelp": "Escolha se o provador usa a fonte da sua loja ou a fonte padrão moderna da Omafit (Plus Jakarta Sans).",
+    "fontModeStore": "Usar fonte da loja",
+    "fontModeOmafit": "Usar fonte padrão Omafit (Plus Jakarta Sans)"
   },
   "dashboard": {
     "title": "Dashboard Omafit",

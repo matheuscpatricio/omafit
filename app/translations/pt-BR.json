@@ -951,7 +951,10 @@
       "captureWhatsappEnabledHelp": "Mostra o campo de WhatsApp no provador virtual para recuperar vendas por mensagem. Se e-mail e WhatsApp estiverem desativados, o resultado abre direto.",
       "waMissingWabaBadge": "Conexão incompleta (falta WABA ID)",
       "waMissingWabaBanner": "Sua conexão atual está sem o WhatsApp Business Account ID (WABA ID). Abra a Configuração manual de credenciais abaixo e preencha o WABA ID para criar e sincronizar templates.",
-      "waMissingWabaError": "Falta o WhatsApp Business Account ID (WABA ID) na conexão. Preencha o campo WABA ID em Configuração manual de credenciais e salve novamente."
+      "waMissingWabaError": "Falta o WhatsApp Business Account ID (WABA ID) na conexão. Preencha o campo WABA ID em Configuração manual de credenciais e salve novamente.",
+      "waDisconnectButton": "Desconectar",
+      "waDisconnectSuccess": "Conexão WhatsApp Business removida.",
+      "waDisconnectError": "Não foi possível remover a conexão WhatsApp Business."
     }
   },
   "tutorial": {

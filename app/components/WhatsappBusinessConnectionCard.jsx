@@ -45,6 +45,7 @@ export function WhatsappBusinessConnectionCard({
   const [connecting, setConnecting] = useState(false);
   const [syncingTemplate, setSyncingTemplate] = useState(false);
   const [savingManual, setSavingManual] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
   const missingWabaId = Boolean(status.connected && !status.wabaId);
   const [manualOpen, setManualOpen] = useState(!compact && ((!status.connected && !status.embeddedSignupReady) || missingWabaId));
   const [phoneNumberId, setPhoneNumberId] = useState(status.phoneNumberId || "");
@@ -152,6 +153,32 @@ export function WhatsappBusinessConnectionCard({
     }
   }
 
+  async function handleDisconnect() {
+    setFeedback(null);
+    setDisconnecting(true);
+    try {
+      const res = await fetch("/api/whatsapp-admin/connection", {
+        method: "DELETE",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data?.error) {
+        throw new Error(data?.error || t("tryOnMarketing.reengagement.waDisconnectError"));
+      }
+      setPhoneNumberId("");
+      setWabaId("");
+      setAccessToken("");
+      setFeedback({ tone: "success", text: t("tryOnMarketing.reengagement.waDisconnectSuccess") });
+      await onStatusRefresh();
+    } catch (err) {
+      setFeedback({
+        tone: "critical",
+        text: String(err?.message || t("tryOnMarketing.reengagement.waDisconnectError")),
+      });
+    } finally {
+      setDisconnecting(false);
+    }
+  }
+
   const canSaveManual = Boolean(phoneNumberId.trim() && accessToken.trim());
 
   return (
@@ -228,6 +255,18 @@ export function WhatsappBusinessConnectionCard({
         >
           {t("tryOnMarketing.reengagement.waManualSetupToggle")}
         </Button>
+
+        {status.connected ? (
+          <Button
+            variant="plain"
+            tone="critical"
+            loading={disconnecting}
+            disabled={loading || connecting || syncingTemplate || savingManual}
+            onClick={handleDisconnect}
+          >
+            {t("tryOnMarketing.reengagement.waDisconnectButton")}
+          </Button>
+        ) : null}
       </InlineStack>
 
       {!loading && !status.embeddedSignupReady ? (

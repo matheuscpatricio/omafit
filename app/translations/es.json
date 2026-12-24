@@ -942,7 +942,11 @@
       "window15m": "15 minutos",
       "window30m": "30 minutos",
       "window2h": "2 horas",
-      "window6h": "6 horas"
+      "window6h": "6 horas",
+      "captureEmailEnabledLabel": "Capturar correo en el probador",
+      "captureEmailEnabledHelp": "Muestra inicio de sesión con Google/Apple y campo de correo en el probador virtual. Desactívalo si no deseas pedir correo.",
+      "captureWhatsappEnabledLabel": "Capturar WhatsApp en el probador",
+      "captureWhatsappEnabledHelp": "Muestra el campo de WhatsApp en el probador virtual para recuperar ventas por mensaje. Si correo y WhatsApp están desactivados, el resultado abre directo."
     }
   },
   "tutorial": {

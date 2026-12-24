@@ -126,6 +126,12 @@ export const action = async ({ request }) => {
         maxPer7d: Number(form.get("maxPer7d") || 1),
         maxPer30d: Number(form.get("maxPer30d") || 3),
         whatsappAutoEnabled: String(form.get("whatsappAutoEnabled") || "") === "1",
+        captureEmailEnabled: form.has("captureEmailEnabled")
+          ? String(form.get("captureEmailEnabled")) === "1"
+          : true,
+        captureWhatsappEnabled: form.has("captureWhatsappEnabled")
+          ? String(form.get("captureWhatsappEnabled")) === "1"
+          : true,
       });
       return { ok: Boolean(result.ok), error: result.error || null, intent };
     }
@@ -265,6 +271,12 @@ export default function TryOnMarketingPage() {
   const [whatsappAutoEnabled, setWhatsappAutoEnabled] = useState(
     Boolean(reengSettings.whatsappAutoEnabled ?? reengSettings.whatsapp_auto_enabled),
   );
+  const [captureEmailEnabled, setCaptureEmailEnabled] = useState(
+    (reengSettings.captureEmailEnabled ?? reengSettings.capture_email_enabled) !== false,
+  );
+  const [captureWhatsappEnabled, setCaptureWhatsappEnabled] = useState(
+    (reengSettings.captureWhatsappEnabled ?? reengSettings.capture_whatsapp_enabled) !== false,
+  );
 
   // WhatsApp Business Cloud API connection state
   const [waStatus, setWaStatus] = useState(() => normalizeWhatsappConnectionStatus(null));
@@ -376,7 +388,14 @@ export default function TryOnMarketingPage() {
     fetcher.submit(form, { method: "post" });
   }
 
-  function submitReengagementSettings(nextWhatsappAuto = whatsappAutoEnabled) {
+  function submitReengagementSettings(overrides = {}) {
+    const resolved =
+      typeof overrides === "boolean"
+        ? { whatsappAutoEnabled: overrides }
+        : overrides || {};
+    const nextWhatsappAuto = resolved.whatsappAutoEnabled ?? whatsappAutoEnabled;
+    const nextCaptureEmail = resolved.captureEmailEnabled ?? captureEmailEnabled;
+    const nextCaptureWhatsapp = resolved.captureWhatsappEnabled ?? captureWhatsappEnabled;
     const form = new FormData();
     form.set("intent", "save_reengagement");
     form.set("reengagementEnabled", reengEnabled ? "1" : "0");
@@ -389,6 +408,8 @@ export default function TryOnMarketingPage() {
     form.set("maxPer7d", maxPer7d);
     form.set("maxPer30d", maxPer30d);
     form.set("whatsappAutoEnabled", nextWhatsappAuto ? "1" : "0");
+    form.set("captureEmailEnabled", nextCaptureEmail ? "1" : "0");
+    form.set("captureWhatsappEnabled", nextCaptureWhatsapp ? "1" : "0");
     fetcher.submit(form, { method: "post" });
   }
 
@@ -648,8 +669,33 @@ export default function TryOnMarketingPage() {
               <div style={{ padding: "16px" }}>
                 {isContactTab ? (
                   <BlockStack gap="400">
+                    {activeTabKey === "email" ? (
+                      <BlockStack gap="300">
+                        <Checkbox
+                          label={t("tryOnMarketing.reengagement.captureEmailEnabledLabel")}
+                          helpText={t("tryOnMarketing.reengagement.captureEmailEnabledHelp")}
+                          checked={captureEmailEnabled}
+                          disabled={busy}
+                          onChange={(checked) => {
+                            setCaptureEmailEnabled(checked);
+                            submitReengagementSettings({ captureEmailEnabled: checked });
+                          }}
+                        />
+                        <Divider />
+                      </BlockStack>
+                    ) : null}
                     {activeTabKey === "whatsapp" ? (
                       <BlockStack gap="300">
+                        <Checkbox
+                          label={t("tryOnMarketing.reengagement.captureWhatsappEnabledLabel")}
+                          helpText={t("tryOnMarketing.reengagement.captureWhatsappEnabledHelp")}
+                          checked={captureWhatsappEnabled}
+                          disabled={busy}
+                          onChange={(checked) => {
+                            setCaptureWhatsappEnabled(checked);
+                            submitReengagementSettings({ captureWhatsappEnabled: checked });
+                          }}
+                        />
                         <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
                           <Badge tone={metaApiReady ? "success" : "info"}>
                             {metaApiReady
@@ -667,7 +713,7 @@ export default function TryOnMarketingPage() {
                             disabled={!metaApiReady || busy}
                             onChange={(checked) => {
                               setWhatsappAutoEnabled(checked);
-                              submitReengagementSettings(checked);
+                              submitReengagementSettings({ whatsappAutoEnabled: checked });
                             }}
                           />
                         </InlineStack>

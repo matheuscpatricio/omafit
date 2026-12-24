@@ -473,6 +473,8 @@ export function WidgetPage() {
   const [storeLogo, setStoreLogo] = useState<string>('');
   const [primaryColor, setPrimaryColor] = useState<string>(cb.primaryColor);
   const [fontFamily, setFontFamily] = useState<string>('');
+  const [captureEmailEnabled, setCaptureEmailEnabled] = useState<boolean | undefined>(undefined);
+  const [captureWhatsappEnabled, setCaptureWhatsappEnabled] = useState<boolean | undefined>(undefined);
   const [fontWeight, setFontWeight] = useState<string>('');
   const [fontStyle, setFontStyle] = useState<string>('');
   const [publicId, setPublicId] = useState<string>('');
@@ -749,6 +751,10 @@ export function WidgetPage() {
         if (config.fontFamily) {
           setFontFamily(config.fontFamily);
         }
+        const cfgCapEmail = config.captureEmailEnabled ?? config.capture_email_enabled;
+        if (typeof cfgCapEmail === 'boolean') setCaptureEmailEnabled(cfgCapEmail);
+        const cfgCapWa = config.captureWhatsappEnabled ?? config.capture_whatsapp_enabled;
+        if (typeof cfgCapWa === 'boolean') setCaptureWhatsappEnabled(cfgCapWa);
         if (config.fontWeight) {
           setFontWeight(config.fontWeight);
         }
@@ -1419,6 +1425,8 @@ export function WidgetPage() {
           storeLogo={storeLogo}
           primaryColor={primaryColor}
           fontFamily={fontFamily}
+          captureEmailEnabled={captureEmailEnabled}
+          captureWhatsappEnabled={captureWhatsappEnabled}
           publicId={publicId}
           shopDomain={shopDomain}
           collectionId={collectionId}

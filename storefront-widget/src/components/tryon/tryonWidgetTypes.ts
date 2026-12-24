@@ -12,6 +12,8 @@ export interface TryOnWidgetProps {
   storeLogo?: string;
   primaryColor?: string;
   fontFamily?: string;
+  captureEmailEnabled?: boolean;
+  captureWhatsappEnabled?: boolean;
   publicId?: string;
   productImages?: string[];
   shopDomain?: string;

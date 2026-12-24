@@ -16,6 +16,7 @@ import {
   normalizeShopperEmailInput,
   normalizeShopperPhoneToE164,
   shouldPromptWhatsappAfterSocialLogin,
+  updateShopperPhoneAsync,
   resolveShopperOpenerOrigin,
   saveShopperEmailAsync,
   writeOpaqueShopperToken,
@@ -49,17 +50,16 @@ const COPY = {
     continueApple: 'Continuar com Apple',
     orEmail: 'ou salve com seu e-mail',
     emailPlaceholder: 'seu@email.com',
-    whatsappPlaceholder: 'WhatsApp (opcional) — ex: (11) 99999-9999',
+    whatsappPlaceholder: 'WhatsApp — ex: (11) 99999-9999',
     whatsappOnlyTitle: 'Salve seu WhatsApp',
     whatsappOnlySubtitle: 'Deixe seu WhatsApp para salvar seu provador e receber ofertas desta loja.',
     whatsappOnlyPlaceholder: 'WhatsApp — ex: (11) 99999-9999',
     savedPendingWhatsapp: (phone: string) =>
       `WhatsApp ${phone} salvo com sucesso! Você já pode ver o resultado do seu provador.`,
     socialConnectedBadge: (email: string) => `Conta conectada (${email})`,
-    socialWhatsappTitle: 'Quer deixar seu WhatsApp?',
-    socialWhatsappSubtitle: 'Receba ofertas e lembretes desta loja no WhatsApp (opcional).',
-    socialWhatsappSave: 'Salvar WhatsApp',
-    socialWhatsappSkip: 'Continuar sem WhatsApp',
+    socialWhatsappTitle: 'Informe seu WhatsApp',
+    socialWhatsappSubtitle: 'Informe seu WhatsApp para ver o resultado e receber ofertas desta loja.',
+    socialWhatsappSave: 'Salvar e ver resultado',
     errInvalidWhatsapp: 'Digite um WhatsApp válido com DDD (ex: (11) 99999-9999 ou +55...).',
     agenticLabel:
       'Autorizo a Omafit a compartilhar minhas medidas com agentes de compra que eu usar (compras agênticas). Posso revogar quando quiser.',
@@ -83,17 +83,16 @@ const COPY = {
     continueApple: 'Continue with Apple',
     orEmail: 'or save with email',
     emailPlaceholder: 'you@email.com',
-    whatsappPlaceholder: 'WhatsApp (optional) — e.g. +1 555 123 4567',
+    whatsappPlaceholder: 'WhatsApp — e.g. +1 555 123 4567',
     whatsappOnlyTitle: 'Save your WhatsApp',
     whatsappOnlySubtitle: 'Leave your WhatsApp to save your try-on and receive offers from this store.',
     whatsappOnlyPlaceholder: 'WhatsApp — e.g. +1 555 123 4567',
     savedPendingWhatsapp: (phone: string) =>
       `WhatsApp ${phone} saved! You can now view your try-on result.`,
     socialConnectedBadge: (email: string) => `Account connected (${email})`,
-    socialWhatsappTitle: 'Want to add your WhatsApp?',
-    socialWhatsappSubtitle: 'Receive offers and reminders from this store on WhatsApp (optional).',
-    socialWhatsappSave: 'Save WhatsApp',
-    socialWhatsappSkip: 'Continue without WhatsApp',
+    socialWhatsappTitle: 'Enter your WhatsApp',
+    socialWhatsappSubtitle: 'Enter your WhatsApp to view your result and receive offers from this store.',
+    socialWhatsappSave: 'Save and view result',
     errInvalidWhatsapp: 'Please enter a valid WhatsApp number with country code (e.g. +1 555 123 4567).',
     agenticLabel:
       'I authorize Omafit to share my measurements with shopping agents I use (agentic shopping). I can revoke this anytime.',
@@ -117,17 +116,16 @@ const COPY = {
     continueApple: 'Continuar con Apple',
     orEmail: 'o guarda con tu correo',
     emailPlaceholder: 'tu@correo.com',
-    whatsappPlaceholder: 'WhatsApp (opcional) — ej: +34 600 123 456',
+    whatsappPlaceholder: 'WhatsApp — ej: +34 600 123 456',
     whatsappOnlyTitle: 'Guarda tu WhatsApp',
     whatsappOnlySubtitle: 'Deja tu WhatsApp para guardar tu prueba y recibir ofertas de esta tienda.',
     whatsappOnlyPlaceholder: 'WhatsApp — ej: +34 600 123 456',
     savedPendingWhatsapp: (phone: string) =>
       `¡WhatsApp ${phone} guardado! Ya puedes ver el resultado de tu prueba.`,
     socialConnectedBadge: (email: string) => `Cuenta conectada (${email})`,
-    socialWhatsappTitle: '¿Quieres dejar tu WhatsApp?',
-    socialWhatsappSubtitle: 'Recibe ofertas y recordatorios de esta tienda por WhatsApp (opcional).',
-    socialWhatsappSave: 'Guardar WhatsApp',
-    socialWhatsappSkip: 'Continuar sin WhatsApp',
+    socialWhatsappTitle: 'Ingresa tu WhatsApp',
+    socialWhatsappSubtitle: 'Ingresa tu WhatsApp para ver el resultado y recibir ofertas de esta tienda.',
+    socialWhatsappSave: 'Guardar y ver resultado',
     errInvalidWhatsapp: 'Ingresa un WhatsApp válido con código de país (ej: +34 600 123 456).',
     agenticLabel:
       'Autorizo a Omafit a compartir mis medidas con agentes de compra que yo use (compras agénticas). Puedo revocarlo cuando quiera.',
@@ -226,6 +224,7 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
             shouldPromptWhatsappAfterSocialLogin({
               captureWhatsappEnabled,
               submittedPhoneE164: hadPhone ? 'submitted' : null,
+              existingPhoneMasked: shopper.phone_masked ?? null,
             })
           ) {
             setPendingSocialWhatsapp({ shopper, token });
@@ -263,7 +262,8 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
         shopDomain,
         platform,
       });
-      const res = await saveShopperEmailAsync({
+      const res = await updateShopperPhoneAsync({
+        sessionToken: pendingSocialWhatsapp.token,
         shopDomain,
         publicId,
         deviceId,
@@ -286,7 +286,10 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
       }
       const next = pendingSocialWhatsapp;
       setPendingSocialWhatsapp(null);
-      onVerified(next.shopper, next.token);
+      const updatedShopper = res.data?.phone_masked
+        ? { ...next.shopper, phone_masked: res.data.phone_masked }
+        : next.shopper;
+      onVerified(updatedShopper, next.token);
     };
 
     return (
@@ -331,21 +334,7 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
             </div>
             {errorMsg ? <p className="text-xs text-red-600">{errorMsg}</p> : null}
           </form>
-          <div className="pt-0.5 text-center">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                const next = pendingSocialWhatsapp;
-                setPendingSocialWhatsapp(null);
-                onVerified(next.shopper, next.token);
-              }}
-              data-testid="shopper-post-social-whatsapp-skip"
-              className="text-xs font-medium text-[#6E6E73] hover:text-[#1D1D1F] transition-colors"
-            >
-              {c.socialWhatsappSkip}
-            </button>
-          </div>
+
         </div>
       </div>
     );
@@ -455,6 +444,7 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
           shouldPromptWhatsappAfterSocialLogin({
             captureWhatsappEnabled,
             submittedPhoneE164: optionalPhoneE164,
+            existingPhoneMasked: shopper.phone_masked ?? null,
           })
         ) {
           setPendingSocialWhatsapp({ shopper, token });
@@ -533,9 +523,8 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
       return;
     }
 
-    const hasWhatsappInput = showWhatsappCapture && whatsapp.trim().length > 0;
-    const phoneE164 = hasWhatsappInput ? normalizeShopperPhoneToE164(whatsapp, language) : null;
-    if (hasWhatsappInput && !phoneE164) {
+    const phoneE164 = showWhatsappCapture ? normalizeShopperPhoneToE164(whatsapp, language) : null;
+    if (showWhatsappCapture && !phoneE164) {
       setErrorMsg(c.errInvalidWhatsapp);
       return;
     }

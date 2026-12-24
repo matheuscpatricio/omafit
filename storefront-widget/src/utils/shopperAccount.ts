@@ -31,11 +31,45 @@ export interface ShopperSessionSummary {
   verified?: boolean;
 }
 
+export interface ShopperCaptureConfig {
+  captureEmailEnabled: boolean;
+  captureWhatsappEnabled: boolean;
+}
+
+export type ShopperCaptureMode = 'both' | 'email_only' | 'whatsapp_only' | 'none';
+
+export function resolveShopperCaptureConfig(
+  raw?: {
+    captureEmailEnabled?: boolean | null;
+    captureWhatsappEnabled?: boolean | null;
+    capture_email_enabled?: boolean | null;
+    capture_whatsapp_enabled?: boolean | null;
+  } | null,
+): ShopperCaptureConfig {
+  const emailRaw = raw?.captureEmailEnabled ?? raw?.capture_email_enabled;
+  const whatsappRaw = raw?.captureWhatsappEnabled ?? raw?.capture_whatsapp_enabled;
+  return {
+    captureEmailEnabled: typeof emailRaw === 'boolean' ? emailRaw : true,
+    captureWhatsappEnabled: typeof whatsappRaw === 'boolean' ? whatsappRaw : true,
+  };
+}
+
+export function getShopperCaptureMode(config: ShopperCaptureConfig): ShopperCaptureMode {
+  if (config.captureEmailEnabled && config.captureWhatsappEnabled) return 'both';
+  if (config.captureEmailEnabled) return 'email_only';
+  if (config.captureWhatsappEnabled) return 'whatsapp_only';
+  return 'none';
+}
+
 export interface ShopperAuthProviders {
   google: boolean;
   apple: boolean;
   email: boolean;
   googleClientId?: string | null;
+  captureEmailEnabled?: boolean;
+  captureWhatsappEnabled?: boolean;
+  capture_email_enabled?: boolean;
+  capture_whatsapp_enabled?: boolean;
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -353,20 +387,65 @@ async function postShopperAccount<T>(
   }
 }
 
-export async function fetchShopperAuthProviders(): Promise<ShopperAuthProviders> {
+export async function fetchShopperAuthProviders(params?: {
+  shopDomain?: string | null;
+  publicId?: string | null;
+}): Promise<ShopperAuthProviders> {
   const res = await postShopperAccount<{
     ok: boolean;
     providers?: ShopperAuthProviders;
     googleClientId?: string | null;
+    captureEmailEnabled?: boolean;
+    captureWhatsappEnabled?: boolean;
+    capture_email_enabled?: boolean;
+    capture_whatsapp_enabled?: boolean;
   }>({
     action: 'providers',
+    ...(params?.shopDomain ? { shop_domain: params.shopDomain } : {}),
+    ...(params?.publicId ? { public_id: params.publicId } : {}),
   });
   if (res.ok && res.data?.providers) {
     const rawId = res.data.providers.googleClientId ?? res.data.googleClientId ?? null;
     const googleClientId = typeof rawId === 'string' && rawId.trim() ? rawId.trim() : null;
-    return { ...res.data.providers, googleClientId };
+    const captureEmail =
+      res.data.captureEmailEnabled ??
+      res.data.capture_email_enabled ??
+      res.data.providers.captureEmailEnabled ??
+      res.data.providers.capture_email_enabled;
+    const captureWhatsapp =
+      res.data.captureWhatsappEnabled ??
+      res.data.capture_whatsapp_enabled ??
+      res.data.providers.captureWhatsappEnabled ??
+      res.data.providers.capture_whatsapp_enabled;
+    return {
+      ...res.data.providers,
+      googleClientId,
+      ...(typeof captureEmail === 'boolean' ? { captureEmailEnabled: captureEmail } : {}),
+      ...(typeof captureWhatsapp === 'boolean' ? { captureWhatsappEnabled: captureWhatsapp } : {}),
+    };
   }
   return { google: true, apple: false, email: true, googleClientId: null };
+}
+
+export async function fetchShopperCaptureConfig(params: {
+  shopDomain: string;
+  publicId: string;
+}): Promise<ShopperCaptureConfig> {
+  const res = await postShopperAccount<{
+    ok: boolean;
+    captureEmailEnabled?: boolean;
+    captureWhatsappEnabled?: boolean;
+    capture_email_enabled?: boolean;
+    capture_whatsapp_enabled?: boolean;
+  }>({
+    action: 'capture-config',
+    shop_domain: params.shopDomain,
+    public_id: params.publicId,
+  });
+  if (res.ok && res.data) {
+    return resolveShopperCaptureConfig(res.data);
+  }
+  return { captureEmailEnabled: true, captureWhatsappEnabled: true };
 }
 
 export async function checkShopperAccountSession(params: {
@@ -396,24 +475,26 @@ export async function saveShopperEmailAsync(params: {
   shopDomain: string;
   publicId: string;
   deviceId: string;
-  email: string;
+  email?: string | null;
   phoneE164?: string | null;
   consents: ShopperConsentInput[];
   tryonSessionId?: string | null;
   locale?: string;
   platform: 'shopify' | 'nuvemshop' | 'vtex' | 'omafit';
 }) {
+  const cleanEmail = typeof params.email === 'string' ? params.email.trim() : '';
   return postShopperAccount<{
     ok: boolean;
     status: string;
     email_masked?: string;
+    phone_masked?: string;
     message?: string;
   }>({
     action: 'save-email',
     shop_domain: params.shopDomain,
     public_id: params.publicId,
     device_id: params.deviceId,
-    email: params.email,
+    ...(cleanEmail ? { email: cleanEmail } : {}),
     ...(params.phoneE164 ? { phone_e164: params.phoneE164 } : {}),
     consents: params.consents,
     locale: params.locale || 'pt-BR',

@@ -76,6 +76,7 @@ import { ShopperProfilePrompt } from './ShopperProfilePrompt';
 import { ShopperAccountPrompt } from './ShopperAccountPrompt';
 import {
   checkShopperAccountSession,
+  fetchShopperCaptureConfig,
   clearOpaqueShopperToken,
   isOpaqueShopperToken,
   prependShopperFirstNameGreeting,
@@ -153,6 +154,8 @@ export function TryOnWidget({
   storeLogo,
   primaryColor = '#810707',
   fontFamily = '',
+  captureEmailEnabled: captureEmailEnabledProp,
+  captureWhatsappEnabled: captureWhatsappEnabledProp,
   publicId,
   productImages = [],
   shopDomain = '',
@@ -1446,6 +1449,12 @@ export function TryOnWidget({
         if (event.data.fontFamily) {
           setLocalFontFamily(String(event.data.fontFamily).trim());
         }
+        if (typeof (event.data.captureEmailEnabled ?? event.data.capture_email_enabled) === 'boolean') {
+          setCaptureEmailEnabledState(Boolean(event.data.captureEmailEnabled ?? event.data.capture_email_enabled));
+        }
+        if (typeof (event.data.captureWhatsappEnabled ?? event.data.capture_whatsapp_enabled) === 'boolean') {
+          setCaptureWhatsappEnabledState(Boolean(event.data.captureWhatsappEnabled ?? event.data.capture_whatsapp_enabled));
+        }
 
         // Atualizar productName e productDescription via omafit-context
         if (event.data.productName || event.data.product_name) {
@@ -1524,6 +1533,12 @@ export function TryOnWidget({
 
         if (event.data.fontFamily) {
           setLocalFontFamily(String(event.data.fontFamily).trim());
+        }
+        if (typeof (event.data.captureEmailEnabled ?? event.data.capture_email_enabled) === 'boolean') {
+          setCaptureEmailEnabledState(Boolean(event.data.captureEmailEnabled ?? event.data.capture_email_enabled));
+        }
+        if (typeof (event.data.captureWhatsappEnabled ?? event.data.capture_whatsapp_enabled) === 'boolean') {
+          setCaptureWhatsappEnabledState(Boolean(event.data.captureWhatsappEnabled ?? event.data.capture_whatsapp_enabled));
         }
 
         if (event.data.primaryColor) {
@@ -2242,14 +2257,58 @@ export function TryOnWidget({
   const [verifiedShopperAccount, setVerifiedShopperAccount] = useState<ShopperSessionSummary | null>(null);
   const [shopperAccountSkipped, setShopperAccountSkipped] = useState(false);
   const [resultReadyPendingAccount, setResultReadyPendingAccount] = useState(false);
+  const [captureEmailEnabledState, setCaptureEmailEnabledState] = useState<boolean>(
+    typeof captureEmailEnabledProp === 'boolean' ? captureEmailEnabledProp : true,
+  );
+  const [captureWhatsappEnabledState, setCaptureWhatsappEnabledState] = useState<boolean>(
+    typeof captureWhatsappEnabledProp === 'boolean' ? captureWhatsappEnabledProp : true,
+  );
+  const effectiveCaptureEmailEnabled =
+    typeof captureEmailEnabledProp === 'boolean' ? captureEmailEnabledProp : captureEmailEnabledState;
+  const effectiveCaptureWhatsappEnabled =
+    typeof captureWhatsappEnabledProp === 'boolean' ? captureWhatsappEnabledProp : captureWhatsappEnabledState;
+  const shopperCaptureDisabled = !effectiveCaptureEmailEnabled && !effectiveCaptureWhatsappEnabled;
   const shopperAccountResolvedRef = useRef(false);
   const verifiedShopperFirstNameRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (typeof captureEmailEnabledProp === 'boolean') {
+      setCaptureEmailEnabledState(captureEmailEnabledProp);
+    }
+  }, [captureEmailEnabledProp]);
+
+  useEffect(() => {
+    if (typeof captureWhatsappEnabledProp === 'boolean') {
+      setCaptureWhatsappEnabledState(captureWhatsappEnabledProp);
+    }
+  }, [captureWhatsappEnabledProp]);
+
+  useEffect(() => {
+    if (!effectiveShopDomain || !publicId) return;
+    if (typeof captureEmailEnabledProp === 'boolean' && typeof captureWhatsappEnabledProp === 'boolean') return;
+    let cancelled = false;
+    void fetchShopperCaptureConfig({ shopDomain: effectiveShopDomain, publicId })
+      .then((cfg) => {
+        if (cancelled) return;
+        setCaptureEmailEnabledState(cfg.captureEmailEnabled);
+        setCaptureWhatsappEnabledState(cfg.captureWhatsappEnabled);
+      })
+      .catch(() => null);
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveShopDomain, publicId, captureEmailEnabledProp, captureWhatsappEnabledProp]);
+
   useEffect(() => {
     verifiedShopperFirstNameRef.current = sanitizeShopperFirstName(verifiedShopperAccount?.first_name);
-    if (verifiedShopperAccount || shopperAccountSkipped) {
+    if (verifiedShopperAccount || shopperAccountSkipped || shopperCaptureDisabled) {
       shopperAccountResolvedRef.current = true;
+      if (shopperCaptureDisabled && resultReadyPendingAccount) {
+        setResultReadyPendingAccount(false);
+        setStep('result');
+      }
     }
-  }, [verifiedShopperAccount, shopperAccountSkipped]);
+  }, [verifiedShopperAccount, shopperAccountSkipped, shopperCaptureDisabled, resultReadyPendingAccount]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -6698,7 +6757,7 @@ const handleSubmit = async (
                 </p>
               </motion.div>
             )}
-            {!shopperAccountSkipped && effectiveShopDomain && publicId ? (
+            {!shopperAccountSkipped && !shopperCaptureDisabled && effectiveShopDomain && publicId ? (
               <div>
                 <ShopperAccountPrompt
                   language={currentLanguage}
@@ -6708,6 +6767,8 @@ const handleSubmit = async (
                   deviceId={shopperDeviceIdProp || sessionId}
                   platform="shopify"
                   tryonSessionId={analyticsSessionId || null}
+                  captureEmailEnabled={effectiveCaptureEmailEnabled}
+                  captureWhatsappEnabled={effectiveCaptureWhatsappEnabled}
                   verifiedShopper={verifiedShopperAccount}
                   onVerified={(shopper, token) => {
                     shopperAccountResolvedRef.current = true;

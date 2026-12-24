@@ -13,7 +13,10 @@ import {
   getShopperOAuthOrigin,
   clearOpaqueShopperToken,
   isOpaqueShopperToken,
+  fetchShopperCaptureConfig,
   formatShopperPhoneInput,
+  getShopperCaptureMode,
+  resolveShopperCaptureConfig,
   normalizeShopperEmailInput,
   normalizeShopperPhoneToE164,
   saveShopperEmailAsync,
@@ -673,5 +676,74 @@ describe("WhatsApp capture & E.164 normalization", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('resolveShopperCaptureConfig, getShopperCaptureMode & fetchShopperCaptureConfig', () => {
+  it('defaults both capture flags to true when omitted or null', () => {
+    expect(resolveShopperCaptureConfig(null)).toEqual({
+      captureEmailEnabled: true,
+      captureWhatsappEnabled: true,
+    });
+    expect(getShopperCaptureMode(resolveShopperCaptureConfig({}))).toBe('both');
+  });
+
+  it('supports camelCase and snake_case across all 4 capture modes', () => {
+    expect(getShopperCaptureMode(resolveShopperCaptureConfig({ captureEmailEnabled: true, captureWhatsappEnabled: true }))).toBe('both');
+    expect(getShopperCaptureMode(resolveShopperCaptureConfig({ captureEmailEnabled: true, captureWhatsappEnabled: false }))).toBe('email_only');
+    expect(getShopperCaptureMode(resolveShopperCaptureConfig({ capture_email_enabled: false, capture_whatsapp_enabled: true }))).toBe('whatsapp_only');
+    expect(getShopperCaptureMode(resolveShopperCaptureConfig({ capture_email_enabled: false, capture_whatsapp_enabled: false }))).toBe('none');
+  });
+
+  it('fetches per-store capture config via action capture-config', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: true, captureEmailEnabled: false, captureWhatsappEnabled: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    const cfg = await fetchShopperCaptureConfig({
+      shopDomain: 'loja.myshopify.com',
+      publicId: 'wgt_pub_1',
+    });
+
+    expect(cfg).toEqual({ captureEmailEnabled: false, captureWhatsappEnabled: true });
+    const body = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body || '{}'));
+    expect(body.action).toBe('capture-config');
+    expect(body.shop_domain).toBe('loja.myshopify.com');
+    expect(body.public_id).toBe('wgt_pub_1');
+    fetchSpy.mockRestore();
+  });
+
+  it('allows WhatsApp-only saveShopperEmailAsync without email field', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: true, status: 'saved_phone_only', phone_masked: '+55*******99' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    const res = await saveShopperEmailAsync({
+      shopDomain: 'loja.myshopify.com',
+      publicId: 'wgt_pub_1',
+      deviceId: 'dev_1',
+      phoneE164: '+5511999999999',
+      consents: buildShopperAccountConsents({
+        agenticShareChecked: false,
+        whatsappOptIn: true,
+        shopDomain: 'loja.myshopify.com',
+        platform: 'shopify',
+      }),
+      platform: 'shopify',
+    });
+
+    expect(res.ok).toBe(true);
+    const body = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body || '{}'));
+    expect(body.action).toBe('save-email');
+    expect(body.email).toBeUndefined();
+    expect(body.phone_e164).toBe('+5511999999999');
+    expect(body.consents.some((c: any) => c.scope === 'merchant_reengagement_whatsapp')).toBe(true);
+    fetchSpy.mockRestore();
   });
 });

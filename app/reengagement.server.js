@@ -175,7 +175,7 @@ export async function syncAbandonedTryonsForShop(shopDomain, windowHours = DEFAU
 
   // Pull existing abandoned_tryons keys for idempotent insert (avoids partial unique index 42P10 on PostgREST upsert)
   const existingRes = await sb(
-    `/rest/v1/abandoned_tryons?shop_domain=eq.${encodeURIComponent(shop)}&select=tryon_session_id,shopper_id,contact_email_hash,contact_phone_hash&limit=500`,
+    `/rest/v1/abandoned_tryons?shop_domain=eq.${encodeURIComponent(shop)}&select=id,tryon_session_id,shopper_id,contact_email_hash,contact_phone_hash,phone_masked&limit=500`,
   );
   const existingRows = existingRes.ok ? (await readBody(existingRes)) || [] : [];
   const existingSessionIds = new Set(existingRows.map((r) => r.tryon_session_id).filter(Boolean));
@@ -212,6 +212,9 @@ export async function syncAbandonedTryonsForShop(shopDomain, windowHours = DEFAU
     ...new Set([
       ...tsRows.map((r) => r.shopper_id).filter(Boolean),
       ...(Array.isArray(deviceRows) ? deviceRows.map((r) => r.shopper_id).filter(Boolean) : []),
+      ...(Array.isArray(existingRows)
+        ? existingRows.filter((r) => r.shopper_id && !r.phone_masked).map((r) => r.shopper_id)
+        : []),
     ]),
   ];
 
@@ -226,6 +229,26 @@ export async function syncAbandonedTryonsForShop(shopDomain, windowHours = DEFAU
         for (const s of shRows) shoppersById.set(s.id, s);
       }
     }
+  }
+
+  // Backfill phone_masked + contact_phone_hash on existing abandoned_tryons rows when the shopper later adds WhatsApp
+  for (const row of Array.isArray(existingRows) ? existingRows : []) {
+    if (!row?.id || !row?.shopper_id || row.phone_masked) continue;
+    const shopper = shoppersById.get(row.shopper_id);
+    if (!shopper) continue;
+    const decryptedPhone = shopper.phone_e164_encrypted
+      ? normalizePhoneE164(decryptPiiNode(shopper.phone_e164_encrypted))
+      : "";
+    const phoneMasked = shopper.phone_masked || (decryptedPhone ? maskPhone(decryptedPhone) : null);
+    const phoneHash = decryptedPhone ? hashContactValue(decryptedPhone) : row.contact_phone_hash || null;
+    if (!phoneMasked) continue;
+    await sb(`/rest/v1/abandoned_tryons?id=eq.${encodeURIComponent(row.id)}`, {
+      method: "PATCH",
+      body: {
+        phone_masked: phoneMasked,
+        ...(phoneHash ? { contact_phone_hash: phoneHash } : {}),
+      },
+    }).catch(() => {});
   }
 
   // Orders for this shop to mark matching items as recovered right away

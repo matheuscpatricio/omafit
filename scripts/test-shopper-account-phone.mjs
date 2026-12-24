@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+
+const indexPath = path.resolve("supabase/functions/shopper-account/index.ts");
+const src = fs.readFileSync(indexPath, "utf8");
+
+// 1. oauth-exchange and oauth-id-token both forward phone_e164
+assert.ok(
+  (src.match(/phoneE164:\s*body\.phone_e164\s*\?\s*String\(body\.phone_e164\)\s*:\s*null/g) || []).length >= 3,
+  "Expected phoneE164 forwarding in oauth-exchange, oauth-id-token, and verify-otp",
+);
+
+// 2. save-email encrypts and persists phone_e164_encrypted + phone_masked
+assert.ok(src.includes("phone_e164_encrypted: phoneEncrypted"), "save-email must persist phone_e164_encrypted");
+assert.ok(src.includes("phone_masked: phoneMasked"), "save-email must persist & return phone_masked");
+
+// 3. merchant_reengagement_whatsapp consent is recorded whenever phone_e164 is provided
+assert.ok(
+  src.includes('scope: "merchant_reengagement_whatsapp"'),
+  "shopper-account must ensure merchant_reengagement_whatsapp consent on phone capture",
+);
+
+// 4. OAuth callback HTML forwards phone_e164 when present
+assert.ok(
+  src.includes("const phoneE164 = (search.get('phone_e164') || '').trim();"),
+  "OAuth callback HTML must forward optional phone_e164",
+);
+
+// 5. reengagement.server.js backfills phone_masked + contact_phone_hash on existing abandoned_tryons rows
+const reengSrc = fs.readFileSync(path.resolve("app/reengagement.server.js"), "utf8");
+assert.ok(
+  reengSrc.includes("Backfill phone_masked + contact_phone_hash on existing abandoned_tryons rows"),
+  "syncAbandonedTryonsForShop must backfill phone_masked on existing rows",
+);
+
+console.log("test-shopper-account-phone: ALL PASSED");

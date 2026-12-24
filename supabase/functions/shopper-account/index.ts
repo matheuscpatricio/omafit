@@ -276,6 +276,7 @@ function renderOAuthCallbackHtml(): string {
         const locale = search.get('locale') || 'pt-BR';
         const tryonSessionId = search.get('tryon_session_id') || '';
         const agentic = search.get('agentic') === '1';
+        const phoneE164 = (search.get('phone_e164') || '').trim();
 
         if (!accessToken) {
           throw new Error(hash.get('error_description') || search.get('error_description') || 'Missing OAuth token');
@@ -286,6 +287,9 @@ function renderOAuthCallbackHtml(): string {
         ];
         if (agentic) {
           consents.push({ scope: 'agentic_measurements_share', status: 'granted', consent_version: 'v1', platform, source: 'widget' });
+        }
+        if (phoneE164) {
+          consents.push({ scope: 'merchant_reengagement_whatsapp', status: 'granted', consent_version: 'v1', shop_domain: shopDomain, platform, source: 'widget' });
         }
 
         const res = await fetch(${JSON.stringify(exchangeUrl)}, {
@@ -304,6 +308,7 @@ function renderOAuthCallbackHtml(): string {
             platform,
             locale,
             tryon_session_id: tryonSessionId || null,
+            ...(phoneE164 ? { phone_e164: phoneE164 } : {}),
             consents
           })
         });
@@ -369,18 +374,20 @@ async function upsertVerifiedShopperAndCreateSession(
 
   const { data: existingByAuth } = await supabase
     .from("shoppers")
-    .select("id")
+    .select("id, phone_masked")
     .eq("auth_user_id", params.authUserId)
     .maybeSingle();
 
   let shopperId: string | null = existingByAuth?.id || null;
+  let existingPhoneMasked: string | null = existingByAuth?.phone_masked || null;
   if (!shopperId) {
     const { data: existingByEmail } = await supabase
       .from("shoppers")
-      .select("id")
+      .select("id, phone_masked")
       .eq("email", params.email)
       .maybeSingle();
     shopperId = existingByEmail?.id || null;
+    existingPhoneMasked = existingByEmail?.phone_masked || null;
   }
 
   if (shopperId) {
@@ -404,7 +411,7 @@ async function upsertVerifiedShopperAndCreateSession(
         email: params.email,
         email_verified_at: nowIso,
         phone_e164_encrypted: phoneEncrypted,
-        phone_masked: phoneMasked,
+        phone_masked: phoneMasked || existingPhoneMasked,
         locale,
         updated_at: nowIso,
       })
@@ -435,10 +442,26 @@ async function upsertVerifiedShopperAndCreateSession(
     tryonSessionId: params.tryonSessionId,
   });
 
-  if (Array.isArray(params.consents) && params.consents.length > 0) {
+  const effectiveConsents: ConsentInput[] = Array.isArray(params.consents)
+    ? [...params.consents]
+    : [];
+  if (
+    phoneEncrypted &&
+    !effectiveConsents.some((c) => c?.scope === "merchant_reengagement_whatsapp")
+  ) {
+    effectiveConsents.push({
+      scope: "merchant_reengagement_whatsapp",
+      status: "granted",
+      consent_version: "v1",
+      shop_domain: params.shopDomain,
+      platform: params.platform,
+      source: "widget",
+    });
+  }
+  if (effectiveConsents.length > 0) {
     await appendConsents(supabase, {
       shopperId,
-      consents: params.consents,
+      consents: effectiveConsents,
       defaultShopDomain: params.shopDomain,
       defaultPlatform: params.platform,
       defaultSource: "widget",
@@ -545,6 +568,7 @@ Deno.serve(async (req: Request) => {
         email,
         shopDomain,
         deviceId,
+        phoneE164: body.phone_e164 ? String(body.phone_e164) : null,
         locale: body.locale ? String(body.locale) : null,
         firstName: googleFirstName,
         tryonSessionId: body.tryon_session_id ? String(body.tryon_session_id) : null,
@@ -594,6 +618,7 @@ Deno.serve(async (req: Request) => {
         email,
         shopDomain,
         deviceId,
+        phoneE164: body.phone_e164 ? String(body.phone_e164) : null,
         locale: body.locale ? String(body.locale) : null,
         firstName: googleFirstName,
         tryonSessionId: body.tryon_session_id ? String(body.tryon_session_id) : null,
@@ -639,6 +664,15 @@ Deno.serve(async (req: Request) => {
 
       const nowIso = new Date().toISOString();
       const locale = body.locale ? String(body.locale).trim().slice(0, 16) : null;
+      let phoneEncrypted: string | null = null;
+      let phoneMasked: string | null = null;
+      if (body.phone_e164) {
+        const normalizedPhone = normalizePhoneE164(String(body.phone_e164));
+        if (normalizedPhone) {
+          phoneEncrypted = await encryptPhoneE164(normalizedPhone);
+          phoneMasked = maskPhoneE164(normalizedPhone);
+        }
+      }
 
       // Only create/update pending account if email is not already verified by another user
       const { data: existing } = await supabase
@@ -654,6 +688,8 @@ Deno.serve(async (req: Request) => {
           .insert({
             email,
             email_verified_at: null,
+            phone_e164_encrypted: phoneEncrypted,
+            phone_masked: phoneMasked,
             locale,
             updated_at: nowIso,
           })
@@ -664,6 +700,18 @@ Deno.serve(async (req: Request) => {
         }
       } else if (!existing.email_verified_at) {
         pendingShopperId = existing.id;
+        if (phoneEncrypted || locale) {
+          await supabase
+            .from("shoppers")
+            .update({
+              ...(phoneEncrypted
+                ? { phone_e164_encrypted: phoneEncrypted, phone_masked: phoneMasked }
+                : {}),
+              ...(locale ? { locale } : {}),
+              updated_at: nowIso,
+            })
+            .eq("id", pendingShopperId);
+        }
       }
 
       if (pendingShopperId) {
@@ -686,10 +734,26 @@ Deno.serve(async (req: Request) => {
           tryonSessionId: body.tryon_session_id ? String(body.tryon_session_id) : null,
         });
 
-        if (Array.isArray(body.consents) && body.consents.length > 0) {
+        const saveConsents: ConsentInput[] = Array.isArray(body.consents)
+          ? [...(body.consents as ConsentInput[])]
+          : [];
+        if (
+          phoneEncrypted &&
+          !saveConsents.some((c) => c?.scope === "merchant_reengagement_whatsapp")
+        ) {
+          saveConsents.push({
+            scope: "merchant_reengagement_whatsapp",
+            status: "granted",
+            consent_version: "v1",
+            shop_domain: shopDomain,
+            platform: String(body.platform || "shopify"),
+            source: "widget",
+          });
+        }
+        if (saveConsents.length > 0) {
           await appendConsents(supabase, {
             shopperId: pendingShopperId,
-            consents: body.consents as ConsentInput[],
+            consents: saveConsents,
             defaultShopDomain: shopDomain,
             defaultPlatform: String(body.platform || "shopify"),
             defaultSource: "widget",
@@ -713,6 +777,7 @@ Deno.serve(async (req: Request) => {
         ok: true,
         status: "saved_pending_verification",
         email_masked: maskEmail(email),
+        phone_masked: phoneMasked,
         message: "Saved! Check your inbox later to confirm your Omafit account.",
       }, 200);
     }

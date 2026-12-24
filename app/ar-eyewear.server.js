@@ -208,7 +208,7 @@ function encodeStorageObjectPath(path) {
     .join("/");
 }
 
-export async function storageUpload(bucket, path, body, contentType) {
+export async function storageUpload(bucket, path, body, contentType, options = {}) {
   const { url, key } = getSupabaseConfig();
   if (!url || !key) {
     const hint = arEyewearSupabaseConfigError();
@@ -219,15 +219,19 @@ export async function storageUpload(bucket, path, body, contentType) {
     await ensureArEyewearBucketsOnce();
   }
   const objectPath = encodeStorageObjectPath(path);
+  const uploadHeaders = {
+    apikey: key,
+    Authorization: `Bearer ${key}`,
+    "Content-Type": contentType,
+    "x-upsert": "true",
+  };
+  if (options?.cacheControl) {
+    uploadHeaders["cache-control"] = String(options.cacheControl);
+  }
   const doUpload = () =>
     fetch(`${base}/storage/v1/object/${encodeURIComponent(bucket)}/${objectPath}`, {
       method: "POST",
-      headers: {
-        apikey: key,
-        Authorization: `Bearer ${key}`,
-        "Content-Type": contentType,
-        "x-upsert": "true",
-      },
+      headers: uploadHeaders,
       body: Buffer.isBuffer(body) ? body : Buffer.from(body),
     });
   let res = await doUpload();

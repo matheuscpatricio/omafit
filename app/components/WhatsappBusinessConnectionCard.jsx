@@ -46,7 +46,7 @@ export function WhatsappBusinessConnectionCard({
   const [syncingTemplate, setSyncingTemplate] = useState(false);
   const [savingManual, setSavingManual] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
-  const missingWabaId = Boolean(status.connected && !status.wabaId);
+  const missingWabaId = Boolean(status.missingWabaId || (status.connected && !status.wabaId));
   const [manualOpen, setManualOpen] = useState(!compact && ((!status.connected && !status.embeddedSignupReady) || missingWabaId));
   const [phoneNumberId, setPhoneNumberId] = useState(status.phoneNumberId || "");
   const [wabaId, setWabaId] = useState(status.wabaId || "");
@@ -102,13 +102,14 @@ export function WhatsappBusinessConnectionCard({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data?.error) {
-        throw new Error(data?.error || t("tryOnMarketing.reengagement.waTemplateSyncError"));
+        const errMsg = data?.code === "waba_id_missing" ? "waba_id_missing" : (data?.error || t("tryOnMarketing.reengagement.waTemplateSyncError"));
+        throw new Error(errMsg);
       }
       setFeedback({ tone: "success", text: t("tryOnMarketing.reengagement.waTemplateSyncSuccess") });
       await onStatusRefresh();
     } catch (err) {
       const rawMsg = String(err?.message || "");
-      const isMissingWaba = /waba\s+not\s+connected/i.test(rawMsg);
+      const isMissingWaba = /waba\s+not\s+connected|waba_id_missing|falta\s+o\s+waba\s*id/i.test(rawMsg);
       if (isMissingWaba) {
         setManualOpen(true);
       }
@@ -256,7 +257,7 @@ export function WhatsappBusinessConnectionCard({
           {t("tryOnMarketing.reengagement.waManualSetupToggle")}
         </Button>
 
-        {status.connected ? (
+        {status.connected || missingWabaId ? (
           <Button
             variant="plain"
             tone="critical"

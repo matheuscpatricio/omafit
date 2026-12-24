@@ -521,7 +521,7 @@ Deno.serve(async (req: Request) => {
       .toLowerCase();
 
     const body = req.method === "POST" ? ((await req.json().catch(() => ({}))) as Record<string, unknown>) : {};
-    const action = String(body.action || pathAction || "").trim().toLowerCase();
+    const action = String(body.action || url.searchParams.get("action") || pathAction || "").trim().toLowerCase();
 
     // 0. PROVIDERS (returns live enabled OAuth providers in Supabase Auth)
     if (action === "providers") {
@@ -630,8 +630,31 @@ Deno.serve(async (req: Request) => {
       return jsonResponse(result, 200);
     }
 
-    // 2. SAVE-EMAIL (frictionless widget flow: no OTP code on screen, pending_verification + async magic link)
-    if (action === "save-email") {
+    // 1c. CAPTURE-CONFIG (public per-store widget capture toggles: email / WhatsApp; works via GET or POST)
+    if (action === "capture-config") {
+      const shopDomain = normalizeShopDomain(body.shop_domain || url.searchParams.get("shop_domain"));
+      const publicId = String(body.public_id || url.searchParams.get("public_id") || "").trim();
+      if (!shopDomain || !publicId) {
+        return jsonResponse({ error: "shop_domain and public_id are required" }, 400);
+      }
+      const widgetCheck = await validateWidgetKey(supabase, publicId, shopDomain);
+      if (!widgetCheck.ok) {
+        return jsonResponse({ error: "Invalid widget" }, 403);
+      }
+      const { data: settingsRow } = await supabase
+        .from("reengagement_settings")
+        .select("capture_email_enabled, capture_whatsapp_enabled")
+        .eq("shop_domain", shopDomain)
+        .maybeSingle();
+      return jsonResponse({
+        ok: true,
+        captureEmailEnabled: settingsRow?.capture_email_enabled !== false,
+        captureWhatsappEnabled: settingsRow?.capture_whatsapp_enabled !== false,
+      }, 200);
+    }
+
+    // 2. SAVE-EMAIL / SAVE-PHONE (frictionless widget flow: email+optional WhatsApp OR WhatsApp-only)
+    if (action === "save-email" || action === "save-phone" || action === "save-whatsapp") {
       const shopDomain = normalizeShopDomain(body.shop_domain);
       const publicId = String(body.public_id || "").trim();
       const deviceId = String(body.device_id || "").trim();
@@ -644,12 +667,20 @@ Deno.serve(async (req: Request) => {
         return jsonResponse({ error: "Invalid widget" }, 403);
       }
 
-      const email = normalizeShopperEmail(body.email);
-      if (!email) {
+      const rawEmailStr = String(body.email || "").trim();
+      const email = rawEmailStr ? normalizeShopperEmail(rawEmailStr) : null;
+      const normalizedPhoneOnlyCheck = body.phone_e164
+        ? normalizePhoneE164(String(body.phone_e164))
+        : null;
+
+      if (rawEmailStr && !email) {
         return jsonResponse({ error: "invalid_email" }, 400);
       }
-      if (isDisposableEmailDomain(email)) {
+      if (email && isDisposableEmailDomain(email)) {
         return jsonResponse({ error: "disposable_email_not_allowed" }, 400);
+      }
+      if (!email && !normalizedPhoneOnlyCheck) {
+        return jsonResponse({ error: rawEmailStr ? "invalid_email" : "invalid_contact" }, 400);
       }
 
       const ipKey = await hmacSha256Hex(HASH_SECRET, `otp:ip:${getClientIp(req)}`);
@@ -674,43 +705,92 @@ Deno.serve(async (req: Request) => {
         }
       }
 
-      // Only create/update pending account if email is not already verified by another user
-      const { data: existing } = await supabase
-        .from("shoppers")
-        .select("id, email_verified_at")
-        .eq("email", email)
-        .maybeSingle();
-
       let pendingShopperId: string | null = null;
-      if (!existing) {
-        const { data: inserted, error: insertErr } = await supabase
+      if (email) {
+        // Only create/update pending account if email is not already verified by another user
+        const { data: existing } = await supabase
           .from("shoppers")
-          .insert({
-            email,
-            email_verified_at: null,
-            phone_e164_encrypted: phoneEncrypted,
-            phone_masked: phoneMasked,
-            locale,
-            updated_at: nowIso,
-          })
-          .select("id")
-          .single();
-        if (!insertErr && inserted?.id) {
-          pendingShopperId = inserted.id;
-        }
-      } else if (!existing.email_verified_at) {
-        pendingShopperId = existing.id;
-        if (phoneEncrypted || locale) {
-          await supabase
+          .select("id, email_verified_at")
+          .eq("email", email)
+          .maybeSingle();
+
+        if (!existing) {
+          const { data: inserted, error: insertErr } = await supabase
             .from("shoppers")
-            .update({
-              ...(phoneEncrypted
-                ? { phone_e164_encrypted: phoneEncrypted, phone_masked: phoneMasked }
-                : {}),
-              ...(locale ? { locale } : {}),
+            .insert({
+              email,
+              email_verified_at: null,
+              phone_e164_encrypted: phoneEncrypted,
+              phone_masked: phoneMasked,
+              locale,
               updated_at: nowIso,
             })
-            .eq("id", pendingShopperId);
+            .select("id")
+            .single();
+          if (!insertErr && inserted?.id) {
+            pendingShopperId = inserted.id;
+          }
+        } else if (!existing.email_verified_at) {
+          pendingShopperId = existing.id;
+          if (phoneEncrypted || locale) {
+            await supabase
+              .from("shoppers")
+              .update({
+                ...(phoneEncrypted
+                  ? { phone_e164_encrypted: phoneEncrypted, phone_masked: phoneMasked }
+                  : {}),
+                ...(locale ? { locale } : {}),
+                updated_at: nowIso,
+              })
+              .eq("id", pendingShopperId);
+          }
+        }
+      } else if (phoneEncrypted) {
+        // WhatsApp-only capture (no email required): reuse shopper linked to (shop_domain, device_id) or create phone-only shopper
+        const { data: existingDev } = await supabase
+          .from("shopper_devices")
+          .select("shopper_id")
+          .eq("shop_domain", shopDomain)
+          .eq("device_id", deviceId)
+          .maybeSingle();
+
+        if (existingDev?.shopper_id) {
+          const { data: devShopper } = await supabase
+            .from("shoppers")
+            .select("id, email_verified_at")
+            .eq("id", existingDev.shopper_id)
+            .maybeSingle();
+          if (devShopper?.id && !devShopper.email_verified_at) {
+            pendingShopperId = devShopper.id;
+            await supabase
+              .from("shoppers")
+              .update({
+                phone_e164_encrypted: phoneEncrypted,
+                phone_masked: phoneMasked,
+                ...(locale ? { locale } : {}),
+                updated_at: nowIso,
+                deleted_at: null,
+              })
+              .eq("id", pendingShopperId);
+          }
+        }
+
+        if (!pendingShopperId) {
+          const { data: inserted, error: insertErr } = await supabase
+            .from("shoppers")
+            .insert({
+              email: null,
+              email_verified_at: null,
+              phone_e164_encrypted: phoneEncrypted,
+              phone_masked: phoneMasked,
+              locale,
+              updated_at: nowIso,
+            })
+            .select("id")
+            .single();
+          if (!insertErr && inserted?.id) {
+            pendingShopperId = inserted.id;
+          }
         }
       }
 
@@ -761,6 +841,16 @@ Deno.serve(async (req: Request) => {
             uaHash,
           });
         }
+      }
+
+      if (!email) {
+        return jsonResponse({
+          ok: true,
+          status: "saved_phone_only",
+          email_masked: null,
+          phone_masked: phoneMasked,
+          message: "Saved! Your WhatsApp has been linked for this store.",
+        }, 200);
       }
 
       // Send async confirmation magic link in background (does not block storefront result)

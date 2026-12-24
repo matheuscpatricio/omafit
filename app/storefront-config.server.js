@@ -40,6 +40,29 @@ async function readWidgetKey(shopDomain) {
   }
 }
 
+async function readCaptureToggles(shopDomain) {
+  if (!SUPABASE_URL || !SUPABASE_KEY || !shopDomain) {
+    return { captureEmailEnabled: true, captureWhatsappEnabled: true };
+  }
+  try {
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/reengagement_settings?shop_domain=eq.${encodeURIComponent(shopDomain)}&select=capture_email_enabled,capture_whatsapp_enabled&limit=1`,
+      { method: "GET", headers: supabaseHeaders() },
+    );
+    if (!res.ok) return { captureEmailEnabled: true, captureWhatsappEnabled: true };
+    const rows = await res.json();
+    const row = Array.isArray(rows) ? rows[0] : null;
+    if (!row) return { captureEmailEnabled: true, captureWhatsappEnabled: true };
+    return {
+      captureEmailEnabled: row.capture_email_enabled !== false,
+      captureWhatsappEnabled: row.capture_whatsapp_enabled !== false,
+    };
+  } catch (err) {
+    console.warn("[storefront-config] capture toggles", err?.message || err);
+    return { captureEmailEnabled: true, captureWhatsappEnabled: true };
+  }
+}
+
 async function readStylistEnabled(shopDomain, publicId) {
   if (!SUPABASE_URL || !SUPABASE_KEY || !shopDomain || !publicId) return false;
   try {
@@ -89,6 +112,7 @@ export async function publishStorefrontConfig({ admin, shopDomain, config }) {
   if (!admin || !shopDomain) return { ok: false, reason: "missing_admin" };
   const keys = await readWidgetKey(shopDomain);
   const stylistModeEnabled = await readStylistEnabled(shopDomain, keys.publicId);
+  const captureToggles = await readCaptureToggles(shopDomain);
   const value = buildStorefrontConfigValue({
     widgetEnabled: config ? config.widget_enabled !== false : true,
     isActive: keys.found ? keys.isActive : true,
@@ -106,6 +130,8 @@ export async function publishStorefrontConfig({ admin, shopDomain, config }) {
     fontMode: config?.font_mode,
     excludedCollections: normalizeExcludedCollections(config?.excluded_collections),
     stylistModeEnabled,
+    captureEmailEnabled: captureToggles.captureEmailEnabled,
+    captureWhatsappEnabled: captureToggles.captureWhatsappEnabled,
     shopDomain,
   });
 

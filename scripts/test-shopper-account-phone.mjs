@@ -35,3 +35,26 @@ assert.ok(
 );
 
 console.log("test-shopper-account-phone: ALL PASSED");
+
+// 6. Optional capture toggles + WhatsApp-only capture without email
+import { buildStorefrontConfigValue } from "../app/storefront-config-payload.js";
+import { DEFAULT_REENGAGEMENT_SETTINGS } from "../app/reengagement-utils.js";
+
+assert.equal(DEFAULT_REENGAGEMENT_SETTINGS.captureEmailEnabled, true);
+assert.equal(DEFAULT_REENGAGEMENT_SETTINGS.captureWhatsappEnabled, true);
+
+const sfDefault = buildStorefrontConfigValue({ shopDomain: "test.myshopify.com" });
+assert.equal(sfDefault.captureEmailEnabled, true);
+assert.equal(sfDefault.captureWhatsappEnabled, true);
+
+const sfWhatsappOnly = buildStorefrontConfigValue({
+  shopDomain: "test.myshopify.com",
+  captureEmailEnabled: false,
+  captureWhatsappEnabled: true,
+});
+assert.equal(sfWhatsappOnly.captureEmailEnabled, false);
+assert.equal(sfWhatsappOnly.captureWhatsappEnabled, true);
+
+assert.ok(src.includes('action === "capture-config"'), "shopper-account must expose capture-config");
+assert.ok(src.includes('status: "saved_phone_only"'), "shopper-account must support WhatsApp-only capture without email");
+console.log("test-shopper-account-phone (capture toggles + phone-only): ALL PASSED");

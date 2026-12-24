@@ -61,6 +61,13 @@ export function getShopperCaptureMode(config: ShopperCaptureConfig): ShopperCapt
   return 'none';
 }
 
+export function shouldPromptWhatsappAfterSocialLogin(params: {
+  captureWhatsappEnabled: boolean;
+  submittedPhoneE164?: string | null;
+}): boolean {
+  return Boolean(params.captureWhatsappEnabled) && !params.submittedPhoneE164;
+}
+
 export interface ShopperAuthProviders {
   google: boolean;
   apple: boolean;

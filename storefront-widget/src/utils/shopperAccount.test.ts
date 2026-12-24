@@ -17,6 +17,7 @@ import {
   formatShopperPhoneInput,
   getShopperCaptureMode,
   resolveShopperCaptureConfig,
+  shouldPromptWhatsappAfterSocialLogin,
   normalizeShopperEmailInput,
   normalizeShopperPhoneToE164,
   saveShopperEmailAsync,
@@ -745,5 +746,19 @@ describe('resolveShopperCaptureConfig, getShopperCaptureMode & fetchShopperCaptu
     expect(body.phone_e164).toBe('+5511999999999');
     expect(body.consents.some((c: any) => c.scope === 'merchant_reengagement_whatsapp')).toBe(true);
     fetchSpy.mockRestore();
+  });
+});
+
+describe('shouldPromptWhatsappAfterSocialLogin', () => {
+  it('prompts for WhatsApp after Google/Apple login when captureWhatsappEnabled is true and phone was not yet submitted', () => {
+    expect(
+      shouldPromptWhatsappAfterSocialLogin({ captureWhatsappEnabled: true, submittedPhoneE164: null }),
+    ).toBe(true);
+    expect(
+      shouldPromptWhatsappAfterSocialLogin({ captureWhatsappEnabled: true, submittedPhoneE164: '+5511999999999' }),
+    ).toBe(false);
+    expect(
+      shouldPromptWhatsappAfterSocialLogin({ captureWhatsappEnabled: false, submittedPhoneE164: null }),
+    ).toBe(false);
   });
 });

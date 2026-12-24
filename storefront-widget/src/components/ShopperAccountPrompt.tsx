@@ -15,6 +15,7 @@ import {
   getShopperCaptureMode,
   normalizeShopperEmailInput,
   normalizeShopperPhoneToE164,
+  shouldPromptWhatsappAfterSocialLogin,
   resolveShopperOpenerOrigin,
   saveShopperEmailAsync,
   writeOpaqueShopperToken,
@@ -54,6 +55,11 @@ const COPY = {
     whatsappOnlyPlaceholder: 'WhatsApp — ex: (11) 99999-9999',
     savedPendingWhatsapp: (phone: string) =>
       `WhatsApp ${phone} salvo com sucesso! Você já pode ver o resultado do seu provador.`,
+    socialConnectedBadge: (email: string) => `Conta conectada (${email})`,
+    socialWhatsappTitle: 'Quer deixar seu WhatsApp?',
+    socialWhatsappSubtitle: 'Receba ofertas e lembretes desta loja no WhatsApp (opcional).',
+    socialWhatsappSave: 'Salvar WhatsApp',
+    socialWhatsappSkip: 'Continuar sem WhatsApp',
     errInvalidWhatsapp: 'Digite um WhatsApp válido com DDD (ex: (11) 99999-9999 ou +55...).',
     agenticLabel:
       'Autorizo a Omafit a compartilhar minhas medidas com agentes de compra que eu usar (compras agênticas). Posso revogar quando quiser.',
@@ -83,6 +89,11 @@ const COPY = {
     whatsappOnlyPlaceholder: 'WhatsApp — e.g. +1 555 123 4567',
     savedPendingWhatsapp: (phone: string) =>
       `WhatsApp ${phone} saved! You can now view your try-on result.`,
+    socialConnectedBadge: (email: string) => `Account connected (${email})`,
+    socialWhatsappTitle: 'Want to add your WhatsApp?',
+    socialWhatsappSubtitle: 'Receive offers and reminders from this store on WhatsApp (optional).',
+    socialWhatsappSave: 'Save WhatsApp',
+    socialWhatsappSkip: 'Continue without WhatsApp',
     errInvalidWhatsapp: 'Please enter a valid WhatsApp number with country code (e.g. +1 555 123 4567).',
     agenticLabel:
       'I authorize Omafit to share my measurements with shopping agents I use (agentic shopping). I can revoke this anytime.',
@@ -112,6 +123,11 @@ const COPY = {
     whatsappOnlyPlaceholder: 'WhatsApp — ej: +34 600 123 456',
     savedPendingWhatsapp: (phone: string) =>
       `¡WhatsApp ${phone} guardado! Ya puedes ver el resultado de tu prueba.`,
+    socialConnectedBadge: (email: string) => `Cuenta conectada (${email})`,
+    socialWhatsappTitle: '¿Quieres dejar tu WhatsApp?',
+    socialWhatsappSubtitle: 'Recibe ofertas y recordatorios de esta tienda por WhatsApp (opcional).',
+    socialWhatsappSave: 'Guardar WhatsApp',
+    socialWhatsappSkip: 'Continuar sin WhatsApp',
     errInvalidWhatsapp: 'Ingresa un WhatsApp válido con código de país (ej: +34 600 123 456).',
     agenticLabel:
       'Autorizo a Omafit a compartir mis medidas con agentes de compra que yo use (compras agénticas). Puedo revocarlo cuando quiera.',
@@ -156,7 +172,12 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
   const [savedEmailMasked, setSavedEmailMasked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [pendingSocialWhatsapp, setPendingSocialWhatsapp] = useState<{
+    shopper: ShopperSessionSummary;
+    token: string;
+  } | null>(null);
   const pendingOAuthNonceRef = useRef<string | null>(null);
+  const pendingOAuthHadPhoneRef = useRef<boolean>(false);
   const popupWatchRef = useRef<number | null>(null);
 
   const clearPopupWatch = () => {
@@ -196,10 +217,21 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
         if (isOpaqueShopperToken(token) && shopper) {
           clearPopupWatch();
           pendingOAuthNonceRef.current = null;
+          const hadPhone = pendingOAuthHadPhoneRef.current;
+          pendingOAuthHadPhoneRef.current = false;
           writeOpaqueShopperToken(token);
           setBusy(false);
           setErrorMsg(null);
-          onVerified(shopper, token);
+          if (
+            shouldPromptWhatsappAfterSocialLogin({
+              captureWhatsappEnabled,
+              submittedPhoneE164: hadPhone ? 'submitted' : null,
+            })
+          ) {
+            setPendingSocialWhatsapp({ shopper, token });
+          } else {
+            onVerified(shopper, token);
+          }
         }
       } else if (event.data?.type === 'omafit-shopper-oauth-error') {
         clearPopupWatch();
@@ -213,7 +245,111 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
       clearPopupWatch();
       window.removeEventListener('message', onMessage);
     };
-  }, [c.errPopup, onVerified]);
+  }, [c.errPopup, captureWhatsappEnabled, onVerified]);
+
+  if (pendingSocialWhatsapp) {
+    const handleSavePostSocialWhatsapp = async (e?: React.FormEvent) => {
+      e?.preventDefault();
+      setErrorMsg(null);
+      const phoneE164 = normalizeShopperPhoneToE164(whatsapp, language);
+      if (!phoneE164) {
+        setErrorMsg(c.errInvalidWhatsapp);
+        return;
+      }
+      setBusy(true);
+      const consents = buildShopperAccountConsents({
+        agenticShareChecked: agenticShare,
+        whatsappOptIn: true,
+        shopDomain,
+        platform,
+      });
+      const res = await saveShopperEmailAsync({
+        shopDomain,
+        publicId,
+        deviceId,
+        phoneE164,
+        consents,
+        tryonSessionId,
+        locale: language === 'en' ? 'en-US' : language === 'es' ? 'es-ES' : 'pt-BR',
+        platform,
+      });
+      setBusy(false);
+      if (!res.ok) {
+        if (res.status === 429 || res.errorCode === 'rate_limit_exceeded') {
+          setErrorMsg(c.errRateLimit);
+        } else if (res.errorCode === 'invalid_phone') {
+          setErrorMsg(c.errInvalidWhatsapp);
+        } else {
+          setErrorMsg(c.errNetwork);
+        }
+        return;
+      }
+      const next = pendingSocialWhatsapp;
+      setPendingSocialWhatsapp(null);
+      onVerified(next.shopper, next.token);
+    };
+
+    return (
+      <div
+        className="omafit-shopper-account-card mt-5 mx-auto max-w-md rounded-2xl border border-black/[0.08] bg-white p-5 text-left shadow-[0_2px_12px_rgba(0,0,0,0.04)]"
+        data-testid="shopper-social-whatsapp-step"
+      >
+        <div className="space-y-3.5">
+          <div className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-800 border border-emerald-200/80">
+            {c.socialConnectedBadge(pendingSocialWhatsapp.shopper.email_masked)}
+          </div>
+          <div>
+            <h4 className="text-[15px] font-semibold tracking-[-0.025em] text-[#1D1D1F]">
+              {c.socialWhatsappTitle}
+            </h4>
+            <p className="mt-1 text-xs leading-relaxed text-[#6E6E73]">
+              {c.socialWhatsappSubtitle}
+            </p>
+          </div>
+          <form onSubmit={handleSavePostSocialWhatsapp} className="space-y-2.5">
+            <div className="flex gap-2">
+              <input
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                value={whatsapp}
+                onChange={(e) => setWhatsapp(formatShopperPhoneInput(e.target.value, language))}
+                placeholder={c.whatsappOnlyPlaceholder}
+                disabled={busy}
+                autoFocus
+                data-testid="shopper-post-social-whatsapp-input"
+                className="omafit-shopper-whatsapp-input min-w-0 flex-1 rounded-2xl border border-black/[0.08] bg-[#F5F5F7] px-3.5 py-2.5 text-sm text-[#1D1D1F] placeholder:text-[#86868B] transition-all duration-200 focus:border-black/25 focus:bg-white focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={busy}
+                className="shrink-0 rounded-full px-5 py-2.5 text-xs font-semibold transition-all duration-200 hover:brightness-95 disabled:opacity-60"
+                style={{ backgroundColor: primaryColor, color: saveFg }}
+              >
+                {busy ? c.saving : c.socialWhatsappSave}
+              </button>
+            </div>
+            {errorMsg ? <p className="text-xs text-red-600">{errorMsg}</p> : null}
+          </form>
+          <div className="pt-0.5 text-center">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                const next = pendingSocialWhatsapp;
+                setPendingSocialWhatsapp(null);
+                onVerified(next.shopper, next.token);
+              }}
+              data-testid="shopper-post-social-whatsapp-skip"
+              className="text-xs font-medium text-[#6E6E73] hover:text-[#1D1D1F] transition-colors"
+            >
+              {c.socialWhatsappSkip}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (verifiedShopper) {
     return (
@@ -249,6 +385,7 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
     const nonce = generateOAuthNonce();
     pendingOAuthNonceRef.current = nonce;
     const optionalPhoneE164 = captureWhatsappEnabled ? normalizeShopperPhoneToE164(whatsapp, language) : null;
+    pendingOAuthHadPhoneRef.current = Boolean(optionalPhoneE164);
     const url = buildShopperOAuthPopupUrl({
       provider,
       shopDomain,
@@ -314,7 +451,16 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
       onVerified: (shopper, token) => {
         setBusy(false);
         setErrorMsg(null);
-        onVerified(shopper, token);
+        if (
+          shouldPromptWhatsappAfterSocialLogin({
+            captureWhatsappEnabled,
+            submittedPhoneE164: optionalPhoneE164,
+          })
+        ) {
+          setPendingSocialWhatsapp({ shopper, token });
+        } else {
+          onVerified(shopper, token);
+        }
       },
       onFallbackPopup: () => {
         setBusy(false);

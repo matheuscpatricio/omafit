@@ -948,7 +948,10 @@
       "captureEmailEnabledLabel": "Capture email in try-on widget",
       "captureEmailEnabledHelp": "Shows Google/Apple sign-in and email capture in the virtual try-on. Disable if you prefer not to ask for email.",
       "captureWhatsappEnabledLabel": "Capture WhatsApp in try-on widget",
-      "captureWhatsappEnabledHelp": "Shows the WhatsApp field in the virtual try-on for message recovery. If both email and WhatsApp are disabled, the result opens directly."
+      "captureWhatsappEnabledHelp": "Shows the WhatsApp field in the virtual try-on for message recovery. If both email and WhatsApp are disabled, the result opens directly.",
+      "waMissingWabaBadge": "Incomplete connection (missing WABA ID)",
+      "waMissingWabaBanner": "Your current connection is missing the WhatsApp Business Account ID (WABA ID). Open Manual credentials setup below and enter your WABA ID to create and sync templates.",
+      "waMissingWabaError": "WhatsApp Business Account ID (WABA ID) is missing from your connection. Enter your WABA ID in Manual credentials setup and save again."
     }
   },
   "tutorial": {

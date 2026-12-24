@@ -45,8 +45,9 @@ export function WhatsappBusinessConnectionCard({
   const [connecting, setConnecting] = useState(false);
   const [syncingTemplate, setSyncingTemplate] = useState(false);
   const [savingManual, setSavingManual] = useState(false);
-  const [manualOpen, setManualOpen] = useState(!compact && !status.connected && !status.embeddedSignupReady);
-  const [phoneNumberId, setPhoneNumberId] = useState("");
+  const missingWabaId = Boolean(status.connected && !status.wabaId);
+  const [manualOpen, setManualOpen] = useState(!compact && ((!status.connected && !status.embeddedSignupReady) || missingWabaId));
+  const [phoneNumberId, setPhoneNumberId] = useState(status.phoneNumberId || "");
   const [wabaId, setWabaId] = useState(status.wabaId || "");
   const [accessToken, setAccessToken] = useState("");
   const [feedback, setFeedback] = useState(null);
@@ -105,9 +106,16 @@ export function WhatsappBusinessConnectionCard({
       setFeedback({ tone: "success", text: t("tryOnMarketing.reengagement.waTemplateSyncSuccess") });
       await onStatusRefresh();
     } catch (err) {
+      const rawMsg = String(err?.message || "");
+      const isMissingWaba = /waba\s+not\s+connected/i.test(rawMsg);
+      if (isMissingWaba) {
+        setManualOpen(true);
+      }
       setFeedback({
-        tone: "critical",
-        text: String(err?.message || t("tryOnMarketing.reengagement.waTemplateSyncError")),
+        tone: isMissingWaba ? "warning" : "critical",
+        text: isMissingWaba
+          ? t("tryOnMarketing.reengagement.waMissingWabaError")
+          : rawMsg || t("tryOnMarketing.reengagement.waTemplateSyncError"),
       });
     } finally {
       setSyncingTemplate(false);
@@ -160,11 +168,15 @@ export function WhatsappBusinessConnectionCard({
           ) : null}
         </BlockStack>
         <InlineStack gap="200" blockAlign="center" wrap>
-          {status.connected ? (
+          {status.connected && !missingWabaId ? (
             <Badge tone="success">
               {t("tryOnMarketing.reengagement.waConnectedNumber", {
                 phone: status.displayPhone || "WhatsApp Business",
               })}
+            </Badge>
+          ) : missingWabaId ? (
+            <Badge tone="attention">
+              {t("tryOnMarketing.reengagement.waMissingWabaBadge")}
             </Badge>
           ) : (
             <Badge>{t("tryOnMarketing.reengagement.waNotConnected")}</Badge>
@@ -181,6 +193,12 @@ export function WhatsappBusinessConnectionCard({
         </InlineStack>
       </InlineStack>
 
+      {missingWabaId ? (
+        <Banner tone="warning">
+          <p>{t("tryOnMarketing.reengagement.waMissingWabaBanner")}</p>
+        </Banner>
+      ) : null}
+
       {feedback ? <Banner tone={feedback.tone}>{feedback.text}</Banner> : null}
 
       <InlineStack gap="200" blockAlign="center" wrap>
@@ -196,7 +214,7 @@ export function WhatsappBusinessConnectionCard({
         {status.connected ? (
           <Button
             loading={syncingTemplate}
-            disabled={loading}
+            disabled={loading || missingWabaId}
             onClick={handleSyncTemplate}
           >
             {t("tryOnMarketing.reengagement.waTemplateSyncButton")}

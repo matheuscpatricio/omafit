@@ -1,5 +1,5 @@
 export { headers } from "../security-headers.js";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link as RouterLink, useFetcher, useLoaderData, useRevalidator, useSearchParams } from "react-router-dom";
 import { redirect } from "react-router";
 import { Buffer } from "node:buffer";
@@ -37,6 +37,12 @@ import {
   sendManualReengagement,
 } from "../reengagement.server.js";
 import { renderReengagementTemplate } from "../reengagement-utils.js";
+import { WhatsappBusinessConnectionCard } from "../components/WhatsappBusinessConnectionCard.jsx";
+import {
+  getWhatsappRecoveryMode,
+  normalizeDeliveryStatus,
+  normalizeWhatsappConnectionStatus,
+} from "../utils/whatsapp-embedded-signup.js";
 
 const KLAVIYO_KEYS_URL = "https://www.klaviyo.com/settings/account/api-keys";
 const TAB_KEYS = ["email", "whatsapp", "settings", "integrations"];
@@ -117,6 +123,7 @@ export const action = async ({ request }) => {
         whatsappMessage: String(form.get("whatsappMessage") || ""),
         maxPer7d: Number(form.get("maxPer7d") || 1),
         maxPer30d: Number(form.get("maxPer30d") || 3),
+        whatsappAutoEnabled: String(form.get("whatsappAutoEnabled") || "") === "1",
       });
       return { ok: Boolean(result.ok), error: result.error || null, intent };
     }
@@ -127,6 +134,7 @@ export const action = async ({ request }) => {
         shopDomain: session.shop,
         abandonedTryonId: String(form.get("abandonedTryonId") || ""),
         channel: String(form.get("channel") || "email"),
+        deliveryMode: String(form.get("deliveryMode") || "manual"),
         subject: String(form.get("subject") || ""),
         message: String(form.get("message") || ""),
         couponCode: String(form.get("couponCode") || ""),
@@ -140,6 +148,7 @@ export const action = async ({ request }) => {
         detail: result.detail || "",
         intent,
         channel: result.channel || String(form.get("channel") || "email"),
+        deliveryMode: result.deliveryMode || String(form.get("deliveryMode") || "manual"),
         waUrl: result.waUrl || "",
       };
     }
@@ -169,6 +178,18 @@ function statusBadge(status, t) {
   if (status === "synced") return <Badge tone="success">{t("tryOnMarketing.statusSynced")}</Badge>;
   if (status === "error") return <Badge tone="critical">{t("tryOnMarketing.statusError")}</Badge>;
   return <Badge>{t("tryOnMarketing.statusStored")}</Badge>;
+}
+
+function deliveryStatusBadge(status, t) {
+  const meta = normalizeDeliveryStatus(status);
+  if (!meta) return null;
+  const labelMap = {
+    sent: t("tryOnMarketing.reengagement.deliveryStatusSent"),
+    delivered: t("tryOnMarketing.reengagement.deliveryStatusDelivered"),
+    read: t("tryOnMarketing.reengagement.deliveryStatusRead"),
+    failed: t("tryOnMarketing.reengagement.deliveryStatusFailed"),
+  };
+  return <Badge tone={meta.tone}>{labelMap[meta.key]}</Badge>;
 }
 
 function abandonmentStatusBadge(status, t) {
@@ -234,10 +255,42 @@ export default function TryOnMarketingPage() {
   const [whatsappMessage, setWhatsappMessage] = useState(reengSettings.whatsappMessage || "");
   const [maxPer7d, setMaxPer7d] = useState(String(reengSettings.maxPer7d || 1));
   const [maxPer30d, setMaxPer30d] = useState(String(reengSettings.maxPer30d || 3));
+  const [whatsappAutoEnabled, setWhatsappAutoEnabled] = useState(
+    Boolean(reengSettings.whatsappAutoEnabled ?? reengSettings.whatsapp_auto_enabled),
+  );
 
-  // Manual send preview modal state
+  // WhatsApp Business Cloud API connection state
+  const [waStatus, setWaStatus] = useState(() => normalizeWhatsappConnectionStatus(null));
+  const [waLoading, setWaLoading] = useState(true);
+
+  const refreshWaStatus = useCallback(async () => {
+    setWaLoading(true);
+    try {
+      const res = await fetch("/api/whatsapp-admin/connection", { credentials: "same-origin" });
+      if (res.ok) {
+        const json = await res.json().catch(() => null);
+        setWaStatus(normalizeWhatsappConnectionStatus(json));
+      }
+    } catch {
+      // Keep manual wa.me fallback available even if whatsapp-admin is unreachable
+    } finally {
+      setWaLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (data.hasAccess) {
+      refreshWaStatus();
+    }
+  }, [data.hasAccess, refreshWaStatus]);
+
+  const waRecoveryMode = getWhatsappRecoveryMode(waStatus);
+  const metaApiReady = waRecoveryMode === "meta";
+
+  // Send preview modal state
   const [modalItem, setModalItem] = useState(null);
   const [modalChannel, setModalChannel] = useState("email");
+  const [modalDeliveryMode, setModalDeliveryMode] = useState("manual");
   const [modalSubject, setModalSubject] = useState("");
   const [modalCoupon, setModalCoupon] = useState("");
   const [modalMessage, setModalMessage] = useState("");
@@ -256,7 +309,12 @@ export default function TryOnMarketingPage() {
     } else if (res.ok && res.intent === "save_reengagement") {
       revalidator.revalidate();
     } else if (res.ok && res.intent === "send_manual") {
-      if (res.channel === "whatsapp" && res.waUrl && typeof window !== "undefined") {
+      if (
+        res.channel === "whatsapp" &&
+        res.deliveryMode !== "meta" &&
+        res.waUrl &&
+        typeof window !== "undefined"
+      ) {
         window.open(res.waUrl, "_blank", "noopener,noreferrer");
       }
       setModalItem(null);
@@ -311,7 +369,7 @@ export default function TryOnMarketingPage() {
     fetcher.submit(form, { method: "post" });
   }
 
-  function submitReengagementSettings() {
+  function submitReengagementSettings(nextWhatsappAuto = whatsappAutoEnabled) {
     const form = new FormData();
     form.set("intent", "save_reengagement");
     form.set("reengagementEnabled", reengEnabled ? "1" : "0");
@@ -322,10 +380,11 @@ export default function TryOnMarketingPage() {
     form.set("whatsappMessage", whatsappMessage);
     form.set("maxPer7d", maxPer7d);
     form.set("maxPer30d", maxPer30d);
+    form.set("whatsappAutoEnabled", nextWhatsappAuto ? "1" : "0");
     fetcher.submit(form, { method: "post" });
   }
 
-  function openPreviewModal(item, channel) {
+  function openPreviewModal(item, channel, preferredDeliveryMode = "manual") {
     const vars = {
       product: item.productTitle,
       size: item.recommendedSize !== "—" ? item.recommendedSize : "",
@@ -333,8 +392,11 @@ export default function TryOnMarketingPage() {
       shop: data.shopDomain,
     };
     const rawTpl = channel === "whatsapp" ? whatsappMessage : emailMessage;
+    const effectiveMode =
+      channel === "whatsapp" && preferredDeliveryMode === "meta" && metaApiReady ? "meta" : "manual";
     setModalItem(item);
     setModalChannel(channel);
+    setModalDeliveryMode(effectiveMode);
     setModalCoupon(couponCode);
     setModalSubject(renderReengagementTemplate(emailSubject, vars));
     setModalMessage(renderReengagementTemplate(rawTpl, vars));
@@ -347,6 +409,7 @@ export default function TryOnMarketingPage() {
     form.set("intent", "send_manual");
     form.set("abandonedTryonId", modalItem.id);
     form.set("channel", modalChannel);
+    form.set("deliveryMode", modalChannel === "whatsapp" ? modalDeliveryMode : "manual");
     form.set("subject", modalSubject);
     form.set("couponCode", modalCoupon);
     form.set("message", modalMessage);
@@ -408,9 +471,17 @@ export default function TryOnMarketingPage() {
       </BlockStack>
     );
 
+    const deliveryBadge =
+      activeTabKey === "whatsapp"
+        ? deliveryStatusBadge(item.deliveryStatus || item.lastDeliveryStatus || item.whatsappStatus, t)
+        : null;
+
     const statusCell = (
       <BlockStack gap="050">
-        <div>{abandonmentStatusBadge(item.status, t)}</div>
+        <InlineStack gap="100" wrap>
+          {abandonmentStatusBadge(item.status, t)}
+          {deliveryBadge}
+        </InlineStack>
         {item.lastSentAt ? (
           <Text as="span" variant="bodySm" tone="subdued">
             {t("tryOnMarketing.reengagement.sentAt", { when: formatDateTime(item.lastSentAt, locale) })}
@@ -423,15 +494,36 @@ export default function TryOnMarketingPage() {
     const disabledReason = !canOpenSend ? blockReasonLabel(item.blockReason, t) : "";
 
     const actionCell = canOpenSend ? (
-      <Button
-        size="slim"
-        variant={item.lastSentAt ? "secondary" : "primary"}
-        onClick={() => openPreviewModal(item, activeTabKey)}
-      >
-        {item.lastSentAt
-          ? t("tryOnMarketing.reengagement.resendButton")
-          : t("tryOnMarketing.reengagement.sendButton")}
-      </Button>
+      activeTabKey === "whatsapp" && metaApiReady ? (
+        <InlineStack gap="150" wrap>
+          <Button
+            size="slim"
+            variant={item.lastSentAt ? "secondary" : "primary"}
+            onClick={() => openPreviewModal(item, "whatsapp", "meta")}
+          >
+            {t("tryOnMarketing.reengagement.sendMetaApiButton")}
+          </Button>
+          <Button
+            size="slim"
+            variant="secondary"
+            onClick={() => openPreviewModal(item, "whatsapp", "manual")}
+          >
+            {t("tryOnMarketing.reengagement.sendManualWaButton")}
+          </Button>
+        </InlineStack>
+      ) : (
+        <Button
+          size="slim"
+          variant={item.lastSentAt ? "secondary" : "primary"}
+          onClick={() => openPreviewModal(item, activeTabKey, "manual")}
+        >
+          {item.lastSentAt
+            ? t("tryOnMarketing.reengagement.resendButton")
+            : activeTabKey === "whatsapp"
+              ? t("tryOnMarketing.reengagement.sendManualWaButton")
+              : t("tryOnMarketing.reengagement.sendButton")}
+        </Button>
+      )
     ) : (
       <BlockStack gap="050">
         <Button size="slim" disabled>
@@ -516,7 +608,9 @@ export default function TryOnMarketingPage() {
           <Layout.Section>
             <Banner tone="success">
               {result.channel === "whatsapp"
-                ? t("tryOnMarketing.reengagement.whatsappSentOk")
+                ? result.deliveryMode === "meta"
+                  ? t("tryOnMarketing.reengagement.whatsappMetaSentOk")
+                  : t("tryOnMarketing.reengagement.whatsappSentOk")
                 : t("tryOnMarketing.reengagement.emailSentOk")}
             </Banner>
           </Layout.Section>
@@ -546,6 +640,39 @@ export default function TryOnMarketingPage() {
               <div style={{ padding: "16px" }}>
                 {isContactTab ? (
                   <BlockStack gap="400">
+                    {activeTabKey === "whatsapp" ? (
+                      <BlockStack gap="300">
+                        <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
+                          <Badge tone={metaApiReady ? "success" : "info"}>
+                            {metaApiReady
+                              ? t("tryOnMarketing.reengagement.whatsappModeAuto")
+                              : t("tryOnMarketing.reengagement.whatsappModeManual")}
+                          </Badge>
+                          <Checkbox
+                            label={t("tryOnMarketing.reengagement.whatsappAutoEnabledLabel")}
+                            helpText={
+                              metaApiReady
+                                ? t("tryOnMarketing.reengagement.whatsappAutoEnabledHelp")
+                                : t("tryOnMarketing.reengagement.whatsappAutoRequiresMeta")
+                            }
+                            checked={whatsappAutoEnabled}
+                            disabled={!metaApiReady || busy}
+                            onChange={(checked) => {
+                              setWhatsappAutoEnabled(checked);
+                              submitReengagementSettings(checked);
+                            }}
+                          />
+                        </InlineStack>
+                        <WhatsappBusinessConnectionCard
+                          status={waStatus}
+                          loading={waLoading}
+                          t={t}
+                          onStatusRefresh={refreshWaStatus}
+                          compact
+                        />
+                        <Divider />
+                      </BlockStack>
+                    ) : null}
                     <InlineStack gap="300" align="space-between" blockAlign="end" wrap>
                       <InlineStack gap="300" wrap>
                         <div style={{ minWidth: 150 }}>
@@ -613,6 +740,17 @@ export default function TryOnMarketingPage() {
                       label={t("tryOnMarketing.reengagement.settingsEnabled")}
                       checked={reengEnabled}
                       onChange={setReengEnabled}
+                    />
+                    <Checkbox
+                      label={t("tryOnMarketing.reengagement.whatsappAutoEnabledLabel")}
+                      helpText={
+                        metaApiReady
+                          ? t("tryOnMarketing.reengagement.whatsappAutoEnabledHelp")
+                          : t("tryOnMarketing.reengagement.whatsappAutoRequiresMeta")
+                      }
+                      checked={whatsappAutoEnabled}
+                      disabled={!metaApiReady}
+                      onChange={setWhatsappAutoEnabled}
                     />
                     <InlineStack gap="300" wrap>
                       <div style={{ minWidth: 180 }}>
@@ -697,6 +835,15 @@ export default function TryOnMarketingPage() {
 
                 {activeTabKey === "integrations" ? (
                   <BlockStack gap="500">
+                    <WhatsappBusinessConnectionCard
+                      status={waStatus}
+                      loading={waLoading}
+                      t={t}
+                      onStatusRefresh={refreshWaStatus}
+                    />
+
+                    <Divider />
+
                     <BlockStack gap="300">
                       <Text as="h2" variant="headingMd">
                         {t("tryOnMarketing.connectionTitle")}
@@ -794,7 +941,9 @@ export default function TryOnMarketingPage() {
         primaryAction={{
           content:
             modalChannel === "whatsapp"
-              ? t("tryOnMarketing.reengagement.modalSendWhatsapp")
+              ? modalDeliveryMode === "meta"
+                ? t("tryOnMarketing.reengagement.modalSendWhatsappMeta")
+                : t("tryOnMarketing.reengagement.modalSendWhatsapp")
               : t("tryOnMarketing.reengagement.modalSendEmail"),
           loading: busy,
           disabled: !canConfirmModalSend,
@@ -838,6 +987,28 @@ export default function TryOnMarketingPage() {
                 </Banner>
               ) : null}
 
+              {modalChannel === "whatsapp" ? (
+                <Select
+                  label={t("tryOnMarketing.reengagement.modalDeliveryModeLabel")}
+                  options={[
+                    ...(metaApiReady
+                      ? [
+                          {
+                            label: t("tryOnMarketing.reengagement.modalDeliveryModeMeta"),
+                            value: "meta",
+                          },
+                        ]
+                      : []),
+                    {
+                      label: t("tryOnMarketing.reengagement.modalDeliveryModeManual"),
+                      value: "manual",
+                    },
+                  ]}
+                  value={modalDeliveryMode}
+                  onChange={setModalDeliveryMode}
+                />
+              ) : null}
+
               {modalChannel === "email" ? (
                 <TextField
                   label={t("tryOnMarketing.reengagement.emailSubjectLabel")}
@@ -865,7 +1036,9 @@ export default function TryOnMarketingPage() {
 
               <Text as="p" variant="bodySm" tone="subdued">
                 {modalChannel === "whatsapp"
-                  ? t("tryOnMarketing.reengagement.whatsappManualNote")
+                  ? modalDeliveryMode === "meta"
+                    ? t("tryOnMarketing.reengagement.whatsappMetaNote")
+                    : t("tryOnMarketing.reengagement.whatsappManualNote")
                   : t("tryOnMarketing.reengagement.emailManualNote")}
               </Text>
             </BlockStack>

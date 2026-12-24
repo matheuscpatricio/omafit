@@ -1088,6 +1088,37 @@ Deno.serve(async (req: Request) => {
       }
 
       const shopDomain = normalizeShopDomain(body.shop_domain || session.shopDomain);
+      const tryonSessionId = body.tryon_session_id ? String(body.tryon_session_id).trim() : null;
+      if (tryonSessionId) {
+        await linkTryonSessionToShopper(supabase, {
+          shopperId: session.shopperId,
+          shopDomain,
+          tryonSessionId,
+        });
+      }
+
+      const phoneHash = await sha256Hex(normalizedPhone);
+      if (tryonSessionId && UUID_RE.test(tryonSessionId)) {
+        await supabase
+          .from("abandoned_tryons")
+          .update({
+            shopper_id: session.shopperId,
+            phone_masked: phoneMasked,
+            contact_phone_hash: phoneHash,
+            updated_at: nowIso,
+          })
+          .eq("tryon_session_id", tryonSessionId)
+          .is("phone_masked", null);
+      }
+      await supabase
+        .from("abandoned_tryons")
+        .update({
+          phone_masked: phoneMasked,
+          contact_phone_hash: phoneHash,
+          updated_at: nowIso,
+        })
+        .eq("shopper_id", session.shopperId)
+        .is("phone_masked", null);
       const platform = String(body.platform || "shopify");
       const updateConsents: ConsentInput[] = Array.isArray(body.consents)
         ? [...(body.consents as ConsentInput[])]

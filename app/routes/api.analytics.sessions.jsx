@@ -8,6 +8,7 @@ export { headers } from "../security-headers.js";
 import { postgrestIdList } from "../admin-shop-scope.server.js";
 import { authenticate } from "../shopify.server";
 import { ensureShopHasActiveBilling } from "../billing-access.server";
+import { enrichProductsFromShopify } from "../analytics.server.js";
 
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
 const SUPABASE_SERVICE_KEY =
@@ -141,7 +142,7 @@ export async function loader({ request }) {
     const withDebug = (payload) => (debug && debugInfo ? { ...payload, debug: debugInfo } : payload);
 
     // 1) tryon_sessions + user_measurements (escopado por user_id quando disponível)
-    const selectTryon = "select=id,user_id,session_start_time,session_end_time,created_at,updated_at";
+    const selectTryon = "select=id,user_id,product_id,session_start_time,session_end_time,created_at,updated_at";
     const orderTryon = "order=session_start_time.desc";
     const orderTryonCreated = "order=created_at.desc";
 
@@ -159,7 +160,7 @@ export async function loader({ request }) {
 
     const buildTryonUrlMinimal = () => {
       const parts = [
-        "select=id,user_id,created_at,updated_at",
+        "select=id,user_id,product_id,created_at,updated_at",
         orderTryonCreated,
         "limit=500",
       ];
@@ -241,7 +242,7 @@ export async function loader({ request }) {
           });
 
           if (combined.length > 0) {
-            const enriched = await enrichCollectionHandlesFromShopify(combined);
+            const enriched = await enrichProductsFromShopify(admin, combined);
             return Response.json({ sessions: enriched, source: "user_measurements" });
           }
         }
@@ -326,7 +327,7 @@ export async function loader({ request }) {
       }
       if (userId && umBySession.size === 0 && data.length > 0) {
         try {
-          const minimalSelect = "select=id,user_id,created_at,updated_at";
+          const minimalSelect = "select=id,user_id,product_id,created_at,updated_at";
           const byUserUrl = `${SUPABASE_URL}/rest/v1/tryon_sessions?user_id=eq.${encodeURIComponent(userId)}&${minimalSelect}&order=created_at.desc&limit=500`;
           let lastResortSessions = await fetchSupabaseJson(byUserUrl);
           if (!Array.isArray(lastResortSessions)) lastResortSessions = [];
@@ -361,7 +362,7 @@ export async function loader({ request }) {
               });
             });
             if (combined.length > 0) {
-              const enriched = await enrichCollectionHandlesFromShopify(combined);
+              const enriched = await enrichProductsFromShopify(admin, combined);
               return Response.json(withDebug({ sessions: enriched, source: "user_measurements" }));
             }
           }
@@ -371,7 +372,7 @@ export async function loader({ request }) {
       }
       // Evita fallback genérico por user_measurements recente para não misturar dados entre lojas.
       const source = umBySession.size > 0 ? "session_analytics_with_user_measurements" : "session_analytics";
-      const enrichedData = await enrichCollectionHandlesFromShopify(data);
+      const enrichedData = await enrichProductsFromShopify(admin, data);
       return Response.json(withDebug({ sessions: enrichedData, source }));
     } catch (fallbackErr) {
       console.error("[api.analytics.sessions] fallback failed:", fallbackErr);

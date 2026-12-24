@@ -91,6 +91,7 @@ export default function WidgetPage() {
     cta_type: 'link',
     tryon_layout: 'default',
     tryon_layout_background_image: '',
+    font_mode: 'store',
     cta_button_border_radius: 40,
   });
   const [collectionsLoading, setCollectionsLoading] = useState(false);
@@ -183,6 +184,7 @@ export default function WidgetPage() {
               ? loadedConfig.tryon_layout
               : 'default',
           tryon_layout_background_image: loadedConfig.tryon_layout_background_image || '',
+          font_mode: loadedConfig.font_mode === 'omafit' ? 'omafit' : 'store',
           cta_button_border_radius: (() => {
             const n = Number(loadedConfig.cta_button_border_radius);
             if (!Number.isFinite(n)) return 40;
@@ -361,6 +363,7 @@ export default function WidgetPage() {
             ? configToSave.tryon_layout
             : 'default',
         tryon_layout_background_image: heroBackgroundValue || null,
+        font_mode: configToSave.font_mode === 'omafit' ? 'omafit' : 'store',
         cta_button_border_radius: (() => {
           const n = Number(configToSave.cta_button_border_radius);
           if (!Number.isFinite(n)) return 40;
@@ -503,6 +506,18 @@ export default function WidgetPage() {
   };
 
   const previewPrimaryColor = config.primary_color || '#810707';
+  useEffect(() => {
+    if (typeof document === "undefined" || config.font_mode !== "omafit") return;
+    const linkId = "omafit-admin-preview-font-plus-jakarta-sans";
+    if (document.getElementById(linkId)) return;
+    const linkEl = document.createElement("link");
+    linkEl.id = linkId;
+    linkEl.rel = "stylesheet";
+    linkEl.href = "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap";
+    document.head.appendChild(linkEl);
+  }, [config.font_mode]);
+
+  const previewFontFamily = config.font_mode === "omafit" ? "'Plus Jakarta Sans', sans-serif" : "inherit";
   const previewLinkText = config.link_text || t('widget.defaultLinkText');
   const previewButtonRadius = (() => {
     const n = Number(config.cta_button_border_radius);
@@ -646,7 +661,7 @@ export default function WidgetPage() {
                       <button
                         type="button"
                         style={{
-                          fontFamily: 'inherit',
+                          fontFamily: previewFontFamily,
                           display: 'inline-flex',
                           alignItems: 'center',
                           justifyContent: 'center',
@@ -671,7 +686,7 @@ export default function WidgetPage() {
                         href="#"
                         onClick={(event) => event.preventDefault()}
                         style={{
-                          fontFamily: 'inherit',
+                          fontFamily: previewFontFamily,
                           fontSize: 'inherit',
                           fontWeight: 'inherit',
                           lineHeight: 'inherit',
@@ -783,6 +798,33 @@ export default function WidgetPage() {
                     />
                   </BlockStack>
                 )}
+              </BlockStack>
+
+              <BlockStack gap="200">
+                <Text variant="bodyMd" fontWeight="semibold" as="span">
+                  {t("widget.fontModeLabel")}
+                </Text>
+                <Text variant="bodySm" tone="subdued">
+                  {t("widget.fontModeHelp")}
+                </Text>
+                <RadioButton
+                  label={t("widget.fontModeStore")}
+                  checked={config.font_mode !== "omafit"}
+                  name="font_mode"
+                  id="font-mode-store"
+                  onChange={(checked) => {
+                    if (checked) handleChange("font_mode", "store");
+                  }}
+                />
+                <RadioButton
+                  label={t("widget.fontModeOmafit")}
+                  checked={config.font_mode === "omafit"}
+                  name="font_mode"
+                  id="font-mode-omafit"
+                  onChange={(checked) => {
+                    if (checked) handleChange("font_mode", "omafit");
+                  }}
+                />
               </BlockStack>
 
               <BlockStack gap="200">

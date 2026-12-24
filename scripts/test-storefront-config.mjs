@@ -13,6 +13,7 @@ const value = buildStorefrontConfigValue({
   ctaType: "button",
   ctaButtonBorderRadius: 12,
   tryonLayout: "sidebar",
+  fontMode: "omafit",
   excludedCollections: ["cuecas", ""],
   stylistModeEnabled: true,
   shopDomain: "loja.myshopify.com",
@@ -22,6 +23,7 @@ assert.equal(value.storeLogo, "");
 assert.equal(value.embedPosition, "above_buy_buttons");
 assert.equal(value.ctaType, "button");
 assert.equal(value.tryonLayout, "sidebar");
+assert.equal(value.fontMode, "omafit");
 assert.deepEqual(value.excludedCollections, ["cuecas"]);
 assert.equal(value.billingPlan, "growth");
 assert.equal(value.stylistModeEnabled, true);
@@ -33,6 +35,7 @@ const urlLogo = buildStorefrontConfigValue({
 });
 assert.equal(urlLogo.storeLogo, "https://cdn.shopify.com/logo.png");
 assert.equal(urlLogo.tryonLayout, "default");
+assert.equal(urlLogo.fontMode, "store");
 assert.equal(urlLogo.widgetEnabled, false);
 assert.equal(urlLogo.billingPlan, null);
 

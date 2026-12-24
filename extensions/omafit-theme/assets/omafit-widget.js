@@ -1180,7 +1180,7 @@
         'Content-Type': 'application/json'
       };
       var selectWidgetCfgFull =
-        'id,shop_domain,link_text,primary_color,widget_enabled,excluded_collections,admin_locale,embed_position,cta_type,cta_button_border_radius,tryon_layout,tryon_layout_background_image';
+        'id,shop_domain,link_text,primary_color,widget_enabled,excluded_collections,admin_locale,embed_position,cta_type,cta_button_border_radius,tryon_layout,tryon_layout_background_image,font_mode';
       var selectWidgetCfgLegacy =
         'id,shop_domain,link_text,store_logo,primary_color,widget_enabled,excluded_collections,admin_locale,cta_button_border_radius,created_at,updated_at';
       var selectWidgetCfgNoExcluded =
@@ -1220,6 +1220,20 @@
       }
       if (!configResponse.ok) {
         var errT = await configResponse.text().catch(function () { return ''; });
+        if (
+          configResponse.status === 400 &&
+          errT &&
+          errT.indexOf('font_mode') !== -1 &&
+          selectWidgetCfgFull.indexOf('font_mode') !== -1
+        ) {
+          console.warn('⚠️ Coluna font_mode ausente no Supabase. Repetindo busca sem ela.');
+          selectWidgetCfgFull = selectWidgetCfgFull.replace(',font_mode', '');
+          configResponse = await fetch(
+            `${supabaseUrl}/rest/v1/widget_configurations?shop_domain=eq.${encodeURIComponent(shopDomain)}&select=${selectWidgetCfgFull}&order=updated_at.desc&limit=1`,
+            { headers: configHeaders }
+          );
+          errT = await configResponse.text().catch(function () { return ''; });
+        }
         if (
           configResponse.status === 400 &&
           errT &&
@@ -1460,6 +1474,10 @@
           if (rawLayout === 'sidebar') return 'sidebar';
           return 'default';
         })();
+      var normFontMode =
+        config && String(config.font_mode != null ? config.font_mode : '').trim().toLowerCase() === 'omafit'
+          ? 'omafit'
+          : 'store';
 
       const mappedConfig = {
         publicId: validPublicId,
@@ -1490,6 +1508,8 @@
           Number.isFinite(Number(config?.cta_button_border_radius))
             ? Number(config?.cta_button_border_radius)
             : null,
+        fontMode: normFontMode,
+        font_mode: normFontMode,
         tryonLayout: normTryonLayout,
         tryonLayoutBackgroundImage: config?.tryon_layout_background_image || '',
         tryon_layout_background_image: config?.tryon_layout_background_image || '',
@@ -1555,6 +1575,8 @@
         embedPosition: 'below_buy_buttons',
         ctaType: 'link',
         ctaButtonBorderRadius: null,
+        fontMode: 'store',
+        font_mode: 'store',
         tryonLayout: 'default',
         tryonLayoutBackgroundImage: '',
         tryon_layout_background_image: ''
@@ -2624,11 +2646,22 @@
 
     // Montar configuração — inclui storeLogo só se for URL (para o provador AR no iframe ler do config)
     // Base64 continua só via postMessage para o TryOn de roupa.
+    const OMAFIT_DEFAULT_FONT_FAMILY = 'Plus Jakarta Sans';
+    const isOmafitFontMode =
+      String(OMAFIT_CONFIG.fontMode || OMAFIT_CONFIG.font_mode || '').trim().toLowerCase() === 'omafit';
+    const resolvedWidgetFontFamily = isOmafitFontMode
+      ? OMAFIT_DEFAULT_FONT_FAMILY
+      : (arFontFromDom || getStoreFontStack());
+    const resolvedPostMessageFontFamily = isOmafitFontMode
+      ? OMAFIT_DEFAULT_FONT_FAMILY
+      : detectedFontFamily;
+
     const config = {
       storeName: OMAFIT_CONFIG.storeName || '',
       primaryColor: OMAFIT_CONFIG.colors?.primary || '#810707',
       storeLogo: storeLogoUrlForConfig,
-      fontFamily: arFontFromDom || getStoreFontStack(),
+      fontMode: isOmafitFontMode ? 'omafit' : 'store',
+      fontFamily: resolvedWidgetFontFamily,
       fontWeight: OMAFIT_CONFIG.fontWeight || '',
       fontStyle: OMAFIT_CONFIG.fontStyle || ''
     };
@@ -3274,7 +3307,7 @@
                 product_name: productInfo.productName || '',
                 ...sharedWidgetData,
                 storeLogo: OMAFIT_CONFIG.storeLogo, // Incluir logo na configuração também
-                fontFamily: detectedFontFamily, // Enviar fonte detectada
+                fontFamily: resolvedPostMessageFontFamily,
                 shopDomain: shopDomain,
                 collectionHandle: collectionHandle || '',
                 collectionHandles: productCollectionHandles,
@@ -3306,7 +3339,7 @@
                 productName: productInfo.productName || '',
                 product_name: productInfo.productName || '',
                 ...sharedWidgetData,
-                fontFamily: detectedFontFamily,
+                fontFamily: resolvedPostMessageFontFamily,
                 shopDomain: shopDomain,
                 collectionHandle: collectionHandle || '',
                 collectionHandles: productCollectionHandles,
@@ -3339,7 +3372,7 @@
               productName: productInfo.productName || '',
               product_name: productInfo.productName || '',
               ...sharedWidgetData,
-              fontFamily: detectedFontFamily, // Enviar fonte detectada
+              fontFamily: resolvedPostMessageFontFamily,
               shopDomain: shopDomain,
               collectionHandle: collectionHandle || '',
               collectionHandles: productCollectionHandles,
@@ -4322,6 +4355,8 @@
       embedPosition: embed,
       ctaType: cta,
       ctaButtonBorderRadius: Number.isFinite(radius) ? radius : null,
+      fontMode: String(raw.fontMode || raw.font_mode || '').trim().toLowerCase() === 'omafit' ? 'omafit' : 'store',
+      font_mode: String(raw.fontMode || raw.font_mode || '').trim().toLowerCase() === 'omafit' ? 'omafit' : 'store',
       tryonLayout: raw.tryonLayout === 'hero' || raw.tryonLayout === 'sidebar' ? raw.tryonLayout : 'default',
       tryonLayoutBackgroundImage: raw.tryonLayoutBackgroundImage || '',
       tryon_layout_background_image: raw.tryonLayoutBackgroundImage || '',
@@ -4350,11 +4385,29 @@
       '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">' +
       '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">' +
       '<meta http-equiv="Permissions-Policy" content="camera=*, microphone=*, fullscreen=*">' +
-      '<style>html,body,#root{width:100%;height:100%;margin:0;padding:0}' +
-      (fontStack && String(fontStack).trim() && String(fontStack).trim() !== 'inherit'
-        ? 'html,body,#root,#root *{font-family:' + String(fontStack).replace(/[<>]/g, '') + ' !important}'
-        : 'body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}') +
-      '</style>' +
+      (function () {
+        var rawFont = fontStack ? String(fontStack).trim().replace(/[<>]/g, '') : '';
+        if (!rawFont || rawFont === 'inherit') {
+          return '<style>html,body,#root{width:100%;height:100%;margin:0;padding:0}body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}</style>';
+        }
+        if (rawFont.indexOf(',') === -1) {
+          var googleName = rawFont.replace(/ /g, '+');
+          var escaped = rawFont.replace(/'/g, "\\'");
+          return (
+            '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=' +
+            googleName +
+            ':wght@300;400;500;600;700&display=swap">' +
+            '<style>html,body,#root{width:100%;height:100%;margin:0;padding:0}html,body,#root,#root *{font-family:\'' +
+            escaped +
+            '\',sans-serif !important}</style>'
+          );
+        }
+        return (
+          '<style>html,body,#root{width:100%;height:100%;margin:0;padding:0}html,body,#root,#root *{font-family:' +
+          rawFont +
+          ' !important}</style>'
+        );
+      })() +
       (cssUrl ? '<link rel="stylesheet" href="' + String(cssUrl).replace(/"/g, '') + '">' : '') +
       '</head><body><div id="root"></div><script>' +
       'window.__OMAFIT_SEARCH__=' + jsonForInlineScript(search) + ';' +

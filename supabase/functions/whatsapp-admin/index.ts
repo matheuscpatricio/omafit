@@ -299,7 +299,16 @@ Deno.serve(async (req: Request) => {
       const { data: conn } = await storeScope(supabase, store).maybeSingle();
       const connDecrypted = await decryptWhatsappConnectionRow(conn);
       if (!connDecrypted?.waba_id || !connDecrypted.access_token) {
-        return json({ error: "WABA not connected" }, 400);
+        const missingWaba = Boolean(connDecrypted?.phone_number_id && connDecrypted?.access_token && !connDecrypted?.waba_id);
+        return json(
+          {
+            error: missingWaba
+              ? "Falta o WABA ID (ID da Conta do WhatsApp Business). Preencha o WABA ID em Configuração manual de credenciais ou reconecte o WhatsApp Business."
+              : "WhatsApp Business não conectado. Conecte sua conta ou preencha as credenciais manuais.",
+            code: missingWaba ? "waba_id_missing" : "waba_not_connected",
+          },
+          400,
+        );
       }
       const remote = await listTemplates(connDecrypted.waba_id, connDecrypted.access_token);
       const now = new Date().toISOString();
@@ -337,7 +346,16 @@ Deno.serve(async (req: Request) => {
       const { data: conn } = await storeScope(supabase, store).maybeSingle();
       const connDecrypted = await decryptWhatsappConnectionRow(conn);
       if (!connDecrypted?.waba_id || !connDecrypted.access_token) {
-        return json({ error: "WABA not connected" }, 400);
+        const missingWaba = Boolean(connDecrypted?.phone_number_id && connDecrypted?.access_token && !connDecrypted?.waba_id);
+        return json(
+          {
+            error: missingWaba
+              ? "Falta o WABA ID (ID da Conta do WhatsApp Business). Preencha o WABA ID em Configuração manual de credenciais ou reconecte o WhatsApp Business."
+              : "WhatsApp Business não conectado. Conecte sua conta ou preencha as credenciais manuais.",
+            code: missingWaba ? "waba_id_missing" : "waba_not_connected",
+          },
+          400,
+        );
       }
       const body = await req.json().catch(() => ({}));
       const storeBaseUrl = body.store_base_url

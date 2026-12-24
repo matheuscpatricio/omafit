@@ -1,6 +1,6 @@
 export { headers } from "../security-headers.js";
-import { useState, useEffect, useMemo } from 'react';
-import { useSearchParams, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { redirect } from "react-router";
 import { Buffer } from "node:buffer";
 import {
@@ -10,16 +10,24 @@ import {
   Text,
   BlockStack,
   InlineStack,
-  Select,
   Spinner,
   Banner,
-  DataTable,
-  Box
-} from '@shopify/polaris';
-import { getShopDomain } from '../utils/getShopDomain';
-import { useAppI18n } from '../contexts/AppI18n';
+  Box,
+  Button,
+  TextField,
+} from "@shopify/polaris";
+import { useAppI18n } from "../contexts/AppI18n";
 import { authenticate } from "../shopify.server";
 import { ensureShopHasActiveBilling } from "../billing-access.server";
+import {
+  filterHeatmapProducts,
+  formatAnalyticsCurrency,
+  formatFitLabel,
+  formatPercent,
+  getAnalyticsCopy,
+  getHeatmapCellStyle,
+  normalizePeriodDays,
+} from "../utils/analytics-ui";
 
 export const loader = async ({ request }) => {
   const { admin, session } = await authenticate.admin(request);
@@ -41,1157 +49,640 @@ export const loader = async ({ request }) => {
   return null;
 };
 
-function normalizeGender(g) {
-  if (g == null || g === '') return null;
-  const s = String(g).toLowerCase();
-  if (s === 'male' || s === 'masculino' || s === 'm') return 'male';
-  if (s === 'female' || s === 'feminino' || s === 'f') return 'female';
-  return g;
+function ProductThumb({ src, alt }) {
+  if (src) {
+    return (
+      <img
+        src={src}
+        alt={alt || ""}
+        loading="lazy"
+        style={{
+          width: 36,
+          height: 36,
+          borderRadius: 8,
+          objectFit: "cover",
+          flexShrink: 0,
+          backgroundColor: "#F3F4F6",
+          border: "1px solid rgba(0,0,0,0.06)",
+        }}
+      />
+    );
+  }
+  return (
+    <div
+      aria-hidden="true"
+      style={{
+        width: 36,
+        height: 36,
+        borderRadius: 8,
+        flexShrink: 0,
+        backgroundColor: "#F3F4F6",
+        border: "1px solid rgba(0,0,0,0.06)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontSize: 12,
+        fontWeight: 600,
+        color: "#6B7280",
+      }}
+    >
+      {(alt || "?").slice(0, 2).toUpperCase()}
+    </div>
+  );
 }
 
-function getMeasurements(session) {
-  let m = null;
-  if (session.user_measurements) {
-    if (typeof session.user_measurements === 'string') {
-      try {
-        m = JSON.parse(session.user_measurements);
-      } catch (e) {
-        m = null;
-      }
-    } else {
-      m = session.user_measurements;
-    }
-  }
-  if (!m && (session.gender || session.recommended_size != null || session.body_type_index !== undefined || session.fit_preference_index !== undefined)) {
-    m = {
-      gender: session.gender,
-      recommended_size: session.recommended_size,
-      body_type_index: session.body_type_index,
-      fit_preference_index: session.fit_preference_index,
-      height: session.height,
-      weight: session.weight,
-      collection_handle: session.collection_handle
-    };
-  }
-  if (!m) return null;
-  
-  // Normaliza o gênero de múltiplas fontes
-  const gender = normalizeGender(m.gender ?? session.gender);
-  if (!gender || (gender !== 'male' && gender !== 'female')) {
-    // Se não conseguiu normalizar, tenta outras variações
-    const altGender = normalizeGender(session.gender);
-    if (!altGender || (altGender !== 'male' && altGender !== 'female')) {
-      return null;
-    }
-    // Usa o gênero alternativo se encontrado
-    return {
-      gender: altGender,
-      recommended_size: m.recommended_size ?? m.recommendedSize ?? session.recommended_size,
-      body_type_index: m.body_type_index ?? m.bodyType ?? session.body_type_index,
-      fit_preference_index: m.fit_preference_index ?? m.fitPreference ?? session.fit_preference_index,
-      height: m.height ?? session.height,
-      weight: m.weight ?? session.weight,
-      collection_handle: m.collection_handle ?? m.collectionHandle ?? session.collection_handle
-    };
-  }
-  
-  return {
-    gender,
-    recommended_size: m.recommended_size ?? m.recommendedSize ?? session.recommended_size,
-    body_type_index: m.body_type_index ?? m.bodyType ?? session.body_type_index,
-    fit_preference_index: m.fit_preference_index ?? m.fitPreference ?? session.fit_preference_index,
-    height: m.height ?? session.height,
-    weight: m.weight ?? session.weight,
-    collection_handle: m.collection_handle ?? m.collectionHandle ?? session.collection_handle
-  };
+function KpiCard({ label, value, subtext }) {
+  return (
+    <div
+      style={{
+        background: "#FFFFFF",
+        border: "1px solid #E5E7EB",
+        borderRadius: 12,
+        padding: "16px 18px",
+        display: "flex",
+        flexDirection: "column",
+        gap: 6,
+        minWidth: 0,
+      }}
+    >
+      <span style={{ fontSize: 12, fontWeight: 500, color: "#6B7280" }}>{label}</span>
+      <span style={{ fontSize: 26, fontWeight: 700, color: "#111827", letterSpacing: "-0.02em", lineHeight: 1.15 }}>
+        {value}
+      </span>
+      <span style={{ fontSize: 12, color: "#6B7280", lineHeight: 1.35 }}>{subtext}</span>
+    </div>
+  );
 }
 
-function getCollectionKey(session) {
-  // Tenta obter collection_handle de múltiplas fontes
-  const m = getMeasurements(session);
-  let handle = m?.collection_handle ?? session.collection_handle ?? '';
-  
-  // Se não encontrou, tenta em user_measurements se for objeto
-  if (!handle && session.user_measurements) {
-    try {
-      const um = typeof session.user_measurements === 'string' 
-        ? JSON.parse(session.user_measurements) 
-        : session.user_measurements;
-      handle = um?.collection_handle ?? um?.collectionHandle ?? '';
-    } catch (e) {
-      // Ignora erro de parse
-    }
-  }
-  
-  return handle || 'geral';
+function MiniBarRow({ label, count, percent, barColor = "#4F46E5" }) {
+  const safePct = Math.max(0, Math.min(100, Number(percent) || 0));
+  return (
+    <div style={{ display: "grid", gap: 4 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, gap: 8 }}>
+        <span style={{ fontWeight: 600, color: "#1F2937" }}>{label}</span>
+        <span style={{ color: "#6B7280" }}>
+          {count} ({formatPercent(safePct, 0) ?? "0"}%)
+        </span>
+      </div>
+      <div style={{ height: 6, borderRadius: 999, background: "#F3F4F6", overflow: "hidden" }}>
+        <div
+          style={{
+            height: "100%",
+            width: `${safePct}%`,
+            borderRadius: 999,
+            background: barColor,
+            transition: "width 0.25s ease",
+          }}
+        />
+      </div>
+    </div>
+  );
 }
 
 export default function AnalyticsPage() {
-  const [searchParams] = useSearchParams();
-  const navigate = useNavigate();
-  const { t, locale } = useAppI18n();
-  const shopDomain = getShopDomain(searchParams);
-  const appSearch = searchParams.toString();
-  const appBackHref = `/app${appSearch ? `?${appSearch}` : ''}`;
+  const { locale } = useAppI18n();
+  const copy = useMemo(() => getAnalyticsCopy(locale), [locale]);
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const BODY_TYPE_NAMES = useMemo(() => ({
-    0: t('analytics.bodyType0'),
-    1: t('analytics.bodyType1'),
-    2: t('analytics.bodyType2'),
-    3: t('analytics.bodyType3'),
-    4: t('analytics.bodyType4')
-  }), [t]);
-
-  const FIT_PREFERENCE_NAMES = useMemo(() => ({
-    0: t('analytics.fit0'),
-    1: t('analytics.fit1'),
-    2: t('analytics.fit2')
-  }), [t]);
-
-  const GENDER_LABELS = useMemo(() => ({
-    male: t('analytics.male'),
-    female: t('analytics.female')
-  }), [t]);
-
-  const MANNEQUIN_IMAGES = useMemo(() => ({
-    male: {
-      0: 'https://lhkgnirolvbmomeduoaj.supabase.co/storage/v1/object/public/Manequins/Manequim%20Levemente%20Magro.jpg',
-      1: 'https://lhkgnirolvbmomeduoaj.supabase.co/storage/v1/object/public/Manequins/manequimmasatletico.jpg',
-      2: 'https://lhkgnirolvbmomeduoaj.supabase.co/storage/v1/object/public/Manequins/manequimmasgordinho.jpg',
-      3: 'https://lhkgnirolvbmomeduoaj.supabase.co/storage/v1/object/public/Manequins/manequimmasforte.jpg',
-      4: 'https://lhkgnirolvbmomeduoaj.supabase.co/storage/v1/object/public/Manequins/manequimmasgordo.jpg'
-    },
-    female: {
-      0: 'https://lhkgnirolvbmomeduoaj.supabase.co/storage/v1/object/public/Manequins/manequimfemmagra.jpg',
-      1: 'https://lhkgnirolvbmomeduoaj.supabase.co/storage/v1/object/public/Manequins/manequimfemombrolargo.jpg',
-      2: 'https://lhkgnirolvbmomeduoaj.supabase.co/storage/v1/object/public/Manequins/manequimfemquadrillargo.jpg',
-      3: 'https://lhkgnirolvbmomeduoaj.supabase.co/storage/v1/object/public/Manequins/manequimfemcinturalarga.jpg',
-      4: 'https://lhkgnirolvbmomeduoaj.supabase.co/storage/v1/object/public/Manequins/manequimfembustolargo.jpg'
-    }
-  }), []);
-
-  const getMannequinImageUrl = (bodyTypeIndex, gender) => {
-    const normalizedGender = normalizeGender(gender);
-    const index = Number(bodyTypeIndex);
-    if (
-      bodyTypeIndex == null ||
-      Number.isNaN(index) ||
-      (normalizedGender !== 'male' && normalizedGender !== 'female')
-    ) {
-      return null;
-    }
-    return MANNEQUIN_IMAGES[normalizedGender]?.[index] ?? null;
-  };
-
+  const periodDays = normalizePeriodDays(searchParams.get("days") || "30");
+  const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [timeRange, setTimeRange] = useState('30');
-  const [metrics, setMetrics] = useState(null);
+  const [heatmapQuery, setHeatmapQuery] = useState("");
+  const [heatmapMode, setHeatmapMode] = useState("top15");
 
-  const toFriendlyAnalyticsError = (rawMessage) => {
-    const message = String(rawMessage || '').trim();
-    if (!message) return t('analytics.errorLoad');
-
-    const lower = message.toLowerCase();
-    const isRlsError =
-      message.includes('"code":"42501"') ||
-      lower.includes('row-level security policy') ||
-      lower.includes('row level security policy');
-
-    if (
-      isRlsError &&
-      (lower.includes('session_analytics') ||
-        lower.includes('tryon_sessions') ||
-        lower.includes('user_measurements') ||
-        lower.includes('shopify_shops'))
-    ) {
-      return 'Permissão negada no Supabase (RLS) para tabelas de analytics. Execute o SQL: supabase_fix_analytics_rls.sql';
-    }
-
-    return message;
-  };
-
-  useEffect(() => {
-    if (shopDomain) {
-      loadAnalytics();
-    } else {
-      setError(t('analytics.errorShopDomain'));
-      setLoading(false);
-    }
-  }, [timeRange, shopDomain, t]);
-
-  const loadAnalytics = async () => {
+  const fetchSummary = useCallback(async (days) => {
+    setLoading(true);
+    setError(null);
     try {
-      setLoading(true);
-      setError(null);
-      if (!shopDomain) {
-        throw new Error('Shop domain não encontrado.');
-      }
-
-      const supabaseUrl = window.ENV?.VITE_SUPABASE_URL || import.meta.env.VITE_SUPABASE_URL;
-      const supabaseKey = window.ENV?.VITE_SUPABASE_ANON_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY;
-      if (!supabaseUrl || !supabaseKey) {
-        throw new Error('Supabase não configurado.');
-      }
-
-      // Para lojas novas, força um sync rápido para garantir bootstrap de shopify_shops.
-      try {
-        await fetch('/api/billing/sync', { credentials: 'include', cache: 'no-store' });
-      } catch (_syncErr) {
-        // non-blocking
-      }
-
-      // Preferir endpoint interno (mais resiliente a schema legado e RLS).
-      let userId = null;
-      let imagesUsedMonth = 0;
-      let billingPlan = null;
-      let imagesIncluded = 0;
-      let pricePerExtraImage = 0;
-      let shopCurrency = 'USD';
-
-      try {
-        const internalShopRes = await fetch(
-          `/api/shopify-shop?shop=${encodeURIComponent(shopDomain)}`,
-          { credentials: 'include', cache: 'no-store' }
-        );
-        if (internalShopRes.ok) {
-          const internalShopData = await internalShopRes.json().catch(() => ({}));
-          const row = internalShopData?.shop || null;
-          userId = row?.user_id ?? null;
-          const rawImagesMonth = row?.images_used_month ?? 0;
-          const freeImagesUsed = Math.min(50, Number(row?.free_images_used) || 0);
-          const isOnDemandPlan = ['ondemand', 'basic', 'starter', 'free'].includes(String(row?.plan || '').toLowerCase());
-          imagesUsedMonth = isOnDemandPlan ? freeImagesUsed + rawImagesMonth : rawImagesMonth;
-          billingPlan = row?.plan ?? null;
-          imagesIncluded = row?.images_included ?? 0;
-          pricePerExtraImage = Number(row?.price_per_extra_image ?? 0) || 0;
-          shopCurrency = row?.currency || 'USD';
-        }
-      } catch (_internalErr) {
-        // fallback abaixo
-      }
-
-      // Fallback para leitura direta no Supabase se endpoint interno não retornou linha.
-      if (userId == null && imagesUsedMonth === 0) {
-        try {
-          const shopRes = await fetch(
-            `${supabaseUrl}/rest/v1/shopify_shops?shop_domain=eq.${encodeURIComponent(shopDomain)}&select=user_id,images_used_month,free_images_used,plan,images_included,price_per_extra_image`,
-            {
-              headers: {
-                apikey: supabaseKey,
-                Authorization: `Bearer ${supabaseKey}`,
-                'Content-Type': 'application/json'
-              }
-            }
-          );
-          if (shopRes.ok) {
-            const shopData = await shopRes.json();
-            userId = shopData?.[0]?.user_id ?? null;
-            imagesUsedMonth = shopData?.[0]?.images_used_month ?? 0;
-            const freeImagesUsed = Math.min(50, Number(shopData?.[0]?.free_images_used) || 0);
-            const isOnDemandPlan = ['ondemand', 'basic', 'starter', 'free'].includes(String(shopData?.[0]?.plan || '').toLowerCase());
-            if (isOnDemandPlan) {
-              imagesUsedMonth = freeImagesUsed + (imagesUsedMonth || 0);
-            }
-            billingPlan = shopData?.[0]?.plan ?? null;
-            imagesIncluded = shopData?.[0]?.images_included ?? 0;
-            pricePerExtraImage = Number(shopData?.[0]?.price_per_extra_image ?? 0) || 0;
-            shopCurrency = shopData?.[0]?.currency || 'USD';
-          } else {
-            console.warn('[Analytics] shopify_shops read failed:', shopRes.status);
-          }
-        } catch (shopErr) {
-          console.warn('[Analytics] erro ao buscar shopify_shops direto:', shopErr);
-        }
-      }
-
-      let ordersData = {};
-      try {
-        const ordersRes = await fetch(`/api/analytics-orders?period=${timeRange}`, { credentials: 'include' });
-        ordersData = ordersRes.ok ? await ordersRes.json().catch(() => ({})) : {};
-      } catch (e) {
-        console.warn('[Analytics] Erro ao buscar pedidos/devoluções:', e);
-      }
-
-      if (!userId) {
-        console.warn('[Analytics] user_id ausente para a loja; seguindo com leitura por shop_domain.');
-      }
-
-      const dateFilter = new Date();
-      dateFilter.setDate(dateFilter.getDate() - parseInt(timeRange, 10));
-
-      // Prioridade 1: API no servidor (usa service role, ignora RLS)
-      let sessionsData = [];
-      const apiParams = new URLSearchParams({
-        shop_domain: shopDomain,
-        ...(userId ? { user_id: userId } : {}),
-        ...(dateFilter ? { since: dateFilter.toISOString() } : {})
+      const qs = new URLSearchParams({ days: String(days) });
+      const shopParam = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("shop") : null;
+      if (shopParam) qs.set("shop", shopParam);
+      const response = await fetch(`/api/analytics/summary?${qs.toString()}`, {
+        credentials: "include",
+        headers: { Accept: "application/json" },
       });
-      console.log('[Analytics] Starting data fetch:', {
-        userId,
-        shopDomain,
-        timeRange,
-        dateFilter: dateFilter.toISOString()
-      });
-
-      try {
-        const apiRes = await fetch(`/api/analytics/sessions?${apiParams.toString()}`, { credentials: 'include' });
-        if (apiRes.ok) {
-          const json = await apiRes.json();
-          const list = Array.isArray(json.sessions) ? json.sessions : [];
-          if (list.length > 0) {
-            sessionsData = list;
-            console.log(`[Analytics] ✅ Loaded ${sessionsData.length} sessions via server API (session_analytics)`);
-          } else {
-            console.log('[Analytics] Server API OK but 0 sessions returned (shop_domain/user_id may have no data yet)');
-          }
-        } else {
-          const body = await apiRes.text().catch(() => '');
-          console.log('[Analytics] Server API returned', apiRes.status, body);
-          if (apiRes.status === 500 && body.includes('Supabase not configured')) {
-            console.warn('[Analytics] Configure SUPABASE_SERVICE_ROLE_KEY on the server to load session_analytics (avoids RLS).');
-          }
-        }
-      } catch (e) {
-        console.warn('[Analytics] Server API error:', e);
+      if (!response.ok) {
+        const text = await response.text().catch(() => "");
+        throw new Error(text || `HTTP ${response.status}`);
       }
-
-      // Fallback: buscar direto no Supabase (pode retornar 0 por RLS em session_analytics)
-      if (sessionsData.length === 0) {
-        // session_analytics: user_id + created_at
-        try {
-          let sessionsRes = await fetch(
-            `${supabaseUrl}/rest/v1/session_analytics?shop_domain=eq.${encodeURIComponent(shopDomain)}&select=*&order=created_at.desc&limit=500`,
-            {
-              headers: {
-                apikey: supabaseKey,
-                Authorization: `Bearer ${supabaseKey}`,
-                'Content-Type': 'application/json'
-              }
-            }
-          );
-          if (sessionsRes.ok) {
-            const fetchedData = await sessionsRes.json();
-            const byShop = fetchedData.filter(
-              (r) => r.shop_domain && String(r.shop_domain).toLowerCase() === shopDomain.toLowerCase(),
-            );
-            if (byShop.length > 0) {
-              sessionsData = byShop;
-              console.log(`[Analytics] Found ${sessionsData.length} sessions in session_analytics (fallback shop_domain)`);
-            }
-          }
-        } catch (err) {
-          console.warn(`[Analytics] Error querying session_analytics:`, err);
-        }
-      }
-
-      if (sessionsData.length === 0 && userId) {
-        console.log('[Analytics] Trying to fetch from tryon_sessions + user_measurements...');
-        try {
-          // Busca tryon_sessions com user_id ou relacionado
-          const tryonRes = await fetch(
-            `${supabaseUrl}/rest/v1/tryon_sessions?user_id=eq.${encodeURIComponent(userId)}&select=*&order=session_start_time.desc&limit=50`,
-            {
-              headers: {
-                apikey: supabaseKey,
-                Authorization: `Bearer ${supabaseKey}`,
-                'Content-Type': 'application/json'
-              }
-            }
-          );
-          
-          if (tryonRes.ok) {
-            const tryonSessions = await tryonRes.json();
-            console.log(`[Analytics] Found ${tryonSessions.length} tryon_sessions`);
-            
-            if (tryonSessions.length > 0) {
-              // Busca user_measurements para cada sessão
-              const sessionIds = tryonSessions
-                .map((s) => s.id)
-                .filter((id) => /^[A-Za-z0-9_-]{1,80}$/.test(String(id || "")));
-              if (sessionIds.length > 0) {
-                const measurementsRes = await fetch(
-                  `${supabaseUrl}/rest/v1/user_measurements?tryon_session_id=in.(${sessionIds.join(',')})&select=*`,
-                  {
-                    headers: {
-                      apikey: supabaseKey,
-                      Authorization: `Bearer ${supabaseKey}`,
-                      'Content-Type': 'application/json'
-                    }
-                  }
-                );
-                
-                if (measurementsRes.ok) {
-                  const measurements = await measurementsRes.json();
-                  console.log(`[Analytics] Found ${measurements.length} user_measurements`);
-                  
-                  // Combina tryon_sessions com user_measurements
-                  sessionsData = tryonSessions.map(session => {
-                    const measurement = measurements.find(m => m.tryon_session_id === session.id);
-                    return {
-                      ...session,
-                      gender: measurement?.gender || null,
-                      height: measurement?.height || null,
-                      weight: measurement?.weight || null,
-                      recommended_size: measurement?.recommended_size || null,
-                      body_type_index: measurement?.body_type_index ?? null,
-                      fit_preference_index: measurement?.fit_preference_index ?? null,
-                      collection_handle: measurement?.collection_handle || null,
-                      user_measurements: measurement ? JSON.stringify(measurement) : null,
-                      created_at: session.session_start_time || session.created_at
-                    };
-                  });
-                  
-                  console.log(`[Analytics] ✅ Combined ${sessionsData.length} sessions from tryon_sessions + user_measurements`);
-                }
-              }
-            }
-          }
-        } catch (err) {
-          console.warn('[Analytics] Error combining tryon_sessions + user_measurements:', err);
-        }
-      }
-      
-      console.log(`[Analytics] Final sessionsData count: ${sessionsData.length}`);
-      if (sessionsData.length > 0) {
-        console.log(`[Analytics] Sample session data:`, {
-          first: sessionsData[0],
-          hasGender: sessionsData.some(s => s.gender),
-          hasCollectionHandle: sessionsData.some(s => s.collection_handle),
-          genders: [...new Set(sessionsData.map(s => s.gender).filter(Boolean))],
-          collectionHandles: [...new Set(sessionsData.map(s => s.collection_handle).filter(Boolean))]
-        });
-      } else {
-        console.log(`[Analytics] ❌ No sessions found. Possible reasons:`);
-        console.log(`[Analytics]   1. Edge function not updated yet (check CORRECAO_EDGE_FUNCTION.md)`);
-        console.log(`[Analytics]   2. No try-ons generated yet`);
-        console.log(`[Analytics]   3. Data saved with different user_id or shop_domain`);
-        console.log(`[Analytics]   4. Execute supabase_check_session_data.sql to verify`);
-      }
-
-      const totalImagesProcessed = imagesUsedMonth ?? 0;
-
-      // Altura e peso médios apenas por gênero
-      const heightWeightByGender = { male: { heights: [], weights: [] }, female: { heights: [], weights: [] } };
-      sessionsData.forEach((session) => {
-        const m = getMeasurements(session);
-        if (!m || !m.gender || (m.gender !== 'male' && m.gender !== 'female')) return;
-        const h = parseFloat(m.height);
-        const w = parseFloat(m.weight);
-        if (!isNaN(h)) heightWeightByGender[m.gender].heights.push(h);
-        if (!isNaN(w)) heightWeightByGender[m.gender].weights.push(w);
-      });
-
-      const avg = (arr) => {
-        if (!arr.length) return null;
-        return arr.reduce((a, b) => a + b, 0) / arr.length;
-      };
-
-      const avgByGender = {
-        male: {
-          height: avg(heightWeightByGender.male.heights),
-          weight: avg(heightWeightByGender.male.weights)
-        },
-        female: {
-          height: avg(heightWeightByGender.female.heights),
-          weight: avg(heightWeightByGender.female.weights)
-        }
-      };
-
-      // Por coleção e gênero: tamanho mais sugerido, ajuste mais escolhido, corpo mais escolhido
-      const byKey = {};
-      let sessionsWithValidGender = 0;
-      let sessionsProcessed = 0;
-      
-      sessionsData.forEach((session) => {
-        const m = getMeasurements(session);
-        if (!m) {
-          // Tenta usar dados diretos da sessão se getMeasurements retornou null
-          const directGender = normalizeGender(session.gender);
-          if (directGender && (directGender === 'male' || directGender === 'female')) {
-            sessionsWithValidGender++;
-            const coll = getCollectionKey(session);
-            const key = `${coll}|${directGender}`;
-            if (!byKey[key]) {
-              byKey[key] = {
-                collection: coll === 'geral' ? 'Geral' : coll,
-                gender: directGender,
-                sizes: {},
-                fits: {},
-                bodyTypes: {}
-              };
-            }
-            const row = byKey[key];
-            if (session.recommended_size != null && session.recommended_size !== '') {
-              row.sizes[session.recommended_size] = (row.sizes[session.recommended_size] || 0) + 1;
-            }
-            if (session.fit_preference_index !== undefined && session.fit_preference_index !== null) {
-              const f = Number(session.fit_preference_index);
-              row.fits[f] = (row.fits[f] || 0) + 1;
-            }
-            if (session.body_type_index !== undefined && session.body_type_index !== null) {
-              const b = Number(session.body_type_index);
-              row.bodyTypes[b] = (row.bodyTypes[b] || 0) + 1;
-            }
-            sessionsProcessed++;
-          }
-          return;
-        }
-        
-        if (!m.gender || (m.gender !== 'male' && m.gender !== 'female')) {
-          return;
-        }
-        
-        sessionsWithValidGender++;
-        const coll = getCollectionKey(session);
-        const key = `${coll}|${m.gender}`;
-        if (!byKey[key]) {
-          byKey[key] = {
-            collection: coll === 'geral' ? 'Geral' : coll,
-            gender: m.gender,
-            sizes: {},
-            fits: {},
-            bodyTypes: {}
-          };
-        }
-        const row = byKey[key];
-        if (m.recommended_size != null && m.recommended_size !== '') {
-          row.sizes[m.recommended_size] = (row.sizes[m.recommended_size] || 0) + 1;
-        }
-        if (m.fit_preference_index !== undefined && m.fit_preference_index !== null) {
-          const f = Number(m.fit_preference_index);
-          row.fits[f] = (row.fits[f] || 0) + 1;
-        }
-        if (m.body_type_index !== undefined && m.body_type_index !== null) {
-          const b = Number(m.body_type_index);
-          row.bodyTypes[b] = (row.bodyTypes[b] || 0) + 1;
-        }
-        sessionsProcessed++;
-      });
-      
-      console.log('[Analytics] Sessions processed:', {
-        total: sessionsData.length,
-        withValidGender: sessionsWithValidGender,
-        processed: sessionsProcessed,
-        byCollectionGender: Object.keys(byKey).length,
-        keys: Object.keys(byKey),
-        sampleSessions: sessionsData.slice(0, 3).map(s => ({
-          id: s.id,
-          gender: s.gender,
-          collection_handle: s.collection_handle,
-          recommended_size: s.recommended_size,
-          body_type_index: s.body_type_index,
-          fit_preference_index: s.fit_preference_index,
-          hasUserMeasurements: !!s.user_measurements,
-          user_measurements_type: s.user_measurements ? (typeof s.user_measurements === 'string' ? 'string' : 'object') : 'null'
-        })),
-        sessionsWithoutGender: sessionsData.filter(s => {
-          const m = getMeasurements(s);
-          return !m || !m.gender || (m.gender !== 'male' && m.gender !== 'female');
-        }).length
-      });
-
-      const mostFreq = (obj) => {
-        if (!obj || !Object.keys(obj).length) return null;
-        const ent = Object.entries(obj).sort((a, b) => b[1] - a[1])[0];
-        return { value: ent[0], count: ent[1] };
-      };
-
-      const byCollectionGender = Object.entries(byKey)
-        .map(([, v]) => {
-          const mostSize = mostFreq(v.sizes);
-          const mostFit = mostFreq(v.fits);
-          const mostBodyType = mostFreq(v.bodyTypes);
-          
-          // Debug log
-          console.log('[Analytics] Processing collection/gender:', {
-            collection: v.collection,
-            gender: v.gender,
-            sizes: Object.keys(v.sizes).length,
-            fits: Object.keys(v.fits).length,
-            bodyTypes: Object.keys(v.bodyTypes).length,
-            mostSize,
-            mostFit,
-            mostBodyType
-          });
-          
-          return {
-            collection: v.collection,
-            gender: v.gender,
-            mostSize,
-            mostFit,
-            mostBodyType
-          };
-        })
-        .filter((item) => {
-          // Inclui se tiver pelo menos um dado (size, fit ou bodyType)
-          const hasSize = item.mostSize !== null;
-          const hasFit = item.mostFit !== null;
-          const hasBodyType = item.mostBodyType !== null;
-          const shouldInclude = hasSize || hasFit || hasBodyType;
-          
-          if (!shouldInclude) {
-            console.log('[Analytics] Filtering out item (no data):', item);
-          }
-          
-          return shouldInclude;
-        });
-      
-      console.log('[Analytics] Final byCollectionGender:', {
-        count: byCollectionGender.length,
-        items: byCollectionGender
-      });
-
-      const sessionsTotal = sessionsData.length;
-      const sessionsWithProfile = sessionsData.filter((s) => !!getMeasurements(s)).length;
-      const sessionsWithRecommendation = sessionsData.filter((s) => {
-        const m = getMeasurements(s);
-        const size = m?.recommended_size ?? s?.recommended_size;
-        return size != null && String(size).trim() !== '';
-      }).length;
-      const recommendationCoveragePercent =
-        sessionsTotal > 0 ? (sessionsWithRecommendation / sessionsTotal) * 100 : null;
-
-      const durationSeconds = sessionsData
-        .map((s) => {
-          const startRaw = s?.session_start_time || s?.created_at;
-          const endRaw = s?.session_end_time || s?.updated_at;
-          if (!startRaw || !endRaw) return null;
-          const start = new Date(startRaw).getTime();
-          const end = new Date(endRaw).getTime();
-          if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
-          const seconds = (end - start) / 1000;
-          if (seconds <= 0 || seconds > 7200) return null;
-          return seconds;
-        })
-        .filter((v) => typeof v === 'number');
-      const avgSessionSeconds =
-        durationSeconds.length > 0
-          ? durationSeconds.reduce((a, b) => a + b, 0) / durationSeconds.length
-          : null;
-
-      const usageByCollectionMap = {};
-      const bodyTypeMap = {};
-      const sizeMap = {};
-      const heatmapMap = {};
-      sessionsData.forEach((s) => {
-        const m = getMeasurements(s);
-        const coll = getCollectionKey(s) || 'geral';
-        usageByCollectionMap[coll] = (usageByCollectionMap[coll] || 0) + 1;
-        const body = m?.body_type_index;
-        if (body !== undefined && body !== null && !Number.isNaN(Number(body))) {
-          const bodyKey = String(Number(body));
-          bodyTypeMap[bodyKey] = (bodyTypeMap[bodyKey] || 0) + 1;
-        }
-        const size = m?.recommended_size ?? s?.recommended_size;
-        if (size != null && String(size).trim() !== '') {
-          const sizeKey = String(size).trim();
-          sizeMap[sizeKey] = (sizeMap[sizeKey] || 0) + 1;
-          const heatKey = `${coll}__${sizeKey}`;
-          heatmapMap[heatKey] = (heatmapMap[heatKey] || 0) + 1;
-        }
-      });
-      const usageByCollection = Object.entries(usageByCollectionMap)
-        .map(([collection, count]) => ({
-          collection: collection === 'geral' ? 'Geral' : collection,
-          count,
-          percent: sessionsTotal > 0 ? (count / sessionsTotal) * 100 : 0,
-        }))
-        .sort((a, b) => b.count - a.count)
-        .slice(0, 5);
-
-      const bodyTypeDistribution = Object.entries(bodyTypeMap)
-        .map(([bodyType, count]) => ({
-          bodyType,
-          label: BODY_TYPE_NAMES[bodyType] ?? bodyType,
-          count,
-          percent: sessionsTotal > 0 ? (count / sessionsTotal) * 100 : 0,
-        }))
-        .sort((a, b) => b.count - a.count);
-
-      const sizeDistribution = Object.entries(sizeMap)
-        .map(([size, count]) => ({
-          size,
-          count,
-          percent: sessionsTotal > 0 ? (count / sessionsTotal) * 100 : 0,
-        }))
-        .sort((a, b) => b.count - a.count)
-        .slice(0, 8);
-
-      const heatmapRows = Object.entries(heatmapMap)
-        .map(([key, count]) => {
-          const [collection, size] = key.split('__');
-          return {
-            collection: collection === 'geral' ? 'Geral' : collection,
-            size,
-            count,
-          };
-        })
-        .sort((a, b) => b.count - a.count)
-        .slice(0, 10);
-
-      const omafitRevenue = Number(ordersData.omafitRevenueAfter ?? 0) || 0;
-      const planCostMap = {
-        ondemand: 0,
-        starter: 0,
-        basic: 0,
-        growth: 89,
-        pro: 300,
-        enterprise: 600,
-      };
-      const planCost = planCostMap[String(billingPlan || '').toLowerCase()] || 0;
-      const extraImages = Math.max(0, (imagesUsedMonth || 0) - (imagesIncluded || 0));
-      const extraCost = extraImages * (pricePerExtraImage || 0);
-      const estimatedCost = planCost + extraCost;
-      const estimatedRoiPercent =
-        estimatedCost > 0 ? ((omafitRevenue - estimatedCost) / estimatedCost) * 100 : null;
-      const avoidedReturns = Math.max(0, (ordersData.returnsBefore ?? 0) - (ordersData.returnsAfter ?? 0));
-      const avgTicket = (ordersData.omafitOrdersAfter ?? 0) > 0 ? omafitRevenue / ordersData.omafitOrdersAfter : null;
-      const estimatedCostAvoided = avgTicket != null ? avoidedReturns * avgTicket : null;
-      const tableDivergenceAlert = recommendationCoveragePercent != null && recommendationCoveragePercent < 70
-        ? t('analytics.qualityLowCoverage', { percent: recommendationCoveragePercent.toFixed(1) })
-        : t('analytics.qualityHealthyCoverage');
-
-      setMetrics({
-        totalImagesProcessed,
-        avgByGender,
-        byCollectionGender,
-        ordersBefore: ordersData.ordersBefore ?? null,
-        ordersAfter: ordersData.ordersAfter ?? null,
-        omafitOrdersAfter: ordersData.omafitOrdersAfter ?? null,
-        omafitRevenueAfter: ordersData.omafitRevenueAfter ?? null,
-        returnsBefore: ordersData.returnsBefore ?? null,
-        returnsAfter: ordersData.returnsAfter ?? null,
-        conversionBefore: ordersData.conversionBefore ?? null,
-        conversionAfter: ordersData.conversionAfter ?? null,
-        ordersError: ordersData.error ?? null,
-        tableError: sessionsData.length === 0 ? 'No sessions found or table does not exist' : null,
-        finance: {
-          estimatedRoiPercent,
-          attributedRevenue: omafitRevenue,
-          estimatedCostAvoided,
-        },
-        currency: shopCurrency,
-        performance: {
-          sessionsTotal,
-          sessionsWithProfile,
-          sessionsWithRecommendation,
-          avgSessionSeconds,
-          usageByCollection,
-        },
-        quality: {
-          recommendationCoveragePercent,
-          tableDivergenceAlert,
-        },
-        intelligence: {
-          bodyTypeDistribution,
-          sizeDistribution,
-          heatmapRows,
-        }
-      });
+      const json = await response.json();
+      setSummary(json);
     } catch (err) {
-      console.error('[Analytics]', err);
-      // Não define erro crítico se for apenas problema de tabela não encontrada
-      if (err?.message?.includes('400') || err?.message?.includes('session_analytics') || err?.message?.includes('Failed to load resource')) {
-        // Tenta obter imagesUsedMonth novamente se necessário
-        let imagesUsedMonthFallback = 0;
-        try {
-          const supabaseUrl = window.ENV?.VITE_SUPABASE_URL || import.meta.env.VITE_SUPABASE_URL;
-          const supabaseKey = window.ENV?.VITE_SUPABASE_ANON_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY;
-          if (supabaseUrl && supabaseKey && shopDomain) {
-            const shopRes = await fetch(
-              `${supabaseUrl}/rest/v1/shopify_shops?shop_domain=eq.${encodeURIComponent(shopDomain)}&select=images_used_month`,
-              {
-                headers: {
-                  apikey: supabaseKey,
-                  Authorization: `Bearer ${supabaseKey}`,
-                  'Content-Type': 'application/json'
-                }
-              }
-            );
-            if (shopRes.ok) {
-              const shopData = await shopRes.json();
-              imagesUsedMonthFallback = shopData?.[0]?.images_used_month ?? 0;
-            }
-          }
-        } catch (e) {
-          console.warn('[Analytics] Could not fetch imagesUsedMonth:', e);
-        }
-        
-        setMetrics({
-          totalImagesProcessed: imagesUsedMonthFallback,
-          avgByGender: { male: { height: null, weight: null }, female: { height: null, weight: null } },
-          byCollectionGender: [],
-          ordersBefore: null,
-          ordersAfter: null,
-          omafitOrdersAfter: null,
-          omafitRevenueAfter: null,
-          returnsBefore: null,
-          returnsAfter: null,
-          conversionBefore: null,
-          conversionAfter: null,
-          ordersError: null,
-          tableError: 'no_sessions',
-          finance: { estimatedRoiPercent: null, attributedRevenue: null, estimatedCostAvoided: null },
-          currency: 'USD',
-          performance: { sessionsTotal: 0, sessionsWithProfile: 0, sessionsWithRecommendation: 0, avgSessionSeconds: null, usageByCollection: [] },
-          quality: { recommendationCoveragePercent: null, tableDivergenceAlert: t('analytics.qualityNoSessionCoverage') },
-          intelligence: { bodyTypeDistribution: [], sizeDistribution: [], heatmapRows: [] }
-        });
-      } else {
-        setError(toFriendlyAnalyticsError(err?.message || t('analytics.errorLoad')));
-      }
+      setError(err instanceof Error ? err.message : copy.errorLoad);
     } finally {
       setLoading(false);
     }
+  }, [copy.errorLoad]);
+
+  useEffect(() => {
+    void fetchSummary(periodDays);
+  }, [periodDays, fetchSummary]);
+
+  const handleChangePeriod = (nextDays) => {
+    const next = new URLSearchParams(searchParams);
+    next.set("days", String(nextDays));
+    setSearchParams(next, { replace: true });
   };
 
-  if (loading) {
-    return (
-      <Page title={t('analytics.title')} backAction={{ content: t('common.dashboard'), onAction: () => navigate(appBackHref) }}>
-        <Layout>
-          <Layout.Section>
-            <Card>
-              <BlockStack gap="400" inlineAlign="center">
-                <Spinner size="large" />
-                <Text variant="bodyMd">{t('analytics.loadingAnalytics')}</Text>
-              </BlockStack>
-            </Card>
-          </Layout.Section>
-        </Layout>
-      </Page>
-    );
-  }
-
-  const m = metrics ?? {};
-  const formatMoney = (value, currencyCode) => {
-    if (value == null || Number.isNaN(Number(value))) return '—';
-    try {
-      const localeForFormat =
-        locale === 'pt-BR' ? 'pt-BR' :
-        locale === 'es' ? 'es-ES' :
-        'en-US';
-      return new Intl.NumberFormat(localeForFormat, {
-        style: 'currency',
-        currency: currencyCode || 'USD',
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      }).format(Number(value));
-    } catch (_err) {
-      return `${currencyCode || 'USD'} ${Number(value).toFixed(2)}`;
-    }
-  };
-  const rows = (m.byCollectionGender || []).map((r) => {
-    const bodyLabel = r.mostBodyType != null ? (BODY_TYPE_NAMES[r.mostBodyType.value] ?? r.mostBodyType.value) : null;
-    const mannequinUrl = bodyLabel != null ? getMannequinImageUrl(r.mostBodyType.value, r.gender) : null;
-    const bodyTypeCell = bodyLabel != null ? (
-      <InlineStack gap="200" blockAlign="center" wrap={false}>
-        {mannequinUrl && (
-          <img
-            src={mannequinUrl}
-            alt=""
-            style={{ width: 40, height: 56, objectFit: 'contain', flexShrink: 0 }}
-            onError={(e) => { e.target.style.display = 'none'; }}
-          />
-        )}
-        <Text as="span" variant="bodyMd">{bodyLabel}</Text>
-      </InlineStack>
-    ) : '—';
-    return [
-      r.collection,
-      GENDER_LABELS[r.gender] || r.gender,
-      r.mostSize ? r.mostSize.value : '—',
-      r.mostFit != null ? (FIT_PREFERENCE_NAMES[r.mostFit.value] ?? r.mostFit.value) : '—',
-      bodyTypeCell
-    ];
-  });
-
-  const timeRangeOptions = [
-    { label: t('analytics.last7Days'), value: '7' },
-    { label: t('analytics.last30Days'), value: '30' },
-    { label: t('analytics.last90Days'), value: '90' },
-    { label: t('analytics.lastYear'), value: '365' }
-  ];
+  const kpis = summary?.kpis || null;
+  const currency = summary?.currency || "BRL";
+  const heatmap = summary?.productHeatmap || { sizes: [], maxCount: 0, totalRecommendations: 0, products: [] };
+  const visibleHeatmapProducts = useMemo(
+    () => filterHeatmapProducts(heatmap.products, heatmapQuery, heatmapMode),
+    [heatmap.products, heatmapQuery, heatmapMode],
+  );
+  const topProducts = Array.isArray(summary?.topProducts) ? summary.topProducts : [];
+  const audience = summary?.audienceProfile || null;
 
   return (
-    <Page
-      title={t('analytics.title')}
-      subtitle={t('analytics.subtitle')}
-      backAction={{ content: t('common.dashboard'), onAction: () => navigate(appBackHref) }}
-    >
+    <Page title={copy.pageTitle} subtitle={copy.pageSubtitle}>
       <Layout>
-        {error && (
-          <Layout.Section>
-            <Banner tone="critical" onDismiss={() => setError(null)}>
-              <p>{error}</p>
-            </Banner>
-          </Layout.Section>
-        )}
-
-        {m.ordersError && (
-          <Layout.Section>
-            <Banner tone="warning">
-              <p>{t('analytics.ordersError')}</p>
-            </Banner>
-          </Layout.Section>
-        )}
-
         <Layout.Section>
-          <Card>
-            <BlockStack gap="400">
-              <InlineStack align="space-between" blockAlign="center">
-                <Text variant="headingMd" as="h2">
-                  {t('analytics.analysisPeriod')}
-                </Text>
-                <Box minWidth="200px">
-                  <Select
-                    label=""
-                    options={timeRangeOptions}
-                    value={timeRange}
-                    onChange={setTimeRange}
-                  />
-                </Box>
+          <BlockStack gap="500">
+            {/* Filtro de período 7d / 30d / 90d + Atualizar */}
+            <InlineStack align="space-between" blockAlign="center" wrap gap="300">
+              <InlineStack gap="200" wrap>
+                {[
+                  { value: 7, label: copy.period7 },
+                  { value: 30, label: copy.period30 },
+                  { value: 90, label: copy.period90 },
+                ].map((opt) => (
+                  <Button
+                    key={opt.value}
+                    variant={periodDays === opt.value ? "primary" : "secondary"}
+                    onClick={() => handleChangePeriod(opt.value)}
+                    disabled={loading}
+                  >
+                    {opt.label}
+                  </Button>
+                ))}
               </InlineStack>
-            </BlockStack>
-          </Card>
-        </Layout.Section>
+              <Button onClick={() => void fetchSummary(periodDays)} loading={loading}>
+                {copy.reload}
+              </Button>
+            </InlineStack>
 
-        <Layout.Section>
-          <Text variant="headingLg" as="h2">{t('analytics.financialImpactTitle')}</Text>
-          <Text variant="bodyMd" tone="subdued">
-            {t('analytics.financialImpactSubtitle')}
-          </Text>
-          <InlineStack gap="400" wrap>
-            <div style={{ flex: '1 1 220px' }}>
-              <Card>
-                <BlockStack gap="200">
-                  <Text variant="bodyMd" fontWeight="semibold">{t('analytics.financialRoiTitle')}</Text>
-                  <Text variant="headingXl" as="p">
-                    {m.finance?.estimatedRoiPercent != null ? `${m.finance.estimatedRoiPercent.toFixed(1)}%` : '—'}
-                  </Text>
-                  <Text variant="bodyMd" tone="subdued">{t('analytics.financialRoiHelp')}</Text>
-                </BlockStack>
-              </Card>
-            </div>
-            <div style={{ flex: '1 1 220px' }}>
-              <Card>
-                <BlockStack gap="200">
-                  <Text variant="bodyMd" fontWeight="semibold">{t('analytics.financialRevenueTitle')}</Text>
-                  <Text variant="headingXl" as="p">
-                    {formatMoney(m.finance?.attributedRevenue, m.currency)}
-                  </Text>
-                  <Text variant="bodyMd" tone="subdued">{t('analytics.financialRevenueHelp')}</Text>
-                </BlockStack>
-              </Card>
-            </div>
-            <div style={{ flex: '1 1 220px' }}>
-              <Card>
-                <BlockStack gap="200">
-                  <Text variant="bodyMd" fontWeight="semibold">{t('analytics.financialAvoidedCostTitle')}</Text>
-                  <Text variant="headingXl" as="p">
-                    {formatMoney(m.finance?.estimatedCostAvoided, m.currency)}
-                  </Text>
-                  <Text variant="bodyMd" tone="subdued">{t('analytics.financialAvoidedCostHelp')}</Text>
-                </BlockStack>
-              </Card>
-            </div>
-          </InlineStack>
-        </Layout.Section>
-
-        <Layout.Section>
-          <Text variant="headingLg" as="h2">{t('analytics.performanceTitle')}</Text>
-          <Text variant="bodyMd" tone="subdued">
-            {t('analytics.performanceSubtitle')}
-          </Text>
-          <InlineStack gap="400" wrap>
-            <div style={{ flex: '1 1 220px' }}>
-              <Card>
-                <BlockStack gap="200">
-                  <Text variant="bodyMd" fontWeight="semibold">{t('analytics.performanceSessionsTitle')}</Text>
-                  <Text variant="headingXl" as="p">{m.performance?.sessionsTotal ?? 0}</Text>
-                  <Text variant="bodyMd" tone="subdued">{t('analytics.performanceSessionsHelp')}</Text>
-                </BlockStack>
-              </Card>
-            </div>
-            <div style={{ flex: '1 1 220px' }}>
-              <Card>
-                <BlockStack gap="200">
-                  <Text variant="bodyMd" fontWeight="semibold">{t('analytics.performanceSessionsWithProfileTitle')}</Text>
-                  <Text variant="headingXl" as="p">{m.performance?.sessionsWithProfile ?? 0}</Text>
-                  <Text variant="bodyMd" tone="subdued">{t('analytics.performanceSessionsWithProfileHelp')}</Text>
-                </BlockStack>
-              </Card>
-            </div>
-            <div style={{ flex: '1 1 220px' }}>
-              <Card>
-                <BlockStack gap="200">
-                  <Text variant="bodyMd" fontWeight="semibold">{t('analytics.performanceAvgSessionTitle')}</Text>
-                  <Text variant="headingXl" as="p">
-                    {m.performance?.avgSessionSeconds != null ? `${Math.round(m.performance.avgSessionSeconds)}s` : '—'}
-                  </Text>
-                  <Text variant="bodyMd" tone="subdued">{t('analytics.performanceAvgSessionHelp')}</Text>
-                </BlockStack>
-              </Card>
-            </div>
-          </InlineStack>
-          <Card>
-            <BlockStack gap="200">
-              <Text variant="headingMd" as="h3">{t('analytics.performanceUsageByCollectionTitle')}</Text>
-              {(m.performance?.usageByCollection || []).length > 0 ? (
-                <DataTable
-                  columnContentTypes={['text', 'numeric', 'numeric']}
-                  headings={[t('analytics.performanceUsageHeadingCollection'), t('analytics.performanceUsageHeadingSessions'), t('analytics.performanceUsageHeadingRate')]}
-                  rows={(m.performance?.usageByCollection || []).map((row) => [
-                    row.collection,
-                    String(row.count),
-                    `${row.percent.toFixed(1)}%`,
-                  ])}
-                />
-              ) : (
-                <Text variant="bodyMd" tone="subdued">{t('analytics.performanceNoSessionData')}</Text>
-              )}
-            </BlockStack>
-          </Card>
-        </Layout.Section>
-
-        <Layout.Section>
-          <Text variant="headingLg" as="h2">{t('analytics.qualityTitle')}</Text>
-          <Text variant="bodyMd" tone="subdued">
-            {t('analytics.qualitySubtitle')}
-          </Text>
-          <InlineStack gap="400" wrap>
-            <div style={{ flex: '1 1 220px' }}>
-              <Card>
-                <BlockStack gap="200">
-                  <Text variant="bodyMd" fontWeight="semibold">{t('analytics.qualityReturnsBeforeTitle')}</Text>
-                  <Text variant="headingXl" as="p">{m.returnsBefore != null ? m.returnsBefore : '—'}</Text>
-                  <Text variant="bodyMd" tone="subdued">{t('analytics.qualityReturnsBeforeHelp')}</Text>
-                </BlockStack>
-              </Card>
-            </div>
-            <div style={{ flex: '1 1 220px' }}>
-              <Card>
-                <BlockStack gap="200">
-                  <Text variant="bodyMd" fontWeight="semibold">{t('analytics.qualityReturnsAfterTitle')}</Text>
-                  <Text variant="headingXl" as="p">{m.returnsAfter != null ? m.returnsAfter : '—'}</Text>
-                  <Text variant="bodyMd" tone="subdued">{t('analytics.qualityReturnsAfterHelp')}</Text>
-                </BlockStack>
-              </Card>
-            </div>
-            <div style={{ flex: '1 1 220px' }}>
-              <Card>
-                <BlockStack gap="200">
-                  <Text variant="bodyMd" fontWeight="semibold">{t('analytics.qualityUsersVsNonUsersTitle')}</Text>
-                  <Text variant="headingXl" as="p">
-                    {(m.omafitOrdersAfter != null && m.ordersAfter > 0)
-                      ? `${((m.omafitOrdersAfter / m.ordersAfter) * 100).toFixed(1)}%`
-                      : '—'}
-                  </Text>
-                  <Text variant="bodyMd" tone="subdued">{t('analytics.qualityUsersVsNonUsersHelp')}</Text>
-                </BlockStack>
-              </Card>
-            </div>
-          </InlineStack>
-          <Card>
-            <BlockStack gap="200">
-              <Text variant="headingMd" as="h3">{t('analytics.qualityTableAlertTitle')}</Text>
-              <Banner tone={(m.quality?.recommendationCoveragePercent != null && m.quality?.recommendationCoveragePercent < 70) ? 'warning' : 'success'}>
-                <p>{m.quality?.tableDivergenceAlert || 'Sem alertas no período.'}</p>
+            {error ? (
+              <Banner tone="critical" title={copy.errorLoad}>
+                <p>{error}</p>
               </Banner>
-              <Text variant="bodyMd" tone="subdued">
-                {t('analytics.qualityCoverageLabel')}: {m.quality?.recommendationCoveragePercent != null ? `${m.quality.recommendationCoveragePercent.toFixed(1)}%` : '—'}
-              </Text>
-            </BlockStack>
-          </Card>
-        </Layout.Section>
+            ) : null}
 
-        <Layout.Section>
-          <Text variant="headingLg" as="h2">{t('analytics.intelligenceTitle')}</Text>
-          <Text variant="bodyMd" tone="subdued">
-            {t('analytics.intelligenceSubtitle')}
-          </Text>
-          <InlineStack gap="400" wrap>
-            <div style={{ flex: '1 1 240px' }}>
+            {loading && !summary ? (
               <Card>
-                <BlockStack gap="200">
-                  <Text variant="headingMd" as="h3">{t('analytics.male')}</Text>
-                  <Text variant="bodyMd" tone="subdued">
-                    {t('analytics.avgHeight')} {m.avgByGender?.male?.height != null ? `${m.avgByGender.male.height.toFixed(1)} cm` : '—'}
-                  </Text>
-                  <Text variant="bodyMd" tone="subdued">
-                    {t('analytics.avgWeight')} {m.avgByGender?.male?.weight != null ? `${m.avgByGender.male.weight.toFixed(1)} kg` : '—'}
-                  </Text>
-                </BlockStack>
+                <Box padding="800">
+                  <InlineStack align="center" gap="300" blockAlign="center">
+                    <Spinner size="small" />
+                    <Text as="span" tone="subdued">
+                      {copy.loading}
+                    </Text>
+                  </InlineStack>
+                </Box>
               </Card>
-            </div>
-            <div style={{ flex: '1 1 240px' }}>
+            ) : summary ? (
+              <>
+                {/* 1. Barra de KPIs */}
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+                    gap: 12,
+                  }}
+                >
+                  <KpiCard
+                    label={copy.kpiSessions}
+                    value={String(kpis?.totalSessions ?? 0)}
+                    subtext={copy.kpiSessionsSub(formatPercent(kpis?.recommendationRatePercent))}
+                  />
+                  <KpiCard
+                    label={copy.kpiOrders}
+                    value={String(kpis?.omafitOrders ?? 0)}
+                    subtext={copy.kpiOrdersSub(formatPercent(kpis?.omafitConversionPercent))}
+                  />
+                  <KpiCard
+                    label={copy.kpiRevenue}
+                    value={formatAnalyticsCurrency(kpis?.omafitRevenue ?? 0, currency, locale)}
+                    subtext={copy.kpiRevenueSub(kpis?.totalOrders)}
+                  />
+                  <KpiCard
+                    label={copy.kpiReturns}
+                    value={String(kpis?.returnsCount ?? 0)}
+                    subtext={copy.kpiReturnsSub(
+                      formatPercent(kpis?.returnsRatePercent),
+                      kpis?.returnsDeltaPercent != null ? Number(formatPercent(kpis.returnsDeltaPercent)) : null,
+                    )}
+                  />
+                </div>
+
+                {/* 2. Mapa de calor: Produto × Tamanho */}
+                <Card>
+                  <BlockStack gap="400">
+                    <InlineStack align="space-between" blockAlign="start" wrap gap="300">
+                      <BlockStack gap="100">
+                        <Text as="h2" variant="headingMd">
+                          {copy.heatmapTitle}
+                        </Text>
+                        <Text as="p" variant="bodySm" tone="subdued">
+                          {copy.heatmapSubtitle}
+                        </Text>
+                      </BlockStack>
+                      <InlineStack gap="200" blockAlign="center" wrap>
+                        <div style={{ minWidth: 210 }}>
+                          <TextField
+                            label={copy.heatmapSearchPlaceholder}
+                            labelHidden
+                            value={heatmapQuery}
+                            onChange={setHeatmapQuery}
+                            placeholder={copy.heatmapSearchPlaceholder}
+                            autoComplete="off"
+                            clearButton
+                            onClearButtonClick={() => setHeatmapQuery("")}
+                          />
+                        </div>
+                        <InlineStack gap="100">
+                          <Button
+                            size="slim"
+                            variant={heatmapMode === "top15" ? "primary" : "secondary"}
+                            onClick={() => setHeatmapMode("top15")}
+                          >
+                            {copy.heatmapTop15}
+                          </Button>
+                          <Button
+                            size="slim"
+                            variant={heatmapMode === "all" ? "primary" : "secondary"}
+                            onClick={() => setHeatmapMode("all")}
+                          >
+                            {copy.heatmapAll} ({heatmap.products?.length || 0})
+                          </Button>
+                        </InlineStack>
+                      </InlineStack>
+                    </InlineStack>
+
+                    {visibleHeatmapProducts.length > 0 && heatmap.sizes?.length > 0 ? (
+                      <>
+                        <div
+                          style={{
+                            overflowX: "auto",
+                            border: "1px solid #E5E7EB",
+                            borderRadius: 10,
+                          }}
+                        >
+                          <table
+                            style={{
+                              width: "100%",
+                              borderCollapse: "separate",
+                              borderSpacing: 0,
+                              fontSize: 13,
+                            }}
+                          >
+                            <thead>
+                              <tr>
+                                <th
+                                  style={{
+                                    position: "sticky",
+                                    left: 0,
+                                    zIndex: 2,
+                                    background: "#F9FAFB",
+                                    textAlign: "left",
+                                    padding: "10px 12px",
+                                    borderBottom: "1px solid #E5E7EB",
+                                    fontWeight: 600,
+                                    color: "#374151",
+                                    minWidth: 230,
+                                  }}
+                                >
+                                  {copy.heatmapProductCol}
+                                </th>
+                                {heatmap.sizes.map((size) => (
+                                  <th
+                                    key={size}
+                                    style={{
+                                      background: "#F9FAFB",
+                                      textAlign: "center",
+                                      padding: "10px 8px",
+                                      borderBottom: "1px solid #E5E7EB",
+                                      fontWeight: 600,
+                                      color: "#374151",
+                                      minWidth: 56,
+                                      whiteSpace: "nowrap",
+                                    }}
+                                  >
+                                    {size}
+                                  </th>
+                                ))}
+                                <th
+                                  style={{
+                                    background: "#F9FAFB",
+                                    textAlign: "right",
+                                    padding: "10px 12px",
+                                    borderBottom: "1px solid #E5E7EB",
+                                    fontWeight: 600,
+                                    color: "#374151",
+                                    whiteSpace: "nowrap",
+                                  }}
+                                >
+                                  {copy.heatmapTotalCol}
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {visibleHeatmapProducts.map((product) => {
+                                const title = product.productTitle || product.productHandle || copy.unnamedProduct;
+                                return (
+                                  <tr key={product.productId || title}>
+                                    <td
+                                      style={{
+                                        position: "sticky",
+                                        left: 0,
+                                        zIndex: 1,
+                                        background: "#FFFFFF",
+                                        padding: "8px 12px",
+                                        borderBottom: "1px solid #F3F4F6",
+                                        verticalAlign: "middle",
+                                      }}
+                                    >
+                                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                                        <ProductThumb src={product.productImageUrl} alt={title} />
+                                        <div style={{ minWidth: 0 }}>
+                                          <div
+                                            title={title}
+                                            style={{
+                                              fontWeight: 600,
+                                              color: "#111827",
+                                              whiteSpace: "nowrap",
+                                              overflow: "hidden",
+                                              textOverflow: "ellipsis",
+                                              maxWidth: 200,
+                                            }}
+                                          >
+                                            {title}
+                                          </div>
+                                          {product.topSize ? (
+                                            <div style={{ fontSize: 11, color: "#6B7280", marginTop: 2 }}>
+                                              {copy.heatmapTopSizeLabel}: <strong>{product.topSize}</strong>
+                                            </div>
+                                          ) : null}
+                                        </div>
+                                      </div>
+                                    </td>
+                                    {heatmap.sizes.map((size) => {
+                                      const cell = product.cells?.[size];
+                                      const count = cell?.count || 0;
+                                      const pct = cell?.percent ?? 0;
+                                      const style = getHeatmapCellStyle(count, heatmap.maxCount);
+                                      return (
+                                        <td
+                                          key={size}
+                                          title={`${title} · ${size}: ${count} (${formatPercent(pct, 0) ?? 0}%)`}
+                                          style={{
+                                            padding: 4,
+                                            borderBottom: "1px solid #F3F4F6",
+                                            textAlign: "center",
+                                            verticalAlign: "middle",
+                                          }}
+                                        >
+                                          <div
+                                            style={{
+                                              borderRadius: 6,
+                                              padding: "6px 4px",
+                                              backgroundColor: style.backgroundColor,
+                                              color: style.color,
+                                              minHeight: 40,
+                                              display: "flex",
+                                              flexDirection: "column",
+                                              alignItems: "center",
+                                              justifyContent: "center",
+                                              lineHeight: 1.15,
+                                            }}
+                                          >
+                                            <span style={{ fontWeight: count > 0 ? 700 : 400, fontSize: 12 }}>
+                                              {count > 0 ? count : "—"}
+                                            </span>
+                                            {count > 0 ? (
+                                              <span style={{ fontSize: 10, color: style.subColor, marginTop: 2 }}>
+                                                {formatPercent(pct, 0) ?? "0"}%
+                                              </span>
+                                            ) : null}
+                                          </div>
+                                        </td>
+                                      );
+                                    })}
+                                    <td
+                                      style={{
+                                        padding: "8px 12px",
+                                        borderBottom: "1px solid #F3F4F6",
+                                        textAlign: "right",
+                                        fontWeight: 600,
+                                        color: "#111827",
+                                        whiteSpace: "nowrap",
+                                      }}
+                                    >
+                                      {product.totalRecommendations ?? product.totalSessions ?? 0}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 6, fontSize: 11, color: "#6B7280" }}>
+                          <span>{copy.heatmapLegendLow}</span>
+                          {["#F6F6F7", "#EEF2FF", "#C7D2FE", "#818CF8", "#4338CA"].map((hex) => (
+                            <span
+                              key={hex}
+                              style={{
+                                width: 14,
+                                height: 14,
+                                borderRadius: 3,
+                                backgroundColor: hex,
+                                border: "1px solid rgba(0,0,0,0.06)",
+                                display: "inline-block",
+                              }}
+                            />
+                          ))}
+                          <span>{copy.heatmapLegendHigh}</span>
+                        </div>
+                      </>
+                    ) : (
+                      <Text as="p" tone="subdued">
+                        {copy.heatmapEmpty}
+                      </Text>
+                    )}
+                  </BlockStack>
+                </Card>
+
+                {/* 3. Ranking de Produtos */}
+                <Card>
+                  <BlockStack gap="400">
+                    <BlockStack gap="100">
+                      <Text as="h2" variant="headingMd">
+                        {copy.rankingTitle}
+                      </Text>
+                      <Text as="p" variant="bodySm" tone="subdued">
+                        {copy.rankingSubtitle}
+                      </Text>
+                    </BlockStack>
+
+                    {topProducts.length > 0 ? (
+                      <div style={{ overflowX: "auto" }}>
+                        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+                          <thead>
+                            <tr style={{ borderBottom: "1px solid #E5E7EB", color: "#6B7280", textAlign: "left" }}>
+                              <th style={{ padding: "8px 10px", fontWeight: 600 }}>{copy.rankingProduct}</th>
+                              <th style={{ padding: "8px 10px", fontWeight: 600, textAlign: "right" }}>{copy.rankingSessions}</th>
+                              <th style={{ padding: "8px 10px", fontWeight: 600 }}>{copy.rankingTopSize}</th>
+                              <th style={{ padding: "8px 10px", fontWeight: 600 }}>{copy.rankingPreferredFit}</th>
+                              <th style={{ padding: "8px 10px", fontWeight: 600, textAlign: "right" }}>{copy.rankingOrdersConv}</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {topProducts.map((item) => {
+                              const title = item.productTitle || item.productHandle || copy.unnamedProduct;
+                              const convStr = formatPercent(item.conversionPercent);
+                              return (
+                                <tr key={item.productId || title} style={{ borderBottom: "1px solid #F3F4F6" }}>
+                                  <td style={{ padding: "10px 10px" }}>
+                                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                                      <ProductThumb src={item.productImageUrl} alt={title} />
+                                      <span style={{ fontWeight: 600, color: "#111827" }}>{title}</span>
+                                    </div>
+                                  </td>
+                                  <td style={{ padding: "10px 10px", textAlign: "right", fontWeight: 600, color: "#111827" }}>
+                                    {item.sessions ?? 0}
+                                  </td>
+                                  <td style={{ padding: "10px 10px", color: "#374151" }}>
+                                    {item.topSize ? (
+                                      <span>
+                                        <strong>{item.topSize}</strong>
+                                        {item.topSizePercent != null ? ` (${formatPercent(item.topSizePercent, 0)}%)` : ""}
+                                      </span>
+                                    ) : (
+                                      "—"
+                                    )}
+                                  </td>
+                                  <td style={{ padding: "10px 10px", color: "#374151" }}>
+                                    {formatFitLabel(item.preferredFit, item.preferredFitIndex, copy)}
+                                  </td>
+                                  <td style={{ padding: "10px 10px", textAlign: "right", color: "#374151" }}>
+                                    {item.orders != null ? (
+                                      <span>
+                                        <strong>{item.orders}</strong>
+                                        {convStr != null ? ` (${convStr}%)` : ""}
+                                      </span>
+                                    ) : (
+                                      "—"
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <Text as="p" tone="subdued">
+                        {copy.rankingEmpty}
+                      </Text>
+                    )}
+                  </BlockStack>
+                </Card>
+
+                {/* 4. Perfil do Público (1 bloco compacto) */}
+                <Card>
+                  <BlockStack gap="400">
+                    <BlockStack gap="100">
+                      <Text as="h2" variant="headingMd">
+                        {copy.audienceTitle}
+                      </Text>
+                      <Text as="p" variant="bodySm" tone="subdued">
+                        {copy.audienceSubtitle(audience?.totalWithProfile ?? 0)}
+                      </Text>
+                    </BlockStack>
+
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                        gap: 20,
+                      }}
+                    >
+                      {/* Coluna 1: Distribuição de tamanhos */}
+                      <div style={{ display: "grid", gap: 10, alignContent: "start" }}>
+                        <span style={{ fontSize: 13, fontWeight: 600, color: "#111827" }}>{copy.audienceSizes}</span>
+                        {audience?.sizeDistribution?.length > 0 ? (
+                          audience.sizeDistribution.slice(0, 8).map((row) => (
+                            <MiniBarRow key={row.size} label={row.size} count={row.count} percent={row.percent} />
+                          ))
+                        ) : (
+                          <span style={{ fontSize: 12, color: "#6B7280" }}>{copy.noProfileData}</span>
+                        )}
+                      </div>
+
+                      {/* Coluna 2: Preferência de ajuste */}
+                      <div style={{ display: "grid", gap: 10, alignContent: "start" }}>
+                        <span style={{ fontSize: 13, fontWeight: 600, color: "#111827" }}>{copy.audienceFit}</span>
+                        {audience?.fitPreferenceDistribution?.length > 0 ? (
+                          audience.fitPreferenceDistribution.map((row) => (
+                            <MiniBarRow
+                              key={row.fit || String(row.fitIndex)}
+                              label={formatFitLabel(row.fit, row.fitIndex, copy)}
+                              count={row.count}
+                              percent={row.percent}
+                              barColor="#0EA5E9"
+                            />
+                          ))
+                        ) : (
+                          <span style={{ fontSize: 12, color: "#6B7280" }}>{copy.noProfileData}</span>
+                        )}
+                      </div>
+
+                      {/* Coluna 3: Médias por gênero */}
+                      <div style={{ display: "grid", gap: 10, alignContent: "start" }}>
+                        <span style={{ fontSize: 13, fontWeight: 600, color: "#111827" }}>{copy.audienceGender}</span>
+                        {[
+                          { key: "female", label: copy.genderFemale, stats: audience?.byGender?.female },
+                          { key: "male", label: copy.genderMale, stats: audience?.byGender?.male },
+                        ].map(({ key, label, stats }) => (
+                          <div
+                            key={key}
+                            style={{
+                              padding: "10px 12px",
+                              borderRadius: 10,
+                              background: "#F9FAFB",
+                              border: "1px solid #F3F4F6",
+                              display: "grid",
+                              gap: 4,
+                            }}
+                          >
+                            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
+                              <strong style={{ color: "#111827" }}>{label}</strong>
+                              <span style={{ color: "#6B7280" }}>
+                                {stats?.count ?? 0} ({formatPercent(stats?.percent ?? 0, 0) ?? "0"}%)
+                              </span>
+                            </div>
+                            <div style={{ fontSize: 12, color: "#4B5563" }}>
+                              {copy.avgHeight}:{" "}
+                              <strong>{stats?.avgHeightCm != null ? `${Math.round(stats.avgHeightCm)} cm` : "—"}</strong>
+                              {" · "}
+                              {copy.avgWeight}:{" "}
+                              <strong>{stats?.avgWeightKg != null ? `${Math.round(stats.avgWeightKg)} kg` : "—"}</strong>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </BlockStack>
+                </Card>
+              </>
+            ) : (
               <Card>
-                <BlockStack gap="200">
-                  <Text variant="headingMd" as="h3">{t('analytics.female')}</Text>
-                  <Text variant="bodyMd" tone="subdued">
-                    {t('analytics.avgHeight')} {m.avgByGender?.female?.height != null ? `${m.avgByGender.female.height.toFixed(1)} cm` : '—'}
-                  </Text>
-                  <Text variant="bodyMd" tone="subdued">
-                    {t('analytics.avgWeight')} {m.avgByGender?.female?.weight != null ? `${m.avgByGender.female.weight.toFixed(1)} kg` : '—'}
-                  </Text>
-                </BlockStack>
+                <Text as="p" tone="subdued">
+                  {copy.noData}
+                </Text>
               </Card>
-            </div>
-          </InlineStack>
-          <Card>
-            <BlockStack gap="200">
-              <Text variant="headingMd" as="h3">{t('analytics.intelligenceBodyDistributionTitle')}</Text>
-              {(m.intelligence?.bodyTypeDistribution || []).length > 0 ? (
-                <DataTable
-                  columnContentTypes={['text', 'numeric', 'numeric']}
-                  headings={[t('analytics.intelligenceBodyHeading'), t('analytics.intelligenceSessionsHeading'), t('analytics.intelligenceParticipationHeading')]}
-                  rows={(m.intelligence?.bodyTypeDistribution || []).map((row) => [
-                    row.label,
-                    String(row.count),
-                    `${row.percent.toFixed(1)}%`,
-                  ])}
-                />
-              ) : (
-                <Text variant="bodyMd" tone="subdued">{t('analytics.intelligenceNoBodyData')}</Text>
-              )}
-            </BlockStack>
-          </Card>
-          <Card>
-            <BlockStack gap="200">
-              <Text variant="headingMd" as="h3">{t('analytics.intelligenceSizeDistributionTitle')}</Text>
-              {(m.intelligence?.sizeDistribution || []).length > 0 ? (
-                <DataTable
-                  columnContentTypes={['text', 'numeric', 'numeric']}
-                  headings={[t('analytics.intelligenceSizeHeading'), t('analytics.intelligenceSessionsHeading'), t('analytics.intelligenceParticipationHeading')]}
-                  rows={(m.intelligence?.sizeDistribution || []).map((row) => [
-                    row.size,
-                    String(row.count),
-                    `${row.percent.toFixed(1)}%`,
-                  ])}
-                />
-              ) : (
-                <Text variant="bodyMd" tone="subdued">{t('analytics.intelligenceNoSizeData')}</Text>
-              )}
-            </BlockStack>
-          </Card>
-          <Card>
-            <BlockStack gap="200">
-              <Text variant="headingMd" as="h3">{t('analytics.intelligenceHeatmapTitle')}</Text>
-              {(m.intelligence?.heatmapRows || []).length > 0 ? (
-                <DataTable
-                  columnContentTypes={['text', 'text', 'numeric']}
-                  headings={[t('analytics.intelligenceHeatmapHeadingCollection'), t('analytics.intelligenceHeatmapHeadingSize'), t('analytics.intelligenceHeatmapHeadingOccurrences')]}
-                  rows={(m.intelligence?.heatmapRows || []).map((row) => [
-                    row.collection,
-                    row.size,
-                    String(row.count),
-                  ])}
-                />
-              ) : (
-                <Text variant="bodyMd" tone="subdued">{t('analytics.intelligenceNoHeatmapData')}</Text>
-              )}
-            </BlockStack>
-          </Card>
+            )}
+          </BlockStack>
         </Layout.Section>
       </Layout>
     </Page>

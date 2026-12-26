@@ -44,8 +44,9 @@ export function renderPrivacyPolicyPage(): string {
       <li>Computed size recommendations and fit explanations</li>
     </ul>
 
-    <h2>2. What Is NEVER Shared</h2>
+    <h2>2. What Is NEVER Shared &amp; Immediate Photo Disposal</h2>
     <p>Omafit <strong>never</strong> exposes your photos, virtual try-on images, email address, phone number, home address, or payment credentials to any AI assistant or third-party MCP client.</p>
+    <p>If you choose to submit a photo for body measurement estimation (either via a compatible AI chat client or our one-time <code>/measure</code> capture link), the image is processed <strong>strictly in memory</strong> to extract numeric measurements in centimeters and <strong>deleted immediately</strong>. We never store, share, or use submitted photos for model training, and manual height/weight entry always remains available as an optional alternative.</p>
 
     <h2>3. Explicit Consent &amp; Instant Revocation</h2>
     <p>Access is governed by your explicit <code>agentic_measurements_share</code> consent. Every MCP tool call verifies in real time that your consent is still active. You can revoke access at any time from your connected assistant's settings or by emailing <a href="mailto:contato@omafit.co">contato@omafit.co</a>, and revocation takes effect immediately.</p>

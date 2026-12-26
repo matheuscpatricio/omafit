@@ -1,5 +1,8 @@
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
 import { handleMcpRequest } from "./mcp/handler.js";
+import { InMemoryMeasureTokenStore, type MeasureTokenStore } from "./photo/captureToken.js";
+import { handleMeasureRoute } from "./photo/measureHandler.js";
+import type { McpDataAdapter } from "./tools/types.js";
 import {
   handleAuthorizeGet,
   handleAuthorizePost,
@@ -28,6 +31,8 @@ export interface AppDependencies {
   identityProvider: ShopperIdentityProvider;
   registerTools?: ToolRegistrar;
   renderAuthorizePage?: AuthorizePageRenderer;
+  toolAdapter?: McpDataAdapter;
+  measureTokenStore?: MeasureTokenStore;
 }
 
 const MAX_BODY_BYTES = 256 * 1024;
@@ -91,6 +96,8 @@ function writeResult(res: ServerResponse, result: HttpResponseResult): void {
 
 export function createMcpHttpHandler(deps: AppDependencies): RequestListener {
   const registerTools = deps.registerTools ?? defaultRegisterTools;
+  const measureTokenStore = deps.measureTokenStore ?? new InMemoryMeasureTokenStore();
+  const measureTokenSecret = deps.config.supabaseServiceRoleKey || "omafit-measure-secret";
   const renderAuthorizePage = deps.renderAuthorizePage ?? renderDefaultAuthorizePage;
   const oauthDeps = {
     config: deps.config,
@@ -200,6 +207,21 @@ export function createMcpHttpHandler(deps: AppDependencies): RequestListener {
         const raw = await readRawBody(req);
         const params = parseFormOrJsonParams(raw, req.headers["content-type"]);
         writeResult(res, await handleRevokePost(req, params, oauthDeps));
+        return;
+      }
+
+      if (pathname.startsWith("/measure/")) {
+        const token = decodeURIComponent(pathname.slice("/measure/".length));
+        if (!deps.toolAdapter) {
+          res.writeHead(503, { "content-type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ error: "measure_adapter_unavailable" }));
+          return;
+        }
+        await handleMeasureRoute(req, res, token, {
+          tokenSecret: measureTokenSecret,
+          tokenStore: measureTokenStore,
+          adapter: deps.toolAdapter,
+        });
         return;
       }
 

@@ -7,7 +7,7 @@ import type {
   SizeChartRange,
   SizeChartRowInput,
   SizeRecommendationResult,
-} from "./types.ts";
+} from "./types.js";
 
 const INCH_TO_CM = 2.54;
 

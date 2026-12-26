@@ -1,19 +1,89 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { McpAuthContext } from "../types.js";
+import type { AgentAccessOutcome, McpAuthContext as ServerAuthContext, ToolRegistrar } from "../types.js";
+import { createOmafitTools } from "./registerTools.js";
+import { createSupabaseMcpAdapter } from "./supabaseAdapter.js";
+import type { McpDataAdapter } from "./types.js";
+
+function mapAccessStatus(status: "ok" | "consent_revoked" | "error"): AgentAccessOutcome {
+  if (status === "ok") return "allowed";
+  if (status === "consent_revoked") return "consent_denied";
+  return "error";
+}
+
+function wrapAdapterWithAuthLogger(baseAdapter: McpDataAdapter, auth: ServerAuthContext): McpDataAdapter {
+  return {
+    ...baseAdapter,
+    async logAgentAccess(entry) {
+      await auth.logAccess(entry.toolName, mapAccessStatus(entry.status), entry.metadata);
+    },
+  };
+}
 
 /**
- * Tool registration hook for PR-2 (feat/mcp-size-tools-ui).
- *
- * Register shopper-facing MCP tools here using `server.registerTool(...)` with
- * Zod schemas and MCP annotations (`readOnlyHint`, `destructiveHint`, `openWorldHint`).
- *
- * Use `auth.shopperId`, `auth.clientId`, `auth.scopes`, and `auth.logAccess(...)`
- * for consent-enforced, PII-free access.
+ * Creates a ToolRegistrar bound to a specific McpDataAdapter (useful for both production Supabase
+ * and in-memory integration tests).
  */
-export function registerTools(_server: McpServer, _auth: McpAuthContext): void {
-  // PR-2 plugs in:
-  // 1. get_my_fit_profile
-  // 2. recommend_size_for_product
-  // 3. update_my_measurements
-  // 4. submit_fit_feedback
+export function createToolsRegistrar(adapter: McpDataAdapter): ToolRegistrar {
+  return (server: McpServer, auth: ServerAuthContext): void => {
+    const wrappedAdapter = wrapAdapterWithAuthLogger(adapter, auth);
+    const tools = createOmafitTools(wrappedAdapter);
+
+    for (const tool of tools) {
+      server.registerTool(
+        tool.name,
+        {
+          title: tool.title,
+          description: tool.description,
+          inputSchema: tool.inputSchema,
+          annotations: {
+            title: tool.title,
+            readOnlyHint: tool.annotations.readOnlyHint,
+            destructiveHint: tool.annotations.destructiveHint,
+            idempotentHint: tool.annotations.idempotentHint,
+            openWorldHint: tool.annotations.openWorldHint,
+          },
+        },
+        async (args: unknown) => {
+          const parsed = tool.inputSchema.parse(args ?? {});
+          const result = await tool.handler(parsed, {
+            shopperId: auth.shopperId,
+            scopes: auth.scopes,
+            clientId: auth.clientId,
+          });
+          return {
+            content: result.content,
+            structuredContent: result.structuredContent,
+            isError: result.isError,
+          };
+        },
+      );
+    }
+  };
+}
+
+let cachedDefaultRegistrar: ToolRegistrar | null = null;
+
+function getDefaultRegistrar(): ToolRegistrar {
+  if (cachedDefaultRegistrar) return cachedDefaultRegistrar;
+  const supabaseUrl = (process.env.SUPABASE_URL || "").trim();
+  const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  if (!supabaseUrl || !serviceRoleKey) {
+    throw new Error("Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY for Omafit MCP tools");
+  }
+  cachedDefaultRegistrar = createToolsRegistrar(
+    createSupabaseMcpAdapter({ supabaseUrl, serviceRoleKey }),
+  );
+  return cachedDefaultRegistrar;
+}
+
+/**
+ * Default ToolRegistrar used by createMcpHttpHandler in production.
+ * Registers all 4 Omafit sizing tools:
+ * 1. get_my_fit_profile
+ * 2. recommend_size_for_product
+ * 3. update_my_measurements
+ * 4. submit_fit_feedback
+ */
+export function registerTools(server: McpServer, auth: ServerAuthContext): void {
+  getDefaultRegistrar()(server, auth);
 }

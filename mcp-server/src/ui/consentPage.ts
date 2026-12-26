@@ -312,3 +312,93 @@ export async function recordAgenticConsentGranted(params: {
     throw new Error(`Failed to record agentic_measurements_share consent (${res.status}): ${body.slice(0, 200)}`);
   }
 }
+
+import type { AuthorizePageParams } from "../types.js";
+
+/**
+ * Branded Omafit OAuth 2.1 login & consent screen wired into GET /oauth/authorize.
+ * Supports Google/Apple Sign-In (when Supabase Auth URL is configured) and
+ * email/password login (required for OpenAI/Meta reviewer demo accounts without MFA),
+ * posting directly to POST /oauth/authorize with explicit agentic_measurements_share consent.
+ */
+export function renderBrandedAuthorizePage(params: AuthorizePageParams): string {
+  const clientName = escapeHtml(params.clientName || "AI Assistant");
+  const errorBlock = params.errorMessage
+    ? `<div class="error" role="alert">${escapeHtml(params.errorMessage)}</div>`
+    : "";
+
+  const supabaseBase = params.supabaseUrl ? params.supabaseUrl.replace(/\/+$/, "") : "";
+  const googleUrl = supabaseBase
+    ? `${supabaseBase}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(params.redirectUri)}`
+    : "";
+  const appleUrl = supabaseBase
+    ? `${supabaseBase}/auth/v1/authorize?provider=apple&redirect_to=${encodeURIComponent(params.redirectUri)}`
+    : "";
+
+  const socialButtons =
+    googleUrl || appleUrl
+      ? `
+      <div class="oauth-stack">
+        ${googleUrl ? `<a class="btn" href="${escapeHtml(googleUrl)}">Continue with Google</a>` : ""}
+        ${appleUrl ? `<a class="btn" href="${escapeHtml(appleUrl)}">Continue with Apple</a>` : ""}
+      </div>
+      <div class="divider">or sign in with email</div>`
+      : "";
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Omafit — Authorize ${clientName}</title>
+  <style>${SHARED_STYLES}</style>
+</head>
+<body>
+  <main class="card">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">O</span>
+      <span class="brand-name">Omafit</span>
+    </div>
+    <h1>Connect ${clientName} to Omafit</h1>
+    <p class="subtitle">Sign in to share your saved body measurements and fit preference with <strong>${clientName}</strong> for clothing size recommendations.</p>
+    ${errorBlock}
+    ${socialButtons}
+    <form method="POST" action="/oauth/authorize">
+      <input type="hidden" name="client_id" value="${escapeHtml(params.clientId)}" />
+      <input type="hidden" name="redirect_uri" value="${escapeHtml(params.redirectUri)}" />
+      <input type="hidden" name="scope" value="${escapeHtml(params.scope)}" />
+      <input type="hidden" name="state" value="${escapeHtml(params.state)}" />
+      <input type="hidden" name="code_challenge" value="${escapeHtml(params.codeChallenge)}" />
+      <input type="hidden" name="code_challenge_method" value="${escapeHtml(params.codeChallengeMethod)}" />
+      <input type="hidden" name="resource" value="${escapeHtml(params.resource || "")}" />
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" autocomplete="email" required placeholder="you@example.com" />
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required placeholder="••••••••" />
+      <div class="scope-box">
+        <p class="scope-title">Permissions requested (agentic_measurements_share)</p>
+        <ul class="scope-list">
+          <li>Read your saved body measurements &amp; fit preference to recommend sizes</li>
+          <li>Save updated measurements or fit feedback when you ask</li>
+        </ul>
+      </div>
+      <div class="privacy-pill">
+        <strong>Privacy guaranteed:</strong> Omafit never shares your photos, email address, phone number, or payment details with ${clientName}.
+      </div>
+      <label style="display:flex;gap:8px;align-items:flex-start;font-weight:500;font-size:13px;margin-bottom:16px;">
+        <input type="checkbox" name="consent_agentic_share" value="true" required style="margin-top:3px;" />
+        <span>I authorize Omafit to share my measurements with connected AI shopping assistants. I can revoke access at any time.</span>
+      </label>
+      <div class="actions">
+        <button class="btn" type="submit" name="decision" value="deny" formnovalidate>Deny</button>
+        <button class="btn btn-accent" type="submit" name="decision" value="approve">Allow access</button>
+      </div>
+    </form>
+    <footer class="footer">
+      <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>
+      <a href="/terms" target="_blank" rel="noopener">Terms of Service</a>
+    </footer>
+  </main>
+</body>
+</html>`;
+}

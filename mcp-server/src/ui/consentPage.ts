@@ -238,7 +238,7 @@ export function renderOAuthAuthorizePage(params: OAuthAuthorizeViewParams): stri
         </ul>
       </div>
       <div class="privacy-pill">
-        <strong>Privacy guaranteed:</strong> Omafit never shares your photos, email address, phone number, or payment details with ${clientName}. You can revoke access at any time.
+        <strong>Privacy guaranteed:</strong> Omafit never shares your photos, email address, phone number, or payment details with ${clientName}. Any photo sent for measurement estimation is processed only in memory and deleted immediately (never stored or used for training). You can revoke access at any time.
       </div>
       <form method="POST" action="/oauth/authorize/consent">
         ${renderHiddenOAuthFields(params)}

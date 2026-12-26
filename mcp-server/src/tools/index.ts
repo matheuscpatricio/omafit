@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { AgentAccessOutcome, McpAuthContext as ServerAuthContext, ToolRegistrar } from "../types.js";
+import { createEstimateMeasurementsFromPhotoTool, type PhotoToolOptions } from "../photo/photoTool.js";
 import { createOmafitTools } from "./registerTools.js";
 import { createSupabaseMcpAdapter } from "./supabaseAdapter.js";
 import type { McpDataAdapter } from "./types.js";
@@ -23,10 +24,19 @@ function wrapAdapterWithAuthLogger(baseAdapter: McpDataAdapter, auth: ServerAuth
  * Creates a ToolRegistrar bound to a specific McpDataAdapter (useful for both production Supabase
  * and in-memory integration tests).
  */
-export function createToolsRegistrar(adapter: McpDataAdapter): ToolRegistrar {
+export function createToolsRegistrar(adapter: McpDataAdapter, photoOptions?: Partial<PhotoToolOptions>): ToolRegistrar {
   return (server: McpServer, auth: ServerAuthContext): void => {
     const wrappedAdapter = wrapAdapterWithAuthLogger(adapter, auth);
-    const tools = createOmafitTools(wrappedAdapter);
+    const photoTool = createEstimateMeasurementsFromPhotoTool(wrappedAdapter, {
+      baseUrl: photoOptions?.baseUrl || process.env.MCP_BASE_URL || "https://mcp.omafit.co",
+      tokenSecret:
+        photoOptions?.tokenSecret ||
+        process.env.SUPABASE_SERVICE_ROLE_KEY ||
+        "omafit-measure-secret",
+      tokenTtlSeconds: photoOptions?.tokenTtlSeconds,
+      fetchImpl: photoOptions?.fetchImpl,
+    });
+    const tools = [...createOmafitTools(wrappedAdapter), photoTool];
 
     for (const tool of tools) {
       server.registerTool(
@@ -78,11 +88,12 @@ function getDefaultRegistrar(): ToolRegistrar {
 
 /**
  * Default ToolRegistrar used by createMcpHttpHandler in production.
- * Registers all 4 Omafit sizing tools:
+ * Registers all 5 Omafit sizing tools:
  * 1. get_my_fit_profile
  * 2. recommend_size_for_product
  * 3. update_my_measurements
  * 4. submit_fit_feedback
+ * 5. estimate_measurements_from_photo
  */
 export function registerTools(server: McpServer, auth: ServerAuthContext): void {
   getDefaultRegistrar()(server, auth);

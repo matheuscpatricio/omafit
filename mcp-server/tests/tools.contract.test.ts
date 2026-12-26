@@ -507,6 +507,7 @@ describe("Omafit MCP tools contract", () => {
         "recommend_size_for_product",
         "update_my_measurements",
         "submit_fit_feedback",
+        "estimate_measurements_from_photo",
       ]);
 
       // 4. POST /mcp tools/call recommend_size_for_product returns size M for Omafit partner store

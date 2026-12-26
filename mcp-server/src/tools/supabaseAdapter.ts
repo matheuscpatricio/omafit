@@ -6,7 +6,7 @@ import type {
   MeasurementUnit,
   ShopperMeasurements,
   SizeChartRowInput,
-} from "./types.ts";
+} from "./types.js";
 
 export interface SupabaseAdapterConfig {
   supabaseUrl: string;

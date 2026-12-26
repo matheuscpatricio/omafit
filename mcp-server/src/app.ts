@@ -20,7 +20,8 @@ import type {
   ShopperIdentityProvider,
   ToolRegistrar,
 } from "./types.js";
-import { renderDefaultAuthorizePage, renderLegalRedirectHtml } from "./ui/authorizePage.js";
+import { renderBrandedAuthorizePage } from "./ui/consentPage.js";
+import { renderPrivacyPolicyPage, renderTermsOfServicePage } from "./ui/legalPages.js";
 
 export interface AppDependencies {
   config: McpServerConfig;
@@ -91,7 +92,7 @@ function writeResult(res: ServerResponse, result: HttpResponseResult): void {
 
 export function createMcpHttpHandler(deps: AppDependencies): RequestListener {
   const registerTools = deps.registerTools ?? defaultRegisterTools;
-  const renderAuthorizePage = deps.renderAuthorizePage ?? renderDefaultAuthorizePage;
+  const renderAuthorizePage = deps.renderAuthorizePage ?? renderBrandedAuthorizePage;
   const oauthDeps = {
     config: deps.config,
     store: deps.store,
@@ -160,13 +161,13 @@ export function createMcpHttpHandler(deps: AppDependencies): RequestListener {
 
       if (pathname === "/privacy" && req.method === "GET") {
         res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-        res.end(renderLegalRedirectHtml("Política de Privacidade", "https://omafit.co/privacidade"));
+        res.end(renderPrivacyPolicyPage());
         return;
       }
 
       if (pathname === "/terms" && req.method === "GET") {
         res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-        res.end(renderLegalRedirectHtml("Termos de Uso", "https://omafit.co/termos"));
+        res.end(renderTermsOfServicePage());
         return;
       }
 

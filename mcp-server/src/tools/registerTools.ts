@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { applyFitFeedbackBias, computeSizeRecommendation } from "./sizingEngine.ts";
+import { applyFitFeedbackBias, computeSizeRecommendation } from "./sizingEngine.js";
 import type {
   FitFeedbackResult,
   FitProfile,
@@ -8,7 +8,7 @@ import type {
   McpToolDefinition,
   McpToolRegistrar,
   McpToolResult,
-} from "./types.ts";
+} from "./types.js";
 
 const FitPreferenceSchema = z.enum(["tight", "regular", "loose"]);
 const GarmentCategorySchema = z.enum(["tops", "bottoms", "dresses", "outerwear", "footwear"]);

@@ -313,3 +313,96 @@ test("OAuth login/consent UI and /privacy + /terms pages render cleanly with HTM
   assert.match(privacyHtml, /agentic_measurements_share/);
   assert.match(termsHtml, /https:\/\/mcp\.omafit\.co/);
 });
+
+import { createSupabaseMcpAdapter } from "../src/tools/supabaseAdapter.ts";
+
+test("Supabase adapter queries and writes match the real Supabase schema", async () => {
+  const calls: Array<{ url: string; method: string; body: Record<string, unknown> | null }> = [];
+
+  const mockFetch: typeof fetch = async (input, init) => {
+    const url = String(input);
+    const method = init?.method ?? "GET";
+    const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null;
+    calls.push({ url, method, body });
+
+    if (url.includes("/rest/v1/shopper_shop_profiles?")) {
+      if (method === "GET") {
+        return new Response(
+          JSON.stringify([
+            {
+              measurements: { chest_cm: 98, waist_cm: 82, fit_preference: "regular", fit_bias_cm: 0 },
+              updated_at: "2026-12-26T15:00:00.000Z",
+            },
+          ]),
+          { status: 200 },
+        );
+      }
+      return new Response("", { status: 201 });
+    }
+
+    if (url.includes("/rest/v1/user_measurements?")) {
+      return new Response(
+        JSON.stringify([{ gender: "male", height: 178, weight: 76, fit_preference_index: 1, created_at: "2026-12-20T00:00:00Z" }]),
+        { status: 200 },
+      );
+    }
+
+    if (url.includes("/rest/v1/size_charts?")) {
+      return new Response(
+        JSON.stringify([
+          {
+            shop_domain: "omafit-partner.myshopify.com",
+            product_handle: null,
+            collection_handle: null,
+            gender: "male",
+            sizes: [{ size: "M", chest: "95-102", waist: "80-86" }],
+            measurement_names: ["chest", "waist"],
+          },
+        ]),
+        { status: 200 },
+      );
+    }
+
+    return new Response("", { status: 201 });
+  };
+
+  const sb = createSupabaseMcpAdapter({
+    supabaseUrl: "https://example.supabase.co",
+    serviceRoleKey: "test-key",
+    fetchImpl: mockFetch,
+  });
+
+  const profile = await sb.getFitProfile("shopper-1");
+  assert.equal(profile.measurements.chest_cm, 98);
+  assert.equal(profile.measurements.height_cm, 178);
+
+  const profileGet = calls.find((c) => c.url.includes("shopper_shop_profiles") && c.method === "GET");
+  assert.ok(profileGet?.url.includes("select=measurements,updated_at"));
+  assert.equal(profileGet?.url.includes("profile_json"), false);
+
+  const umGet = calls.find((c) => c.url.includes("user_measurements") && c.method === "GET");
+  assert.ok(umGet?.url.includes("select=gender,height,weight,fit_preference_index,created_at"));
+  assert.equal(umGet?.url.includes("chest"), false);
+
+  await sb.updateMeasurements("shopper-1", { chest_cm: 101 });
+  const upsertCall = calls.find((c) => c.url.includes("shopper_shop_profiles") && c.method === "POST");
+  assert.ok(upsertCall?.url.includes("on_conflict=shop_domain,device_id"));
+  assert.equal(upsertCall?.body?.device_id, "mcp:shopper-1");
+  assert.equal("platform" in (upsertCall?.body ?? {}), false);
+  assert.equal("profile_json" in (upsertCall?.body ?? {}), false);
+  assert.equal((upsertCall?.body?.measurements as Record<string, unknown>)?.chest_cm, 101);
+
+  await sb.recordFitFeedback(
+    "shopper-1",
+    { garment_category: "tops", size_tried: "M", outcome: "too_small", store_domain: "omafit-partner.myshopify.com" },
+    1,
+  );
+  const fbCall = calls.find((c) => c.url.includes("/rest/v1/fit_feedback") && c.method === "POST");
+  assert.equal(fbCall?.body?.fit_result, "small");
+  assert.equal(fbCall?.body?.recommendation_mode, "mcp");
+  assert.equal(fbCall?.body?.recommended_size, "M");
+
+  const chart = await sb.lookupStoreSizeChart({ storeDomain: "omafit-partner.myshopify.com" });
+  assert.equal(chart?.unit, "cm");
+  assert.equal(chart?.rows[0]?.size, "M");
+});

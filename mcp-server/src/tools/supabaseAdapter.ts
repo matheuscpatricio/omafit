@@ -1,5 +1,6 @@
 import type {
   FitFeedbackInput,
+  FitFeedbackOutcome,
   FitPreference,
   McpDataAdapter,
   MeasurementUnit,
@@ -25,7 +26,17 @@ const FIT_PREF_TO_INDEX: Record<FitPreference, number> = {
   loose: 2,
 };
 
+const OUTCOME_TO_FIT_RESULT: Record<FitFeedbackOutcome, "small" | "good" | "large"> = {
+  too_small: "small",
+  perfect: "good",
+  too_large: "large",
+};
+
 const GLOBAL_AGENT_SHOP_DOMAIN = "mcp.omafit.co";
+
+function mcpDeviceId(shopperId: string): string {
+  return `mcp:${shopperId}`;
+}
 
 function toOptionalNum(v: unknown): number | null {
   if (typeof v === "number" && Number.isFinite(v) && v > 0) return v;
@@ -66,13 +77,13 @@ function hasAnyMeasurement(m: ShopperMeasurements): boolean {
 }
 
 /**
- * Supabase REST implementation of McpDataAdapter.
- * Uses only existing Omafit shopper tables:
+ * Supabase REST implementation of McpDataAdapter aligned with the real schema
+ * in Supabase project lhkgnirolvbmomeduoaj:
  * - public.shopper_consents (append-only, checks latest agentic_measurements_share = granted)
- * - public.shopper_shop_profiles (stores shopper measurement & calibration JSON)
- * - public.user_measurements (fallback latest try-on measurements)
- * - public.size_charts (Omafit merchant size tables)
- * - public.shopper_profile_events (fit feedback & calibration audit trail)
+ * - public.shopper_shop_profiles (unique on (shop_domain, device_id), jsonb column `measurements`)
+ * - public.user_measurements (fallback latest try-on height, weight, gender, fit_preference_index)
+ * - public.size_charts (shop_domain, product_handle, collection_handle, gender, sizes, measurement_names; default unit cm)
+ * - public.fit_feedback (shop_domain, recommended_size, recommendation_mode, fit_result in ('small','good','large'))
  * - public.agent_access_log (created in PR-1 migration)
  */
 export function createSupabaseMcpAdapter(config: SupabaseAdapterConfig): McpDataAdapter {
@@ -109,11 +120,11 @@ export function createSupabaseMcpAdapter(config: SupabaseAdapterConfig): McpData
 
     async getFitProfile(shopperId: string) {
       const [profiles, legacyRows] = await Promise.all([
-        rest<Array<{ profile_json?: Record<string, unknown>; updated_at?: string }>>(
-          `shopper_shop_profiles?shopper_id=eq.${encodeURIComponent(shopperId)}&select=profile_json,updated_at&order=updated_at.desc&limit=5`,
+        rest<Array<{ measurements?: Record<string, unknown>; updated_at?: string }>>(
+          `shopper_shop_profiles?shopper_id=eq.${encodeURIComponent(shopperId)}&select=measurements,updated_at&order=updated_at.desc&limit=5`,
         ).catch(() => []),
         rest<Array<Record<string, unknown>>>(
-          `user_measurements?shopper_id=eq.${encodeURIComponent(shopperId)}&select=gender,height,weight,fit_preference_index,chest,waist,hips,shoulder,inseam,foot_length,created_at&order=created_at.desc&limit=1`,
+          `user_measurements?shopper_id=eq.${encodeURIComponent(shopperId)}&select=gender,height,weight,fit_preference_index,created_at&order=created_at.desc&limit=1`,
         ).catch(() => []),
       ]);
 
@@ -127,12 +138,6 @@ export function createSupabaseMcpAdapter(config: SupabaseAdapterConfig): McpData
       if (legacy) {
         merged.height_cm = toOptionalNum(legacy.height);
         merged.weight_kg = toOptionalNum(legacy.weight);
-        merged.chest_cm = toOptionalNum(legacy.chest);
-        merged.waist_cm = toOptionalNum(legacy.waist);
-        merged.hips_cm = toOptionalNum(legacy.hips);
-        merged.shoulder_cm = toOptionalNum(legacy.shoulder);
-        merged.inseam_cm = toOptionalNum(legacy.inseam);
-        merged.foot_length_cm = toOptionalNum(legacy.foot_length);
         merged.gender = normalizeGender(legacy.gender);
         if (legacy.fit_preference_index != null) {
           fitPreference = normalizeFitPreference(legacy.fit_preference_index);
@@ -140,11 +145,10 @@ export function createSupabaseMcpAdapter(config: SupabaseAdapterConfig): McpData
         updatedAt = typeof legacy.created_at === "string" ? legacy.created_at : null;
       }
 
-      // Overlay most recent shopper_shop_profiles entry (MCP profile takes priority)
-      const latestProfile = profiles?.[0];
-      if (latestProfile?.profile_json && typeof latestProfile.profile_json === "object") {
-        const pj = latestProfile.profile_json;
-        const m = (pj.measurements as Record<string, unknown> | undefined) ?? pj;
+      // Overlay most recent shopper_shop_profiles.measurements jsonb (MCP profile takes priority)
+      const latestProfile = profiles?.find((p) => p?.measurements && typeof p.measurements === "object") ?? profiles?.[0];
+      if (latestProfile?.measurements && typeof latestProfile.measurements === "object") {
+        const m = latestProfile.measurements;
         merged.height_cm = toOptionalNum(m.height_cm ?? m.height) ?? merged.height_cm ?? null;
         merged.weight_kg = toOptionalNum(m.weight_kg ?? m.weight) ?? merged.weight_kg ?? null;
         merged.chest_cm = toOptionalNum(m.chest_cm ?? m.chest) ?? merged.chest_cm ?? null;
@@ -154,11 +158,11 @@ export function createSupabaseMcpAdapter(config: SupabaseAdapterConfig): McpData
         merged.inseam_cm = toOptionalNum(m.inseam_cm ?? m.inseam) ?? merged.inseam_cm ?? null;
         merged.foot_length_cm = toOptionalNum(m.foot_length_cm ?? m.foot_length) ?? merged.foot_length_cm ?? null;
         merged.gender = normalizeGender(m.gender) ?? merged.gender ?? null;
-        if (pj.fit_preference != null || pj.fit_preference_index != null) {
-          fitPreference = normalizeFitPreference(pj.fit_preference ?? pj.fit_preference_index);
+        if (m.fit_preference != null || m.fit_preference_index != null) {
+          fitPreference = normalizeFitPreference(m.fit_preference ?? m.fit_preference_index);
         }
-        if (typeof pj.fit_bias_cm === "number" && Number.isFinite(pj.fit_bias_cm)) {
-          fitBiasCm = pj.fit_bias_cm;
+        if (typeof m.fit_bias_cm === "number" && Number.isFinite(m.fit_bias_cm)) {
+          fitBiasCm = m.fit_bias_cm;
         }
         if (typeof latestProfile.updated_at === "string") {
           updatedAt = latestProfile.updated_at;
@@ -192,16 +196,16 @@ export function createSupabaseMcpAdapter(config: SupabaseAdapterConfig): McpData
       const now = new Date().toISOString();
 
       await rest(
-        `shopper_shop_profiles?on_conflict=shopper_id,shop_domain`,
+        `shopper_shop_profiles?on_conflict=shop_domain,device_id`,
         {
           method: "POST",
           headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
           body: JSON.stringify({
             shopper_id: shopperId,
             shop_domain: GLOBAL_AGENT_SHOP_DOMAIN,
-            platform: "mcp",
-            profile_json: {
-              measurements: nextMeasurements,
+            device_id: mcpDeviceId(shopperId),
+            measurements: {
+              ...nextMeasurements,
               fit_preference: nextPref,
               fit_preference_index: FIT_PREF_TO_INDEX[nextPref],
               fit_bias_cm: current.fit_bias_cm,
@@ -223,7 +227,7 @@ export function createSupabaseMcpAdapter(config: SupabaseAdapterConfig): McpData
     async lookupStoreSizeChart({ storeDomain, productHandle, collectionHandle, gender }) {
       const cleanDomain = storeDomain.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
       const rows = await rest<Array<Record<string, unknown>>>(
-        `size_charts?shop_domain=eq.${encodeURIComponent(cleanDomain)}&select=*&limit=20`,
+        `size_charts?shop_domain=eq.${encodeURIComponent(cleanDomain)}&select=shop_domain,product_handle,collection_handle,gender,sizes,measurement_names&limit=20`,
       ).catch(() => []);
 
       if (!rows?.length) return null;
@@ -235,8 +239,8 @@ export function createSupabaseMcpAdapter(config: SupabaseAdapterConfig): McpData
         (gender && rows.find((r) => normalizeGender(r.gender) === gender)) ||
         rows[0];
 
-      const rawSizes = (pick.sizes ?? pick.rows ?? pick.chart_data ?? pick.measurements) as unknown;
-      const unit: MeasurementUnit = String(pick.unit ?? "cm").toLowerCase().startsWith("in") ? "in" : "cm";
+      const rawSizes = pick.sizes as unknown;
+      const unit: MeasurementUnit = "cm";
 
       if (Array.isArray(rawSizes)) {
         return {
@@ -270,15 +274,15 @@ export function createSupabaseMcpAdapter(config: SupabaseAdapterConfig): McpData
       const now = new Date().toISOString();
 
       await Promise.all([
-        rest(`shopper_shop_profiles?on_conflict=shopper_id,shop_domain`, {
+        rest(`shopper_shop_profiles?on_conflict=shop_domain,device_id`, {
           method: "POST",
           headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
           body: JSON.stringify({
             shopper_id: shopperId,
             shop_domain: GLOBAL_AGENT_SHOP_DOMAIN,
-            platform: "mcp",
-            profile_json: {
-              measurements: current.measurements,
+            device_id: mcpDeviceId(shopperId),
+            measurements: {
+              ...current.measurements,
               fit_preference: current.fit_preference,
               fit_preference_index: FIT_PREF_TO_INDEX[current.fit_preference],
               fit_bias_cm: newFitBiasCm,
@@ -286,21 +290,14 @@ export function createSupabaseMcpAdapter(config: SupabaseAdapterConfig): McpData
             updated_at: now,
           }),
         }),
-        rest(`shopper_profile_events`, {
+        rest(`fit_feedback`, {
           method: "POST",
           headers: { Prefer: "return=minimal" },
           body: JSON.stringify({
-            shopper_id: shopperId,
             shop_domain: feedback.store_domain ?? GLOBAL_AGENT_SHOP_DOMAIN,
-            event_type: "mcp_fit_feedback",
-            payload: {
-              garment_category: feedback.garment_category,
-              size_tried: feedback.size_tried,
-              outcome: feedback.outcome,
-              product_name: feedback.product_name ?? null,
-              notes: feedback.notes ?? null,
-              updated_fit_bias_cm: newFitBiasCm,
-            },
+            recommended_size: feedback.size_tried,
+            recommendation_mode: "mcp",
+            fit_result: OUTCOME_TO_FIT_RESULT[feedback.outcome],
           }),
         }).catch(() => undefined),
       ]);

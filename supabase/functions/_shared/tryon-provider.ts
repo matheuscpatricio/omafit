@@ -14,6 +14,7 @@ export interface SubmitTryOnParams {
   category: TryOnCategory;
   sessionId?: string;
   publicId?: string;
+  modelImageHash?: string | null;
 }
 
 export interface SubmitTryOnResult {
@@ -257,6 +258,7 @@ export async function submitTryOnJob(params: SubmitTryOnParams): Promise<SubmitT
             category: params.category,
             session_id: params.sessionId,
             public_id: params.publicId,
+            ...(params.modelImageHash ? { model_image_hash: params.modelImageHash } : {}),
           }),
         },
         timeoutMs,

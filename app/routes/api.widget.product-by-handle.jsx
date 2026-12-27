@@ -13,9 +13,10 @@ import {
 } from "../widget-shop-admin.server";
 import { proxyShopIfValid } from "../widget-app-proxy.server";
 import { enforceWidgetRateLimit } from "../widget-rate-limit.server";
+import { STOREFRONT_CACHE_CONTROL, storefrontCache } from "../storefront-cache.server.js";
 
 export async function loader({ request }) {
-  const cors = (data, status = 200) => jsonWithCors(data, request, { status });
+  const cors = (data, status = 200, extraHeaders = undefined) => jsonWithCors(data, request, { status, headers: extraHeaders });
 
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: getWidgetCatalogCorsHeaders(request) });
@@ -77,11 +78,19 @@ export async function loader({ request }) {
   }
 
   try {
-    const { product, error } = await fetchProductDetailByHandle(adminResult.admin, v.handle);
-    if (error) {
-      return cors({ product: null, error }, 200);
+    const cacheKey = `product-by-handle:${v.shopDomain.toLowerCase()}:${v.handle.toLowerCase()}`;
+    const { value: cached, status: cacheStatus } = await storefrontCache.getOrLoad(
+      v.shopDomain,
+      cacheKey,
+      () => fetchProductDetailByHandle(adminResult.admin, v.handle),
+    );
+    if (cached?.error) {
+      return cors({ product: null, error: cached.error }, 200);
     }
-    return cors({ product, error: null });
+    return cors({ product: cached?.product ?? null, error: null }, 200, {
+      "Cache-Control": STOREFRONT_CACHE_CONTROL,
+      "X-Omafit-Cache": cacheStatus,
+    });
   } catch (err) {
     console.error("[api.widget.product-by-handle]", err);
     return cors({ product: null, error: "catalog_search_failed" });

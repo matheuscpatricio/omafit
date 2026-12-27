@@ -2,6 +2,7 @@ export { headers } from "../security-headers.js";
 import { authenticate } from "../shopify.server";
 import { ensureShopHasActiveBilling } from "../billing-access.server";
 import { publishStorefrontConfig } from "../storefront-config.server.js";
+import { storefrontCache } from "../storefront-cache.server.js";
 
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "";
 const SUPABASE_KEY =
@@ -188,6 +189,7 @@ export async function action({ request }) {
     const payload = normalizePayload(body, session.shop, hasHeroAccess(billing.row?.plan));
     const updatedRows = await updateConfigByShopDomain(session.shop, payload);
     const config = updatedRows.length > 0 ? updatedRows[0] : await insertConfig(payload);
+    storefrontCache.invalidateShop(session.shop);
     const billingPlan = billing.row?.plan || null;
     try {
       await publishStorefrontConfig({

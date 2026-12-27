@@ -74,6 +74,7 @@ import {
 import { setShopperDeviceIdFromParent } from '../utils/shopperProfile';
 import { ShopperProfilePrompt } from './ShopperProfilePrompt';
 import { ShopperAccountPrompt } from './ShopperAccountPrompt';
+import { TRYON_INITIAL_POLL_DELAY_MS, getTryonPollingDelayMs } from '../utils/tryonPollingBackoff';
 import {
   checkShopperAccountSession,
   fetchShopperCaptureConfig,
@@ -885,50 +886,8 @@ export function TryOnWidget({
     }
   };
 
-  const getPollingDelayMs = (attempt: number, status?: string, stage?: string) => {
-    const normalizedStatus = String(status || '').trim().toLowerCase();
-    const normalizedStage = String(stage || '').trim().toLowerCase();
-
-    if (
-      normalizedStatus === 'completed' ||
-      normalizedStage.includes('complete') ||
-      normalizedStage.includes('final') ||
-      normalizedStage.includes('persist')
-    ) {
-      return 150;
-    }
-
-    if (
-      normalizedStatus === 'queued' ||
-      normalizedStage.includes('queue') ||
-      normalizedStage.includes('pending') ||
-      normalizedStage.includes('download')
-    ) {
-      return attempt <= 6 ? 250 : 400;
-    }
-
-    if (
-      normalizedStage.includes('pose') ||
-      normalizedStage.includes('measure') ||
-      normalizedStage.includes('scan') ||
-      normalizedStage.includes('preprocess')
-    ) {
-      return attempt <= 8 ? 300 : 450;
-    }
-
-    if (
-      normalizedStage.includes('infer') ||
-      normalizedStage.includes('generate') ||
-      normalizedStage.includes('render')
-    ) {
-      return attempt <= 12 ? 450 : 650;
-    }
-
-    if (attempt <= 8) return 350;
-    if (attempt <= 20) return 600;
-    if (attempt <= 40) return 900;
-    return 1500;
-  };
+  const getPollingDelayMs = (attempt: number, status?: string, stage?: string) =>
+    getTryonPollingDelayMs(attempt, status, stage);
 
   const getContrastTextColor = (hexColor: string): string => {
     const hex = hexColor.replace('#', '');
@@ -3627,7 +3586,7 @@ const handleSubmit = async (
       }
     };
 
-    scheduleNextPoll(150);
+    scheduleNextPoll(TRYON_INITIAL_POLL_DELAY_MS);
   };
 
   const resetWidget = () => {

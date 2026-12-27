@@ -3,6 +3,7 @@ import { authenticate } from "../shopify.server";
 import db from "../db.server";
 import { adminAuthFailureResponse } from "../admin-auth-response.server.js";
 import { deactivateShop } from "../privacy-erasure.server.js";
+import { storefrontCache } from "../storefront-cache.server.js";
 
 export const action = async ({ request }) => {
   let shop;
@@ -24,6 +25,7 @@ export const action = async ({ request }) => {
   }
 
   console.log(`[Webhook] Received ${topic} webhook for ${shop}`);
+  if (shop) storefrontCache.invalidateShop(shop);
 
   if (session && shop) {
     await db.session.deleteMany({ where: { shop } });

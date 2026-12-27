@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { crmApi } from "./api/client";
 import { AppShell, type AppRoute } from "./components/AppShell";
 import { supabase } from "./lib/supabase";
+import { AgentChatPage } from "./pages/AgentChatPage";
 import { AnalyticsPage } from "./pages/AnalyticsPage";
 import { LoginPage } from "./pages/LoginPage";
 import { MappingPage } from "./pages/MappingPage";
@@ -13,6 +14,7 @@ import type { CalendarConnection, CrmUser } from "./types/crm";
 
 function normalizeRoute(pathname: string): AppRoute {
   if (pathname.startsWith("/mapear")) return "/mapear";
+  if (pathname.startsWith("/agentes")) return "/agentes";
   if (pathname.startsWith("/analytics")) return "/analytics";
   if (pathname.startsWith("/review")) return "/review";
   if (pathname.startsWith("/team")) return "/team";
@@ -93,7 +95,7 @@ export function App() {
   const canMapStores = user.role === "admin" || user.role === "representative";
   const effectiveRoute: AppRoute =
     (!isAdmin &&
-      (route === "/analytics" || route === "/review" || route === "/team")) ||
+      (route === "/agentes" || route === "/analytics" || route === "/review" || route === "/team")) ||
     (!canMapStores && route === "/mapear")
       ? "/"
       : route;
@@ -123,6 +125,9 @@ export function App() {
             navigate("/");
           }}
         />
+      )}
+      {effectiveRoute === "/agentes" && isAdmin && (
+        <AgentChatPage user={user} />
       )}
       {effectiveRoute === "/review" && isAdmin && (
         <OutreachQueuePage onPendingCountChange={setPendingReviewCount} />

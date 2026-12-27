@@ -5,6 +5,7 @@ import {
   Kanban,
   LogOut,
   Menu,
+  MessageSquare,
   ShieldCheck,
   Sparkles,
   Users,
@@ -12,7 +13,7 @@ import {
 } from "lucide-react";
 import type { CrmUser } from "../types/crm";
 
-export type AppRoute = "/" | "/mapear" | "/review" | "/analytics" | "/team" | "/perfil";
+export type AppRoute = "/" | "/mapear" | "/agentes" | "/review" | "/analytics" | "/team" | "/perfil";
 
 interface AppShellProps {
   user: CrmUser;
@@ -62,6 +63,7 @@ export function AppShell({
       badge: pendingReviewCount > 0 ? pendingReviewCount : undefined,
       adminOnly: true,
     },
+    { path: "/agentes", label: "Agentes", icon: MessageSquare, adminOnly: true },
     { path: "/analytics", label: "Análise", icon: BarChart3, adminOnly: true },
     { path: "/team", label: "Equipe", icon: Users, adminOnly: true },
     { path: "/perfil", label: "Perfil & Agenda", icon: Calendar },

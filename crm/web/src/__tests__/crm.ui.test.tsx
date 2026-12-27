@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { calculateRoi, SLIDE4_DEFAULT_ROI_INPUTS, ufToRegion } from "../lib/roi";
 import { parseMappingInput } from "../lib/mappingParser";
 import { MappingPage } from "../pages/MappingPage";
+import { AgentChatPage } from "../pages/AgentChatPage";
 import { AnalyticsPage } from "../pages/AnalyticsPage";
 import { ProfileCalendarPage } from "../pages/ProfileCalendarPage";
 import { OutreachQueuePage } from "../pages/OutreachQueuePage";
@@ -32,6 +33,9 @@ vi.mock("../api/client", () => ({
     listMappingBatches: vi.fn(),
     getMappingBatch: vi.fn(),
     createMappingBatch: vi.fn(),
+    listAgentMessages: vi.fn(),
+    sendAgentMessage: vi.fn(),
+    toggleAgentMessagePin: vi.fn(),
   },
 }));
 
@@ -360,6 +364,7 @@ describe("AppShell Role Visibility", () => {
     expect(
       screen.getByRole("button", { name: /Perfil & Agenda/i }),
     ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Agentes/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /Análise/i })).toBeNull();
     expect(
       screen.queryByRole("button", { name: /Revisão Humana/i }),
@@ -570,5 +575,126 @@ describe("MappingPage (/mapear)", () => {
     expect(
       await screen.findByText(/1 na fila do agente, 1 carteira protegida/i),
     ).toBeInTheDocument();
+  });
+});
+
+describe("AgentChatPage (/agentes — Sócios)", () => {
+  const partnerUser: CrmUser = {
+    id: "admin-1",
+    email: "matheus@omafit.co",
+    name: "Matheus Patrício",
+    role: "admin",
+    active: true,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(crmApi.listAgentMessages).mockResolvedValue({
+      messages: [
+        {
+          id: "m-1",
+          agent_key: "all",
+          sender_type: "partner",
+          sender_name: "Matheus Patrício",
+          body: "Priorizar lojas de moda feminina com ticket acima de R$ 250.",
+          status: "replied",
+          is_pinned: true,
+          created_at: "2026-12-27T01:00:00.000Z",
+        },
+        {
+          id: "m-2",
+          agent_key: "ronald",
+          sender_type: "agent",
+          sender_name: "Ronald · Prospecção",
+          body: "Combinado! Vou priorizar moda feminina acima de R$ 250.",
+          status: "replied",
+          is_pinned: false,
+          reply_to_id: "m-1",
+          created_at: "2026-12-27T01:01:00.000Z",
+        },
+        {
+          id: "m-3",
+          agent_key: "all",
+          sender_type: "partner",
+          sender_name: "Matheus Patrício",
+          body: "Focar na região Sul nesta semana.",
+          status: "acknowledged",
+          is_pinned: false,
+          created_at: "2026-12-27T01:02:00.000Z",
+        },
+      ],
+    });
+    vi.mocked(crmApi.sendAgentMessage).mockResolvedValue({
+      message: {
+        id: "m-4",
+        agent_key: "ronald",
+        sender_type: "partner",
+        sender_name: "Matheus Patrício",
+        body: "Evitar lojas de calçados por enquanto.",
+        status: "pending",
+        is_pinned: true,
+        created_at: "2026-12-27T01:05:00.000Z",
+      },
+    });
+    vi.mocked(crmApi.toggleAgentMessagePin).mockResolvedValue({
+      message: {
+        id: "m-1",
+        agent_key: "all",
+        sender_type: "partner",
+        sender_name: "Matheus Patrício",
+        body: "Priorizar lojas de moda feminina com ticket acima de R$ 250.",
+        status: "replied",
+        is_pinned: false,
+        created_at: "2026-12-27T01:00:00.000Z",
+      },
+    });
+  });
+
+  it("displays pinned guidelines, friendly status badges, switches conversations, pins/unpins, and sends instructions", async () => {
+    const user = userEvent.setup();
+    render(<AgentChatPage user={partnerUser} />);
+
+    expect(
+      await screen.findByText(/Orientações ativas \(1\)/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Respondida")).toBeInTheDocument();
+    expect(screen.getByText("Lida")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Combinado! Vou priorizar moda feminina/i),
+    ).toBeInTheDocument();
+
+    // Unpin active guideline
+    const unpinButtons = screen.getAllByRole("button", { name: /Desafixar/i });
+    await user.click(unpinButtons[0]);
+    await waitFor(() => {
+      expect(crmApi.toggleAgentMessagePin).toHaveBeenCalledWith("m-1", false);
+    });
+
+    // Switch to Ronald conversation
+    await user.click(
+      screen.getByRole("button", { name: /Ronald · Prospecção/i }),
+    );
+    await waitFor(() => {
+      expect(crmApi.listAgentMessages).toHaveBeenCalledWith("ronald");
+    });
+
+    // Send a pinned instruction
+    await user.type(
+      screen.getByLabelText(/Escrever instrução para o agente/i),
+      "Evitar lojas de calçados por enquanto.",
+    );
+    await user.click(screen.getByLabelText(/Fixar como orientação ativa/i));
+    await user.click(
+      screen.getByRole("button", { name: /Enviar instrução/i }),
+    );
+
+    await waitFor(() => {
+      expect(crmApi.sendAgentMessage).toHaveBeenCalledWith({
+        agentKey: "ronald",
+        body: "Evitar lojas de calçados por enquanto.",
+        isPinned: true,
+      });
+    });
+    expect(await screen.findByText("Enviada")).toBeInTheDocument();
   });
 });

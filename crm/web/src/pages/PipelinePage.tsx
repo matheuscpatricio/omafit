@@ -30,6 +30,8 @@ interface PipelinePageProps {
   user: CrmUser;
   initialOwnerFilter?: string;
   onClearInitialOwnerFilter?: () => void;
+  initialDealId?: string;
+  onClearInitialDealId?: () => void;
 }
 
 const REGIONS: BrazilRegion[] = [
@@ -44,6 +46,8 @@ export function PipelinePage({
   user,
   initialOwnerFilter,
   onClearInitialOwnerFilter,
+  initialDealId,
+  onClearInitialDealId,
 }: PipelinePageProps) {
   const [deals, setDeals] = useState<CrmDeal[]>([]);
   const [team, setTeam] = useState<CrmUser[]>([]);
@@ -67,6 +71,27 @@ export function PipelinePage({
       setOwnerFilter(initialOwnerFilter);
     }
   }, [initialOwnerFilter]);
+
+  useEffect(() => {
+    if (!initialDealId) return;
+    const local = deals.find((d) => d.id === initialDealId);
+    if (local) {
+      setSelectedDeal(local);
+      onClearInitialDealId?.();
+      return;
+    }
+    crmApi
+      .getDeal(initialDealId)
+      .then((res) => {
+        if (res.deal) {
+          setSelectedDeal({ ...res.deal, account: res.account ?? res.deal.account });
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        onClearInitialDealId?.();
+      });
+  }, [deals, initialDealId, onClearInitialDealId]);
 
   const ownerNames = useMemo(() => {
     const map = new Map<string, string>();

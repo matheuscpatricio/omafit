@@ -2,6 +2,8 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { calculateRoi, SLIDE4_DEFAULT_ROI_INPUTS, ufToRegion } from "../lib/roi";
+import { parseMappingInput } from "../lib/mappingParser";
+import { MappingPage } from "../pages/MappingPage";
 import { AnalyticsPage } from "../pages/AnalyticsPage";
 import { ProfileCalendarPage } from "../pages/ProfileCalendarPage";
 import { OutreachQueuePage } from "../pages/OutreachQueuePage";
@@ -26,6 +28,10 @@ vi.mock("../api/client", () => ({
     getCalendarConnectUrl: vi.fn(),
     updateCalendarWorkingHours: vi.fn(),
     disconnectCalendar: vi.fn(),
+    listTeam: vi.fn(),
+    listMappingBatches: vi.fn(),
+    getMappingBatch: vi.fn(),
+    createMappingBatch: vi.fn(),
   },
 }));
 
@@ -349,6 +355,9 @@ describe("AppShell Role Visibility", () => {
 
     expect(screen.getByRole("button", { name: /Pipeline/i })).toBeInTheDocument();
     expect(
+      screen.getByRole("button", { name: /Mapear Lojas/i }),
+    ).toBeInTheDocument();
+    expect(
       screen.getByRole("button", { name: /Perfil & Agenda/i }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Análise/i })).toBeNull();
@@ -356,5 +365,210 @@ describe("AppShell Role Visibility", () => {
       screen.queryByRole("button", { name: /Revisão Humana/i }),
     ).toBeNull();
     expect(screen.queryByRole("button", { name: /Equipe/i })).toBeNull();
+  });
+});
+
+describe("Mapping Input Parser (multiline & CSV)", () => {
+  it("parses URLs, bare domains, nome/url/@instagram rows, CSV headers, and deduplicates", () => {
+    const raw = [
+      "nome,url,instagram",
+      "https://www.maroni.com.br/produtos",
+      "Ateliê Sol, ateliesol.com.br, @ateliesol",
+      "Loja Duplicada; https://maroni.com.br; @maroni",
+      "modacarioca.com.br",
+    ].join("\n");
+
+    const parsed = parseMappingInput(raw);
+    expect(parsed.skippedHeader).toBe(true);
+    expect(parsed.skippedDuplicates).toBe(1);
+    expect(parsed.items).toHaveLength(3);
+    expect(parsed.items[0].domain).toBe("maroni.com.br");
+    expect(parsed.items[1]).toMatchObject({
+      name: "Ateliê Sol",
+      domain: "ateliesol.com.br",
+      instagram: "@ateliesol",
+    });
+    expect(parsed.items[2].domain).toBe("modacarioca.com.br");
+  });
+});
+
+describe("MappingPage (/mapear)", () => {
+  const adminUser: CrmUser = {
+    id: "admin-1",
+    email: "matheus@omafit.co",
+    name: "Matheus Patrício",
+    role: "admin",
+    active: true,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(crmApi.listTeam).mockResolvedValue({
+      users: [
+        adminUser,
+        {
+          id: "rep-1",
+          email: "carlos@omafit.co",
+          name: "Carlos Silva",
+          role: "representative",
+          region: "Sudeste",
+          active: true,
+        },
+      ],
+    });
+    vi.mocked(crmApi.listMappingBatches).mockResolvedValue({
+      batches: [
+        {
+          id: "batch-1",
+          name: "Moda SP — Dezembro",
+          region: "Sudeste",
+          owner_user_id: "rep-1",
+          total_items: 6,
+          queued_count: 1,
+          processing_count: 1,
+          mapped_count: 1,
+          duplicate_protected_count: 1,
+          opted_out_count: 1,
+          failed_count: 1,
+          created_at: new Date().toISOString(),
+        },
+      ],
+    });
+    vi.mocked(crmApi.getMappingBatch).mockResolvedValue({
+      batch: {
+        id: "batch-1",
+        name: "Moda SP — Dezembro",
+        region: "Sudeste",
+        owner_user_id: "rep-1",
+        created_at: new Date().toISOString(),
+      },
+      items: [
+        {
+          id: "it-1",
+          batch_id: "batch-1",
+          store_name: "Maroni Menswear",
+          domain: "maroni.com.br",
+          instagram: "@maronimenswear",
+          status: "mapped",
+          result_summary: "Shopify moda masculina, ticket médio ~R$ 290.",
+          deal_id: "deal-99",
+        },
+        {
+          id: "it-2",
+          batch_id: "batch-1",
+          store_name: "Ateliê Sol",
+          domain: "ateliesol.com.br",
+          status: "processing",
+        },
+        {
+          id: "it-3",
+          batch_id: "batch-1",
+          domain: "novaloja.com.br",
+          status: "queued",
+        },
+        {
+          id: "it-4",
+          batch_id: "batch-1",
+          domain: "protegida.com.br",
+          status: "duplicate_protected",
+        },
+        {
+          id: "it-5",
+          batch_id: "batch-1",
+          domain: "semcontato.com.br",
+          status: "opted_out",
+        },
+        {
+          id: "it-6",
+          batch_id: "batch-1",
+          domain: "fora-do-ar.com.br",
+          status: "failed",
+          error_message: "Timeout ao acessar o domínio.",
+        },
+      ],
+    });
+    vi.mocked(crmApi.createMappingBatch).mockResolvedValue({
+      batch: {
+        id: "batch-2",
+        name: "Lote Sul",
+        region: "Sul",
+        owner_user_id: "rep-1",
+        total_items: 2,
+        queued_count: 1,
+        duplicate_protected_count: 1,
+        created_at: new Date().toISOString(),
+      },
+      items: [
+        {
+          id: "it-new-1",
+          batch_id: "batch-2",
+          domain: "lojasul.com.br",
+          status: "queued",
+        },
+        {
+          id: "it-new-2",
+          batch_id: "batch-2",
+          domain: "jacadastrada.com.br",
+          status: "duplicate_protected",
+        },
+      ],
+    });
+  });
+
+  it("submits a new batch with admin representative selector and expands store table with deal link", async () => {
+    const user = userEvent.setup();
+    const onOpenDeal = vi.fn();
+
+    render(<MappingPage user={adminUser} onOpenDeal={onOpenDeal} />);
+
+    expect(await screen.findByText("Moda SP — Dezembro")).toBeInTheDocument();
+
+    // Expand existing batch and verify all 6 status badges + direct deal link
+    await user.click(screen.getByRole("button", { name: /Ver lojas \(6\)/i }));
+    expect(await screen.findByText("Maroni Menswear")).toBeInTheDocument();
+    expect(screen.getByText("Mapeada")).toBeInTheDocument();
+    expect(screen.getByText("Mapeando")).toBeInTheDocument();
+    expect(screen.getByText("Na fila")).toBeInTheDocument();
+    expect(screen.getByText("Carteira protegida")).toBeInTheDocument();
+    expect(screen.getByText("Opt-out")).toBeInTheDocument();
+    expect(screen.getByText("Erro")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Shopify moda masculina, ticket médio/i),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Ver deal/i }));
+    expect(onOpenDeal).toHaveBeenCalledWith("deal-99");
+
+    // Fill and submit a new batch assigned to Carlos Silva
+    await user.type(
+      screen.getByLabelText(/Nome do lote/i),
+      "Lote Sul",
+    );
+    await user.selectOptions(screen.getByLabelText(/Região/i), "Sul");
+    await user.selectOptions(
+      screen.getByLabelText(/Representante responsável/i),
+      "rep-1",
+    );
+    await user.type(
+      screen.getByLabelText(/Lista de lojas/i),
+      "lojasul.com.br\njacadastrada.com.br",
+    );
+    await user.click(
+      screen.getByRole("button", { name: /Enviar para o Agente/i }),
+    );
+
+    await waitFor(() => {
+      expect(crmApi.createMappingBatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "Lote Sul",
+          region: "Sul",
+          ownerId: "rep-1",
+          ownerUserId: "rep-1",
+        }),
+      );
+    });
+    expect(
+      await screen.findByText(/1 na fila do agente, 1 carteira protegida/i),
+    ).toBeInTheDocument();
   });
 });

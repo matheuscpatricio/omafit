@@ -6,12 +6,13 @@ import {
   LogOut,
   Menu,
   ShieldCheck,
+  Sparkles,
   Users,
   X,
 } from "lucide-react";
 import type { CrmUser } from "../types/crm";
 
-export type AppRoute = "/" | "/review" | "/analytics" | "/team" | "/perfil";
+export type AppRoute = "/" | "/mapear" | "/review" | "/analytics" | "/team" | "/perfil";
 
 interface AppShellProps {
   user: CrmUser;
@@ -45,8 +46,15 @@ export function AppShell({
     icon: typeof Kanban;
     badge?: number;
     adminOnly?: boolean;
+    roles?: CrmUser["role"][];
   }> = [
     { path: "/", label: "Pipeline", icon: Kanban },
+    {
+      path: "/mapear",
+      label: "Mapear Lojas",
+      icon: Sparkles,
+      roles: ["admin", "representative"],
+    },
     {
       path: "/review",
       label: "Revisão Humana",
@@ -58,7 +66,11 @@ export function AppShell({
     { path: "/team", label: "Equipe", icon: Users, adminOnly: true },
     { path: "/perfil", label: "Perfil & Agenda", icon: Calendar },
   ];
-  const navItems = allNavItems.filter((item) => !item.adminOnly || isAdmin);
+  const navItems = allNavItems.filter((item) => {
+    if (item.adminOnly && !isAdmin) return false;
+    if (item.roles && !item.roles.includes(user.role)) return false;
+    return true;
+  });
 
   const handleSelect = (path: AppRoute) => {
     onNavigate(path);

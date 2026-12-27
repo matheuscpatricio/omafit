@@ -4,6 +4,7 @@ import { AppShell, type AppRoute } from "./components/AppShell";
 import { supabase } from "./lib/supabase";
 import { AnalyticsPage } from "./pages/AnalyticsPage";
 import { LoginPage } from "./pages/LoginPage";
+import { MappingPage } from "./pages/MappingPage";
 import { OutreachQueuePage } from "./pages/OutreachQueuePage";
 import { PipelinePage } from "./pages/PipelinePage";
 import { ProfileCalendarPage } from "./pages/ProfileCalendarPage";
@@ -11,6 +12,7 @@ import { TeamPage } from "./pages/TeamPage";
 import type { CalendarConnection, CrmUser } from "./types/crm";
 
 function normalizeRoute(pathname: string): AppRoute {
+  if (pathname.startsWith("/mapear")) return "/mapear";
   if (pathname.startsWith("/analytics")) return "/analytics";
   if (pathname.startsWith("/review")) return "/review";
   if (pathname.startsWith("/team")) return "/team";
@@ -28,6 +30,7 @@ export function App() {
   );
   const [pendingReviewCount, setPendingReviewCount] = useState(0);
   const [pipelineOwnerFilter, setPipelineOwnerFilter] = useState<string>("");
+  const [pipelineDealId, setPipelineDealId] = useState<string>("");
 
   const navigate = useCallback((next: AppRoute) => {
     setRoute(next);
@@ -87,9 +90,11 @@ export function App() {
   }
 
   const isAdmin = user.role === "admin";
+  const canMapStores = user.role === "admin" || user.role === "representative";
   const effectiveRoute: AppRoute =
-    !isAdmin &&
-    (route === "/analytics" || route === "/review" || route === "/team")
+    (!isAdmin &&
+      (route === "/analytics" || route === "/review" || route === "/team")) ||
+    (!canMapStores && route === "/mapear")
       ? "/"
       : route;
 
@@ -106,6 +111,17 @@ export function App() {
           user={user}
           initialOwnerFilter={pipelineOwnerFilter}
           onClearInitialOwnerFilter={() => setPipelineOwnerFilter("")}
+          initialDealId={pipelineDealId}
+          onClearInitialDealId={() => setPipelineDealId("")}
+        />
+      )}
+      {effectiveRoute === "/mapear" && canMapStores && (
+        <MappingPage
+          user={user}
+          onOpenDeal={(dealId) => {
+            setPipelineDealId(dealId);
+            navigate("/");
+          }}
         />
       )}
       {effectiveRoute === "/review" && isAdmin && (

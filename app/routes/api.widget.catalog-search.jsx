@@ -29,9 +29,10 @@ import {
 import { proxyShopIfValid } from "../widget-app-proxy.server";
 import { enforceWidgetRateLimit } from "../widget-rate-limit.server";
 import { shopHasStylistConsultantAccess } from "../shop-billing-plan.server";
+import { storefrontCache } from "../storefront-cache.server.js";
 
 export async function action({ request }) {
-  const corsHeaders = (data, status = 200) => jsonWithCors(data, request, { status });
+  const corsHeaders = (data, status = 200, extraHeaders = undefined) => jsonWithCors(data, request, { status, headers: extraHeaders });
 
   try {
   if (request.method === "OPTIONS") {
@@ -119,7 +120,26 @@ export async function action({ request }) {
 
   try {
     const admin = adminResult.admin;
+    const cacheKey = [
+      "catalog-search",
+      v.shopDomain.toLowerCase(),
+      excludeHandle.toLowerCase(),
+      safeCollection,
+      targetGender,
+      String(params.effective_search_gender || "").trim().toLowerCase(),
+      String(params.style_intent || "").trim().toLowerCase(),
+      userMessage.toLowerCase(),
+      productName.toLowerCase(),
+      collectionHandles.join(",").toLowerCase(),
+      String(params.search_terms_boost || "").trim().toLowerCase(),
+      String(params.store_audience || "").trim().toLowerCase(),
+      String(params.price_band || "").trim().toLowerCase(),
+    ].join("|");
 
+    const { value: resultPayload, status: cacheStatus } = await storefrontCache.getOrLoad(
+      v.shopDomain,
+      cacheKey,
+      async () => {
     const storeProfile = await resolveStoreProfileForShop(prisma, v.shopDomain, admin);
     if (
       storeProfile?.audience &&
@@ -190,7 +210,7 @@ export async function action({ request }) {
       user_message: userMessage,
     });
 
-    return corsHeaders({
+    return {
       candidates: ranked.candidates,
       style_match_status: ranked.style_match_status,
       effective_style_intent: ranked.effective_style_intent,
@@ -198,6 +218,13 @@ export async function action({ request }) {
       error: null,
       scored_top: ranked.candidates,
       store_profile: storeProfile,
+    };
+      },
+      { shouldCache: (val) => Boolean(val) && !val.error },
+    );
+
+    return corsHeaders(resultPayload, 200, {
+      "X-Omafit-Cache": cacheStatus,
     });
   } catch (err) {
     console.error("[api.widget.catalog-search]", err);

@@ -497,7 +497,7 @@ export function AnalyticsPage({ onSelectRepresentative }: AnalyticsPageProps) {
                 </h2>
                 <p className="text-xs text-omafit-muted mb-4">
                   Clique em um representante na tabela abaixo para abrir o
-                  pipeline filtrado da carteira dele.
+                  funil filtrado da carteira dele.
                 </p>
                 <div className="h-72 w-full">
                   <ResponsiveContainer width="100%" height="100%">
@@ -622,7 +622,7 @@ export function AnalyticsPage({ onSelectRepresentative }: AnalyticsPageProps) {
                   Gargalos &amp; Pontos de Melhoria (Automático)
                 </h2>
                 <p className="text-xs text-omafit-muted">
-                  Maiores quedas de conversão, deals parados há mais de{" "}
+                  Maiores quedas de conversão, oportunidades paradas há mais de{" "}
                   {data.bottlenecks.staleDeals.thresholdDays} dias e ações
                   recomendadas para a revisão semanal.
                 </p>
@@ -650,7 +650,7 @@ export function AnalyticsPage({ onSelectRepresentative }: AnalyticsPageProps) {
 
               <article className="rounded-xl border border-omafit-border bg-omafit-bg/50 p-4 space-y-1.5">
                 <span className="text-[11px] font-bold uppercase tracking-wide text-omafit-muted">
-                  Deals Parados (&gt;{data.bottlenecks.staleDeals.thresholdDays}
+                  Oportunidades Paradas (&gt;{data.bottlenecks.staleDeals.thresholdDays}
                   d)
                 </span>
                 <p className="text-2xl font-bold text-omafit-ink">

@@ -75,7 +75,7 @@ const STATUS_META: Record<
     icon: ShieldAlert,
   },
   opted_out: {
-    label: "Opt-out",
+    label: "Não contatar",
     badgeClass: "bg-amber-50 text-amber-800 border border-amber-200",
     icon: Ban,
   },
@@ -129,10 +129,10 @@ function getItemSummary(
   if (item.error_message) return item.error_message;
   if (item.skip_reason) return item.skip_reason;
   if (status === "duplicate_protected") {
-    return "Domínio já cadastrado ou protegido na carteira de outro responsável.";
+    return "Site já cadastrado ou protegido na carteira de outro representante.";
   }
   if (status === "opted_out") {
-    return "Loja na lista de opt-out; bloqueada automaticamente.";
+    return "Loja marcada para não receber contato; bloqueada automaticamente.";
   }
   if (status === "processing") {
     return "Agente analisando site, plataforma e perfil da loja...";
@@ -278,7 +278,7 @@ export function MappingPage({ user, onOpenDeal }: MappingPageProps) {
       setImportedFileName(file.name);
       setError(null);
     } catch {
-      setError("Não foi possível ler o arquivo .csv selecionado.");
+      setError("Não foi possível ler a planilha selecionada.");
     } finally {
       e.target.value = "";
     }
@@ -288,7 +288,7 @@ export function MappingPage({ user, onOpenDeal }: MappingPageProps) {
     e.preventDefault();
     if (parsed.items.length === 0) {
       setError(
-        "Cole pelo menos uma loja ou URL (1 por linha) ou importe um arquivo .csv.",
+        "Cole pelo menos uma loja ou site (1 por linha) ou importe uma planilha.",
       );
       return;
     }
@@ -328,12 +328,12 @@ export function MappingPage({ user, onOpenDeal }: MappingPageProps) {
       if (counts.queued > 0) parts.push(`${counts.queued} na fila do agente`);
       if (counts.duplicate_protected > 0)
         parts.push(`${counts.duplicate_protected} carteira protegida`);
-      if (counts.opted_out > 0) parts.push(`${counts.opted_out} opt-out`);
+      if (counts.opted_out > 0) parts.push(`${counts.opted_out} não contatar`);
       if (counts.failed > 0) parts.push(`${counts.failed} com erro`);
 
       setSubmitBanner(
         parts.length > 0
-          ? `Lote enviado! Pré-check imediato: ${parts.join(", ")}.`
+          ? `Lista enviada! Verificação imediata: ${parts.join(", ")}.`
           : `Lote enviado com ${counts.total} loja(s) para o agente comercial.`,
       );
 
@@ -379,7 +379,7 @@ export function MappingPage({ user, onOpenDeal }: MappingPageProps) {
           </h1>
           <p className="text-sm text-omafit-muted mt-1">
             Envie uma lista de lojas para o agente comercial enriquecer, validar
-            proteção de carteira e opt-out, e abrir os deals já no seu pipeline.
+            proteção de carteira e lista de bloqueio, e abrir as oportunidades já no seu funil.
           </p>
         </div>
         <button
@@ -401,9 +401,9 @@ export function MappingPage({ user, onOpenDeal }: MappingPageProps) {
           <div>
             <h2 className="text-base font-bold">Novo lote de mapeamento</h2>
             <p className="text-xs text-omafit-muted mt-0.5">
-              Cole 1 loja ou URL por linha, ou no formato{" "}
+              Cole 1 loja ou site por linha, ou no formato{" "}
               <code className="px-1.5 py-0.5 rounded bg-omafit-bg text-omafit-ink">
-                nome, url, @instagram
+                nome, site, @instagram
               </code>
               .
             </p>
@@ -416,7 +416,7 @@ export function MappingPage({ user, onOpenDeal }: MappingPageProps) {
               accept=".csv,.txt,text/csv,text/plain"
               onChange={(e) => void handleImportCsv(e)}
               className="hidden"
-              aria-label="Importar arquivo CSV"
+              aria-label="Importar planilha"
             />
             <button
               type="button"
@@ -424,7 +424,7 @@ export function MappingPage({ user, onOpenDeal }: MappingPageProps) {
               className="omafit-btn-secondary text-xs py-2"
             >
               <FileSpreadsheet className="w-4 h-4 text-omafit-accent" />
-              Importar .csv
+              Importar planilha
             </button>
           </div>
         </div>
@@ -551,7 +551,7 @@ export function MappingPage({ user, onOpenDeal }: MappingPageProps) {
             )}
             {importedFileName && (
               <span className="text-omafit-ink">
-                · CSV carregado: <strong>{importedFileName}</strong>
+                · Planilha carregada: <strong>{importedFileName}</strong>
               </span>
             )}
           </div>
@@ -600,7 +600,7 @@ export function MappingPage({ user, onOpenDeal }: MappingPageProps) {
               Nenhum lote de mapeamento enviado ainda
             </p>
             <p className="text-xs text-omafit-muted">
-              Cole uma lista de lojas acima ou importe um arquivo .csv para o
+              Cole uma lista de lojas acima ou importe uma planilha para o
               agente iniciar o mapeamento automático.
             </p>
           </div>
@@ -756,7 +756,7 @@ export function MappingPage({ user, onOpenDeal }: MappingPageProps) {
                         )}
                         {counts.opted_out > 0 && (
                           <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800">
-                            Opt-out: {counts.opted_out}
+                            Não contatar: {counts.opted_out}
                           </span>
                         )}
                         {counts.failed > 0 && (
@@ -786,7 +786,7 @@ export function MappingPage({ user, onOpenDeal }: MappingPageProps) {
                             <thead>
                               <tr className="border-b border-omafit-border text-[11px] uppercase tracking-wider text-omafit-muted bg-omafit-bg/60">
                                 <th className="py-2.5 px-4 font-semibold">
-                                  Loja / Domínio
+                                  Loja / Site
                                 </th>
                                 <th className="py-2.5 px-4 font-semibold">
                                   Status
@@ -795,7 +795,7 @@ export function MappingPage({ user, onOpenDeal }: MappingPageProps) {
                                   Resumo do agente
                                 </th>
                                 <th className="py-2.5 px-4 font-semibold text-right">
-                                  Pipeline
+                                  Funil
                                 </th>
                               </tr>
                             </thead>
@@ -867,7 +867,7 @@ export function MappingPage({ user, onOpenDeal }: MappingPageProps) {
                                           }
                                           className="inline-flex items-center gap-1 text-xs font-semibold text-omafit-accent hover:text-omafit-accent-hover transition"
                                         >
-                                          Ver deal
+                                          Abrir no funil
                                           <ArrowUpRight className="w-3.5 h-3.5" />
                                         </button>
                                       ) : (

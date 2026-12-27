@@ -116,7 +116,7 @@ export function PipelinePage({
       }
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Erro ao carregar pipeline.",
+        err instanceof Error ? err.message : "Erro ao carregar o funil de vendas.",
       );
     } finally {
       setLoading(false);
@@ -185,11 +185,11 @@ export function PipelinePage({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">
-            Pipeline Comercial
+            Funil de Vendas
           </h1>
           <p className="text-sm text-omafit-muted">
             {user.role === "admin"
-              ? "Visão completa da operação comercial e qualificação do agente IA."
+              ? "Visão completa da operação comercial e da prospecção."
               : "Sua carteira protegida de lojistas e oportunidades ativas."}
           </p>
         </div>
@@ -199,7 +199,7 @@ export function PipelinePage({
           className="omafit-btn-primary shrink-0"
         >
           <Plus className="w-4 h-4" />
-          Nova Conta / Deal
+          Nova Loja
         </button>
       </div>
 
@@ -210,7 +210,7 @@ export function PipelinePage({
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar loja, domínio ou CNPJ..."
+            placeholder="Buscar loja, site ou CNPJ..."
             className="omafit-input pl-10"
           />
         </div>
@@ -323,7 +323,7 @@ export function PipelinePage({
                 <div className="space-y-2.5 flex-1">
                   {list.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-omafit-border p-4 text-center text-xs text-omafit-muted">
-                      Sem deals nesta etapa
+                      Nenhuma loja nesta etapa
                     </div>
                   ) : (
                     list.map((deal) => {
@@ -361,7 +361,7 @@ export function PipelinePage({
                             {deal.qualified_by === "agent" ? (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-medium">
                                 <Bot className="w-3 h-3" />
-                                Agente IA
+                                Prospecção automática
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-stone-100 text-stone-700 font-medium">
@@ -400,7 +400,7 @@ export function PipelinePage({
                               {ownerName}
                             </span>
                             <select
-                              aria-label={`Mover ${acc?.name ?? "deal"} de etapa`}
+                              aria-label={`Mover ${acc?.name ?? "loja"} de etapa`}
                               value={deal.stage}
                               onChange={(e) =>
                                 handleQuickMove(

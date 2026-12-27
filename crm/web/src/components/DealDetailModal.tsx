@@ -163,7 +163,7 @@ export function DealDetailModal({
       onUpdated(latest);
       setSavedNotice("Diagnóstico, ROI e etapa salvos.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao salvar deal.");
+      setError(err instanceof Error ? err.message : "Erro ao salvar oportunidade.");
     } finally {
       setSaving(false);
     }
@@ -204,9 +204,9 @@ export function DealDetailModal({
         ...deal,
         account: res.account ?? (account ? { ...account, opt_out: true } : null),
       });
-      setSavedNotice("Opt-out registrado. O agente não contatará mais esta loja.");
+      setSavedNotice("Bloqueio registrado. Esta loja não receberá mais contatos.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro ao registrar opt-out.");
+      setError(err instanceof Error ? err.message : "Erro ao registrar bloqueio de contato.");
     } finally {
       setOptingOut(false);
     }
@@ -253,7 +253,7 @@ export function DealDetailModal({
               )}
               {optedOut && (
                 <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-omafit-error-bg text-omafit-error-ink">
-                  Opt-out ativo
+                  Não contatar
                 </span>
               )}
             </div>
@@ -379,7 +379,7 @@ export function DealDetailModal({
               htmlFor="diagnosis-textarea"
               className="block text-xs font-semibold text-omafit-muted mb-1"
             >
-              Diagnóstico Preliminar (Agente IA / Comercial)
+              Diagnóstico Preliminar
             </label>
             <textarea
               id="diagnosis-textarea"
@@ -541,10 +541,10 @@ export function DealDetailModal({
             >
               <Ban className="w-3.5 h-3.5" />
               {optedOut
-                ? "Opt-out registrado"
+                ? "Contato bloqueado"
                 : optingOut
                   ? "Registrando..."
-                  : "Registrar Opt-out"}
+                  : "Marcar como não contatar"}
             </button>
 
             <button
@@ -563,7 +563,7 @@ export function DealDetailModal({
           <div className="flex items-center gap-2">
             <MessageSquarePlus className="w-5 h-5 text-omafit-accent" />
             <h3 className="text-sm font-bold">
-              Timeline Unificada (Agente IA &amp; Comercial)
+              Histórico de Conversas e Notas
             </h3>
           </div>
 
@@ -618,7 +618,7 @@ export function DealDetailModal({
             <p className="text-xs text-omafit-muted">Carregando histórico...</p>
           ) : interactions.length === 0 ? (
             <p className="text-xs text-omafit-muted">
-              Nenhuma interação registrada ainda neste deal.
+              Nenhuma interação registrada ainda nesta loja.
             </p>
           ) : (
             <ul className="space-y-3">
@@ -632,7 +632,7 @@ export function DealDetailModal({
                       {item.author_type === "agent" ? (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">
                           <Bot className="w-3 h-3" />
-                          Agente IA
+                          Assistente comercial
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-omafit-ink/10 text-omafit-ink">

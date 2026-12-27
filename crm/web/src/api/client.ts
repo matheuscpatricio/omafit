@@ -84,7 +84,7 @@ async function request<T>(
       nested?.message ||
       body.message ||
       (typeof body.error === "string" ? body.error : null) ||
-      `Erro HTTP ${res.status}`;
+      "Não foi possível concluir a solicitação. Tente novamente.";
     throw new CrmApiError(
       message,
       res.status,

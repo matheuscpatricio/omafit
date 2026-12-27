@@ -353,7 +353,7 @@ describe("AppShell Role Visibility", () => {
       </AppShell>,
     );
 
-    expect(screen.getByRole("button", { name: /Pipeline/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Funil de Vendas/i })).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /Mapear Lojas/i }),
     ).toBeInTheDocument();
@@ -530,13 +530,13 @@ describe("MappingPage (/mapear)", () => {
     expect(screen.getByText("Mapeando")).toBeInTheDocument();
     expect(screen.getByText("Na fila")).toBeInTheDocument();
     expect(screen.getByText("Carteira protegida")).toBeInTheDocument();
-    expect(screen.getByText("Opt-out")).toBeInTheDocument();
+    expect(screen.getByText("Não contatar")).toBeInTheDocument();
     expect(screen.getByText("Erro")).toBeInTheDocument();
     expect(
       screen.getByText(/Shopify moda masculina, ticket médio/i),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /Ver deal/i }));
+    await user.click(screen.getByRole("button", { name: /Abrir no funil/i }));
     expect(onOpenDeal).toHaveBeenCalledWith("deal-99");
 
     // Fill and submit a new batch assigned to Carlos Silva

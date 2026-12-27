@@ -24,7 +24,7 @@ interface AppShellProps {
 }
 
 const ROLE_LABELS: Record<CrmUser["role"], string> = {
-  admin: "Sócio · Admin",
+  admin: "Sócio",
   representative: "Representante",
   agency: "Agência Parceira",
 };
@@ -48,7 +48,7 @@ export function AppShell({
     adminOnly?: boolean;
     roles?: CrmUser["role"][];
   }> = [
-    { path: "/", label: "Pipeline", icon: Kanban },
+    { path: "/", label: "Funil de Vendas", icon: Kanban },
     {
       path: "/mapear",
       label: "Mapear Lojas",
@@ -186,7 +186,7 @@ export function AppShell({
               <p className="font-bold text-base tracking-tight leading-tight">
                 Omafit CRM
               </p>
-              <p className="text-xs text-omafit-muted">Comercial &amp; Agente IA</p>
+              <p className="text-xs text-omafit-muted">Gestão Comercial</p>
             </div>
           </div>
 

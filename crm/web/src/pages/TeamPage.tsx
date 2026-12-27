@@ -77,7 +77,7 @@ export function TeamPage() {
           Equipe Comercial &amp; Acessos
         </h1>
         <p className="text-sm text-omafit-muted">
-          Gerencie sócios (`admin`) e representantes/agências com isolamento de
+          Gerencie sócios, representantes e agências parceiras com isolamento de
           carteira via RLS.
         </p>
       </div>
@@ -135,7 +135,7 @@ export function TeamPage() {
           >
             <option value="representative">Representante</option>
             <option value="agency">Agência Parceira</option>
-            <option value="admin">Sócio (Admin)</option>
+            <option value="admin">Sócio</option>
           </select>
         </div>
         <button
@@ -171,7 +171,7 @@ export function TeamPage() {
                     <p className="font-bold text-omafit-ink">{m.name}</p>
                     <p className="text-omafit-muted">{m.email}</p>
                   </td>
-                  <td className="px-4 py-3 capitalize font-medium">{m.role}</td>
+                  <td className="px-4 py-3 font-medium">{m.role === "admin" ? "Sócio" : m.role === "representative" ? "Representante" : "Agência Parceira"}</td>
                   <td className="px-4 py-3">
                     {m.calendar_connected ? (
                       <span className="inline-flex items-center gap-1 text-omafit-safe-ink font-semibold">

@@ -260,7 +260,7 @@ export const LOSS_REASONS = [
   "Sem retorno após demo",
   "Decisor indisponível",
   "Baixo volume de pedidos",
-  "Opt-out solicitado",
+  "Pediu para não receber contato",
 ] as const;
 
 export function formatBrl(value: number): string {

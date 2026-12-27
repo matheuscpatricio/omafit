@@ -21,7 +21,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
 
     if (!isSupabaseConfigured || !supabase) {
       setError(
-        "Supabase Auth não configurado neste ambiente (defina VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY).",
+        "Acesso temporariamente indisponível. Entre em contato com o suporte.",
       );
       return;
     }

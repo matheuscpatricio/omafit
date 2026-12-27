@@ -196,3 +196,17 @@ export async function fetchUrlAsTryOnModelFile(url: string): Promise<File> {
   const type = blob.type && blob.type.startsWith('image/') ? blob.type : 'image/jpeg';
   return new File([blob], `tryon-chain-person.${type.includes('png') ? 'png' : 'jpg'}`, { type });
 }
+
+export async function computeBlobSha256(blob: Blob): Promise<string | null> {
+  try {
+    const subtle = globalThis.crypto?.subtle;
+    if (!subtle) return null;
+    const buffer = await blob.arrayBuffer();
+    const digest = await subtle.digest('SHA-256', buffer);
+    return Array.from(new Uint8Array(digest))
+      .map((byte) => byte.toString(16).padStart(2, '0'))
+      .join('');
+  } catch {
+    return null;
+  }
+}

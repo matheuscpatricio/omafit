@@ -128,6 +128,7 @@ import {
   getOptimizedRemoteTryOnImageUrl,
   loadImageElement,
   logTryOnTimings,
+  computeBlobSha256,
   optimizeTryOnImage,
   uploadTryOnModelImage,
 } from '../services/tryonImagePrep';
@@ -3029,12 +3030,14 @@ const handleSubmit = async (
 
     setProcessingMessage(t('creatingTryOn'));
     const optimizedGarmentImageUrl = getOptimizedRemoteTryOnImageUrl(resolvedGarmentImageUrlRaw);
+    const modelImageHash = await computeBlobSha256(optimizedImage.blob);
     const payload = {
       shop_domain: effectiveShopDomain,
       // Hint explícito para o backend escolher o modelo correto do try-on.
       // upper/lower/full (do nosso UI) deve virar tops/bottoms/one-pieces no backend.
       collection_type: resolvedCollectionType,
       model_image: uploadedModelImageUrl || '',
+      ...(modelImageHash ? { model_image_hash: modelImageHash } : {}),
       garment_image: optimizedGarmentImageUrl,
       product_name: resolvedProductName,
       product_id: resolvedProductId,
@@ -3093,6 +3096,9 @@ const handleSubmit = async (
     } else {
       const formData = new FormData();
       formData.append('model_image_file', optimizedImage.blob, modelFile.name || 'tryon-model.jpg');
+      if (modelImageHash) {
+        formData.append('model_image_hash', modelImageHash);
+      }
       formData.append('shop_domain', payload.shop_domain);
       formData.append('collection_type', String(payload.collection_type || 'upper'));
       formData.append('garment_image', payload.garment_image);

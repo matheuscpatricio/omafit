@@ -1,6 +1,6 @@
 import type {
   Actor, CrmAccount, CrmCalendarConnection, CrmDeal, CrmInteraction, CrmOptOut,
-  CrmOutreach, CrmStageHistory, CrmUser,
+  CrmMappingBatch, CrmMappingItem, CrmOutreach, CrmStageHistory, CrmUser, MappingItemStatus,
 } from "../types.js";
 
 export interface AccountFilter {
@@ -9,6 +9,24 @@ export interface AccountFilter {
   region?: string | null;
   stateUf?: string | null;
   search?: string | null;
+}
+
+export interface MappingBatchFilter {
+  ownerUserId?: string | null;
+}
+
+export interface MappingItemFilter {
+  batchId?: string | null;
+  ownerUserId?: string | null;
+  status?: MappingItemStatus | null;
+  limit?: number;
+}
+
+export interface ClaimMappingItemFilter {
+  itemId?: string | null;
+  batchId?: string | null;
+  ownerUserId?: string | null;
+  claimedBy?: string | null;
 }
 
 export interface DealFilter {
@@ -58,4 +76,14 @@ export interface CrmRepository {
   getCalendarConnection(crmUserId: string): Promise<CrmCalendarConnection | null>;
   upsertCalendarConnection(row: Partial<CrmCalendarConnection> & { crm_user_id: string }): Promise<CrmCalendarConnection>;
   deleteCalendarConnection(crmUserId: string): Promise<void>;
+
+  // mapping queue
+  insertMappingBatch(row: Partial<CrmMappingBatch> & { name: string; owner_user_id: string; created_by_user_id: string }): Promise<CrmMappingBatch>;
+  listMappingBatches(filter?: MappingBatchFilter): Promise<CrmMappingBatch[]>;
+  getMappingBatch(id: string): Promise<CrmMappingBatch | null>;
+  insertMappingItems(rows: Array<Partial<CrmMappingItem> & { batch_id: string; owner_user_id: string; raw_input: string }>): Promise<CrmMappingItem[]>;
+  listMappingItems(filter?: MappingItemFilter): Promise<CrmMappingItem[]>;
+  getMappingItem(id: string): Promise<CrmMappingItem | null>;
+  claimMappingItem(filter?: ClaimMappingItemFilter): Promise<CrmMappingItem | null>;
+  updateMappingItem(id: string, patch: Partial<CrmMappingItem>): Promise<CrmMappingItem>;
 }

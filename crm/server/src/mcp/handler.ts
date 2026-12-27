@@ -248,6 +248,134 @@ export const TOOLS: ToolDef[] = [
       return service.registerOptOut({ ...a, source: a.source ?? "agent" }, AGENT);
     },
   },
+  {
+    name: "crm_list_mapping_queue",
+    description: "Lista lojas na fila de mapeamento enviadas por representantes/sócios (default status='queued'), com contexto do lote e do responsável.",
+    schema: z.object({
+      status: z.enum(["queued", "processing", "mapped", "duplicate_protected", "opted_out", "error"]).optional(),
+      batchId: z.string().uuid().optional(),
+      ownerUserId: z.string().uuid().optional(),
+      ownerEmail: z.string().optional(),
+      limit: z.number().int().min(1).max(100).optional(),
+    }),
+    jsonSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["queued", "processing", "mapped", "duplicate_protected", "opted_out", "error"], description: "Filtro de status (default: queued)" },
+        batchId: { type: "string", description: "Filtrar por lote específico (UUID)" },
+        ownerUserId: { type: "string", description: "Filtrar por responsável do lote (UUID)" },
+        ownerEmail: { type: "string", description: "Filtrar por e-mail do responsável do lote" },
+        limit: { type: "integer", minimum: 1, maximum: 100, description: "Máximo de itens retornados (default: 25)" },
+      },
+    },
+    run: async (args, service) => {
+      const a = args as { status?: "queued" | "processing" | "mapped" | "duplicate_protected" | "opted_out" | "error"; batchId?: string; ownerUserId?: string; ownerEmail?: string; limit?: number };
+      const owner = await resolveOwner(service, a.ownerEmail, a.ownerUserId);
+      return service.listMappingQueue({
+        status: a.status ?? "queued",
+        batchId: a.batchId ?? null,
+        ownerUserId: owner?.id ?? null,
+        limit: a.limit,
+      });
+    },
+  },
+  {
+    name: "crm_claim_mapping_item",
+    description: "Captura atomicamente o próximo item 'queued' da fila de mapeamento (ou um itemId específico), mudando o status para 'processing'.",
+    schema: z.object({
+      itemId: z.string().uuid().optional(),
+      batchId: z.string().uuid().optional(),
+      ownerUserId: z.string().uuid().optional(),
+      ownerEmail: z.string().optional(),
+      claimedBy: z.string().min(1).max(120).optional(),
+    }),
+    jsonSchema: {
+      type: "object",
+      properties: {
+        itemId: { type: "string", description: "UUID de um item específico a capturar (opcional; se omitido, pega o próximo da fila)" },
+        batchId: { type: "string", description: "Restringe a captura a um lote (UUID)" },
+        ownerUserId: { type: "string", description: "Restringe a captura aos lotes de um responsável (UUID)" },
+        ownerEmail: { type: "string", description: "Restringe a captura aos lotes de um responsável (e-mail)" },
+        claimedBy: { type: "string", description: "Identificador do agente que capturou o item (ex.: omafit-vendedor)" },
+      },
+    },
+    run: async (args, service) => {
+      const a = args as { itemId?: string; batchId?: string; ownerUserId?: string; ownerEmail?: string; claimedBy?: string };
+      const owner = await resolveOwner(service, a.ownerEmail, a.ownerUserId);
+      return service.claimMappingItem({
+        itemId: a.itemId ?? null,
+        batchId: a.batchId ?? null,
+        ownerUserId: owner?.id ?? null,
+        claimedBy: a.claimedBy ?? "agent",
+      });
+    },
+  },
+  {
+    name: "crm_complete_mapping_item",
+    description: "Conclui um item da fila de mapeamento: cria/atualiza crm_accounts + crm_deals em 'mapped' atribuídos ao owner do lote, grava resultSummary e opcionalmente cria rascunho na fila de revisão de abordagem.",
+    schema: z.object({
+      itemId: z.string().uuid(),
+      outcome: z.enum(["mapped", "duplicate_protected", "opted_out", "error"]).optional(),
+      resultSummary: z.string().optional(),
+      errorMessage: z.string().optional(),
+      name: z.string().optional(),
+      domain: z.string().optional(),
+      website: z.string().optional(),
+      cnpj: z.string().optional(),
+      platform: platform.optional(),
+      decisionMakerName: z.string().optional(),
+      decisionMakerEmail: z.string().optional(),
+      decisionMakerPhone: z.string().optional(),
+      city: z.string().optional(),
+      stateUf: z.string().optional(),
+      channel: channel.optional(),
+      preliminaryDiagnosis: z.string().optional(),
+      outreach: z.object({
+        channel: z.enum(["email", "whatsapp"]),
+        recipient: z.string().optional(),
+        subject: z.string().optional(),
+        messageBody: z.string().min(1),
+        templateName: z.string().optional(),
+      }).optional(),
+    }),
+    jsonSchema: {
+      type: "object",
+      required: ["itemId"],
+      properties: {
+        itemId: { type: "string", description: "UUID do item da fila de mapeamento" },
+        outcome: { type: "string", enum: ["mapped", "duplicate_protected", "opted_out", "error"], description: "Resultado final (default: mapped)" },
+        resultSummary: { type: "string", description: "Resumo do mapeamento feito pelo agente" },
+        errorMessage: { type: "string", description: "Detalhe do erro quando outcome='error'" },
+        name: { type: "string", description: "Nome da loja enriquecido" },
+        domain: { type: "string", description: "Domínio normalizado da loja" },
+        website: { type: "string" },
+        cnpj: { type: "string" },
+        platform: { type: "string", enum: ["shopify", "nuvemshop", "vtex", "other"] },
+        decisionMakerName: { type: "string" },
+        decisionMakerEmail: { type: "string" },
+        decisionMakerPhone: { type: "string" },
+        city: { type: "string" },
+        stateUf: { type: "string" },
+        channel: { type: "string", enum: ["direct", "representative", "agency"] },
+        preliminaryDiagnosis: { type: "string", description: "Diagnóstico preliminar salvo no deal" },
+        outreach: {
+          type: "object",
+          required: ["channel", "messageBody"],
+          properties: {
+            channel: { type: "string", enum: ["email", "whatsapp"] },
+            recipient: { type: "string" },
+            subject: { type: "string" },
+            messageBody: { type: "string" },
+            templateName: { type: "string" },
+          },
+        },
+      },
+    },
+    run: async (args, service) => {
+      const a = args as Parameters<CrmService["completeMappingItem"]>[0];
+      return service.completeMappingItem(a, AGENT);
+    },
+  },
 ];
 
 export function isMcpAuthorized(req: IncomingMessage, apiKey: string | null): boolean {

@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 import { DEFAULT_BUSINESS_HOURS } from "../types.js";
 import type {
   Actor, CrmAccount, CrmCalendarConnection, CrmDeal, CrmInteraction, CrmOptOut,
-  CrmOutreach, CrmStageHistory, CrmUser,
+  CrmMappingBatch, CrmMappingItem, CrmOutreach, CrmStageHistory, CrmUser,
 } from "../types.js";
 import { deriveBrazilRegion, normalizeCnpj, normalizeDomain, normalizeStateUf } from "../domain/normalize.js";
-import type { AccountFilter, CrmRepository, DealFilter } from "./types.js";
+import type { AccountFilter, ClaimMappingItemFilter, CrmRepository, DealFilter, MappingBatchFilter, MappingItemFilter } from "./types.js";
 
 const nowIso = () => new Date().toISOString();
 
@@ -19,6 +19,8 @@ export class MemoryRepository implements CrmRepository {
   outreach: CrmOutreach[] = [];
   optOuts: CrmOptOut[] = [];
   calendars: CrmCalendarConnection[] = [];
+  mappingBatches: CrmMappingBatch[] = [];
+  mappingItems: CrmMappingItem[] = [];
 
   async findUserByAuthId(authUserId: string) { return this.users.find((u) => u.auth_user_id === authUserId) ?? null; }
   async findUserByEmail(email: string) { return this.users.find((u) => u.email.toLowerCase() === email.toLowerCase()) ?? null; }
@@ -208,5 +210,102 @@ export class MemoryRepository implements CrmRepository {
   }
   async deleteCalendarConnection(crmUserId: string) {
     this.calendars = this.calendars.filter((c) => c.crm_user_id !== crmUserId);
+  }
+
+  async insertMappingBatch(row: Partial<CrmMappingBatch> & { name: string; owner_user_id: string; created_by_user_id: string }) {
+    const b: CrmMappingBatch = {
+      id: row.id ?? randomUUID(),
+      name: row.name,
+      owner_user_id: row.owner_user_id,
+      created_by_user_id: row.created_by_user_id,
+      region: row.region ?? null,
+      notes: row.notes ?? null,
+      auto_queue_outreach: row.auto_queue_outreach ?? false,
+      created_at: row.created_at ?? nowIso(),
+      updated_at: nowIso(),
+    };
+    this.mappingBatches.push(b);
+    return b;
+  }
+  async listMappingBatches(filter: MappingBatchFilter = {}) {
+    return this.mappingBatches
+      .filter((b) => !filter.ownerUserId || b.owner_user_id === filter.ownerUserId)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  }
+  async getMappingBatch(id: string) {
+    return this.mappingBatches.find((b) => b.id === id) ?? null;
+  }
+  async insertMappingItems(rows: Array<Partial<CrmMappingItem> & { batch_id: string; owner_user_id: string; raw_input: string }>) {
+    const inserted: CrmMappingItem[] = [];
+    for (const row of rows) {
+      const item: CrmMappingItem = {
+        id: row.id ?? randomUUID(),
+        batch_id: row.batch_id,
+        owner_user_id: row.owner_user_id,
+        raw_input: row.raw_input,
+        store_name: row.store_name ?? null,
+        domain: row.domain ?? null,
+        website_url: row.website_url ?? null,
+        instagram_handle: row.instagram_handle ?? null,
+        notes: row.notes ?? null,
+        status: row.status ?? "queued",
+        account_id: row.account_id ?? null,
+        deal_id: row.deal_id ?? null,
+        outreach_id: row.outreach_id ?? null,
+        claimed_by: row.claimed_by ?? null,
+        claimed_at: row.claimed_at ?? null,
+        completed_at: row.completed_at ?? null,
+        result_summary: row.result_summary ?? null,
+        error_message: row.error_message ?? null,
+        created_at: row.created_at ?? nowIso(),
+        updated_at: nowIso(),
+      };
+      this.mappingItems.push(item);
+      inserted.push(item);
+    }
+    return inserted;
+  }
+  async listMappingItems(filter: MappingItemFilter = {}) {
+    const out = this.mappingItems
+      .filter((i) => {
+        if (filter.batchId && i.batch_id !== filter.batchId) return false;
+        if (filter.ownerUserId && i.owner_user_id !== filter.ownerUserId) return false;
+        if (filter.status && i.status !== filter.status) return false;
+        return true;
+      })
+      .sort((a, b) => a.created_at.localeCompare(b.created_at));
+    return typeof filter.limit === "number" ? out.slice(0, filter.limit) : out;
+  }
+  async getMappingItem(id: string) {
+    return this.mappingItems.find((i) => i.id === id) ?? null;
+  }
+  async claimMappingItem(filter: ClaimMappingItemFilter = {}) {
+    const claimedBy = filter.claimedBy?.trim() || "agent";
+    let candidate: CrmMappingItem | undefined;
+    if (filter.itemId) {
+      candidate = this.mappingItems.find((i) => i.id === filter.itemId && i.status === "queued");
+    } else {
+      candidate = this.mappingItems
+        .filter((i) => {
+          if (i.status !== "queued") return false;
+          if (filter.batchId && i.batch_id !== filter.batchId) return false;
+          if (filter.ownerUserId && i.owner_user_id !== filter.ownerUserId) return false;
+          return true;
+        })
+        .sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
+    }
+    if (!candidate) return null;
+    const t = nowIso();
+    candidate.status = "processing";
+    candidate.claimed_by = claimedBy;
+    candidate.claimed_at = t;
+    candidate.updated_at = t;
+    return candidate;
+  }
+  async updateMappingItem(id: string, patch: Partial<CrmMappingItem>) {
+    const item = this.mappingItems.find((i) => i.id === id);
+    if (!item) throw new Error("mapping item not found");
+    Object.assign(item, patch, { updated_at: nowIso() });
+    return item;
   }
 }

@@ -742,6 +742,7 @@ Deno.serve(async (req: Request) => {
         category: tryOnCategory,
         sessionId: session.id,
         publicId: public_id,
+        modelImageHash: authoritativePhotoHash,
       });
       request_id = submitResult.requestId;
       providerStatus = submitResult.providerStatus;

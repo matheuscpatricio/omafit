@@ -1,6 +1,10 @@
 import type { CrmConfig } from "./config.js";
 import { badRequest, conflict, CrmError, forbidden, notFound } from "./errors.js";
 import { computeAnalytics, type AnalyticsFilters } from "./domain/analytics.js";
+import {
+  computeMappingBatchCounts, normalizeMappingInputs, toMappingBatchDto, toMappingItemDto,
+  type RawMappingItemInput,
+} from "./domain/mapping.js";
 import { isOptedOut } from "./domain/optout.js";
 import {
   deriveBrazilRegion, normalizeCnpj, normalizeDomain, normalizeEmail, normalizePhoneE164, normalizeStateUf,
@@ -16,9 +20,9 @@ import { computeAvailableSlots, type Slot } from "./calendar/slots.js";
 import type { OutreachDispatcher } from "./outreach/dispatcher.js";
 import type { CrmRepository } from "./repo/types.js";
 import {
-  DEAL_STAGES, DEFAULT_BUSINESS_HOURS,
-  type AccountChannel, type Actor, type BusinessHours, type CrmAccount, type CrmDeal, type CrmUser,
-  type DealStage, type Platform, type QualifiedBy,
+  DEAL_STAGES, DEFAULT_BUSINESS_HOURS, MAPPING_ITEM_STATUSES,
+  type AccountChannel, type Actor, type BusinessHours, type CrmAccount, type CrmDeal, type CrmMappingItem, type CrmOutreach, type CrmUser,
+  type DealStage, type MappingItemStatus, type Platform, type QualifiedBy,
 } from "./types.js";
 
 export interface ServiceDeps {
@@ -466,6 +470,365 @@ export class CrmService {
       metadata: { googleEventId: event.eventId, meetUrl: event.meetUrl, handoffTo: ownerId },
     });
     return { deal: updated, event: { googleEventId: event.eventId, meetUrl: event.meetUrl, start: start.toISOString(), end: end.toISOString() }, handoffTo: ownerId };
+  }
+
+
+  // ---------------------------------------------------------------- mapping queue
+  async createMappingBatch(input: {
+    name?: string | null;
+    region?: string | null;
+    notes?: string | null;
+    ownerUserId?: string | null;
+    autoQueueOutreach?: boolean;
+    text?: string | null;
+    items?: RawMappingItemInput[] | null;
+  }, requester: CrmUser) {
+    const parsed = normalizeMappingInputs({ text: input.text, items: input.items });
+    if (parsed.length === 0) throw badRequest("Informe ao menos uma loja (URL ou domínio) para mapear.");
+    if (parsed.length > 500) throw badRequest("Limite máximo de 500 lojas por lote.");
+
+    let ownerUserId = requester.id;
+    if (isAdmin(requester) && input.ownerUserId) {
+      const target = await this.repo.findUserById(input.ownerUserId);
+      if (!target) throw badRequest("ownerUserId does not exist");
+      ownerUserId = target.id;
+    }
+    const owner = ownerUserId === requester.id ? requester : await this.repo.findUserById(ownerUserId);
+
+    const now = this.now();
+    const defaultName = `Lote ${now.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`;
+    const batch = await this.repo.insertMappingBatch({
+      name: input.name?.trim() || defaultName,
+      owner_user_id: ownerUserId,
+      created_by_user_id: requester.id,
+      region: input.region?.trim() || owner?.region || null,
+      notes: input.notes?.trim() || null,
+      auto_queue_outreach: Boolean(input.autoQueueOutreach),
+    });
+
+    const optOuts = await this.repo.listOptOuts();
+    const rowsToInsert: Array<Partial<CrmMappingItem> & { batch_id: string; owner_user_id: string; raw_input: string }> = [];
+
+    for (const row of parsed) {
+      if (!row.domain) {
+        rowsToInsert.push({
+          batch_id: batch.id,
+          owner_user_id: ownerUserId,
+          raw_input: row.rawInput,
+          store_name: row.storeName,
+          domain: null,
+          website_url: row.websiteUrl,
+          instagram_handle: row.instagramHandle,
+          notes: row.notes,
+          status: "error",
+          error_message: "Domínio ou URL inválido.",
+          completed_at: now.toISOString(),
+        });
+        continue;
+      }
+
+      const existing = await this.repo.findAccountsByDomainOrCnpj(row.domain, null);
+      const opted = existing.some((a) => a.opt_out) || isOptedOut({ domain: row.domain }, optOuts).optedOut;
+      if (opted) {
+        rowsToInsert.push({
+          batch_id: batch.id,
+          owner_user_id: ownerUserId,
+          raw_input: row.rawInput,
+          store_name: row.storeName,
+          domain: row.domain,
+          website_url: row.websiteUrl,
+          instagram_handle: row.instagramHandle,
+          notes: row.notes,
+          status: "opted_out",
+          result_summary: "Domínio consta na lista de opt-out.",
+          completed_at: now.toISOString(),
+        });
+        continue;
+      }
+
+      const protection = checkPortfolioProtection(existing, { domain: row.domain, cnpj: null, requesterUserId: ownerUserId }, now);
+      if (!protection.allowed) {
+        rowsToInsert.push({
+          batch_id: batch.id,
+          owner_user_id: ownerUserId,
+          raw_input: row.rawInput,
+          store_name: row.storeName,
+          domain: row.domain,
+          website_url: row.websiteUrl,
+          instagram_handle: row.instagramHandle,
+          notes: row.notes,
+          status: "duplicate_protected",
+          result_summary: "Loja já está na carteira protegida de outro responsável.",
+          completed_at: now.toISOString(),
+        });
+        continue;
+      }
+
+      rowsToInsert.push({
+        batch_id: batch.id,
+        owner_user_id: ownerUserId,
+        raw_input: row.rawInput,
+        store_name: row.storeName,
+        domain: row.domain,
+        website_url: row.websiteUrl,
+        instagram_handle: row.instagramHandle,
+        notes: row.notes,
+        status: "queued",
+      });
+    }
+
+    const items = await this.repo.insertMappingItems(rowsToInsert);
+    return {
+      batch: toMappingBatchDto(batch, items, owner?.name ?? null),
+      items: items.map(toMappingItemDto),
+      summary: computeMappingBatchCounts(items),
+    };
+  }
+
+  async listMappingBatches(requester: CrmUser, ownerUserIdFilter?: string | null) {
+    const ownerUserId = isAdmin(requester) ? (ownerUserIdFilter ?? null) : requester.id;
+    const [batches, users, items] = await Promise.all([
+      this.repo.listMappingBatches({ ownerUserId }),
+      this.repo.listUsers(),
+      this.repo.listMappingItems({ ownerUserId }),
+    ]);
+    const userNames = new Map(users.map((u) => [u.id, u.name]));
+    const itemsByBatch = new Map<string, CrmMappingItem[]>();
+    for (const item of items) {
+      const list = itemsByBatch.get(item.batch_id) ?? [];
+      list.push(item);
+      itemsByBatch.set(item.batch_id, list);
+    }
+    return {
+      batches: batches.map((b) => toMappingBatchDto(b, itemsByBatch.get(b.id) ?? [], userNames.get(b.owner_user_id) ?? null)),
+    };
+  }
+
+  async getMappingBatch(requester: CrmUser, batchId: string) {
+    const batch = await this.repo.getMappingBatch(batchId);
+    if (!batch) throw notFound("Mapping batch not found");
+    if (!isAdmin(requester) && batch.owner_user_id !== requester.id) throw notFound("Mapping batch not found");
+    const [items, owner] = await Promise.all([
+      this.repo.listMappingItems({ batchId: batch.id }),
+      this.repo.findUserById(batch.owner_user_id),
+    ]);
+    return {
+      batch: toMappingBatchDto(batch, items, owner?.name ?? null),
+      items: items.map(toMappingItemDto),
+    };
+  }
+
+  async listMappingQueue(filter: {
+    status?: MappingItemStatus | null;
+    batchId?: string | null;
+    ownerUserId?: string | null;
+    limit?: number;
+  }) {
+    if (filter.status && !MAPPING_ITEM_STATUSES.includes(filter.status)) throw badRequest("Invalid mapping status");
+    const status = filter.status ?? "queued";
+    const limit = Math.min(Math.max(filter.limit ?? 25, 1), 100);
+    const [items, batches, users] = await Promise.all([
+      this.repo.listMappingItems({ status, batchId: filter.batchId ?? null, ownerUserId: filter.ownerUserId ?? null, limit }),
+      this.repo.listMappingBatches({ ownerUserId: filter.ownerUserId ?? null }),
+      this.repo.listUsers(),
+    ]);
+    const batchMap = new Map(batches.map((b) => [b.id, b]));
+    const userMap = new Map(users.map((u) => [u.id, u]));
+    return {
+      items: items.map((item) => {
+        const batch = batchMap.get(item.batch_id);
+        const owner = userMap.get(item.owner_user_id);
+        return {
+          ...toMappingItemDto(item),
+          batchName: batch?.name ?? null,
+          batchRegion: batch?.region ?? null,
+          autoQueueOutreach: batch?.auto_queue_outreach ?? false,
+          ownerName: owner?.name ?? null,
+          ownerEmail: owner?.email ?? null,
+        };
+      }),
+      total: items.length,
+    };
+  }
+
+  async claimMappingItem(filter: {
+    itemId?: string | null;
+    batchId?: string | null;
+    ownerUserId?: string | null;
+    claimedBy?: string | null;
+  }) {
+    const claimed = await this.repo.claimMappingItem(filter);
+    if (!claimed) {
+      if (filter.itemId) {
+        const existing = await this.repo.getMappingItem(filter.itemId);
+        if (!existing) throw notFound("Mapping item not found");
+        throw conflict("ALREADY_CLAIMED", `Este item já está com status '${existing.status}' e não pode ser capturado.`);
+      }
+      return { item: null, batch: null };
+    }
+    const [batch, batchItems, owner] = await Promise.all([
+      this.repo.getMappingBatch(claimed.batch_id),
+      this.repo.listMappingItems({ batchId: claimed.batch_id }),
+      this.repo.findUserById(claimed.owner_user_id),
+    ]);
+    return {
+      item: {
+        ...toMappingItemDto(claimed),
+        batchName: batch?.name ?? null,
+        batchRegion: batch?.region ?? null,
+        autoQueueOutreach: batch?.auto_queue_outreach ?? false,
+        ownerName: owner?.name ?? null,
+        ownerEmail: owner?.email ?? null,
+      },
+      batch: batch ? toMappingBatchDto(batch, batchItems, owner?.name ?? null) : null,
+    };
+  }
+
+  async completeMappingItem(input: {
+    itemId: string;
+    outcome?: "mapped" | "duplicate_protected" | "opted_out" | "error";
+    resultSummary?: string | null;
+    errorMessage?: string | null;
+    name?: string | null;
+    domain?: string | null;
+    website?: string | null;
+    cnpj?: string | null;
+    platform?: Platform | null;
+    decisionMakerName?: string | null;
+    decisionMakerEmail?: string | null;
+    decisionMakerPhone?: string | null;
+    city?: string | null;
+    stateUf?: string | null;
+    channel?: AccountChannel | null;
+    preliminaryDiagnosis?: string | null;
+    outreach?: {
+      channel: "email" | "whatsapp";
+      recipient?: string | null;
+      subject?: string | null;
+      messageBody: string;
+      templateName?: string | null;
+    } | null;
+  }, actor: Actor) {
+    const item = await this.repo.getMappingItem(input.itemId);
+    if (!item) throw notFound("Mapping item not found");
+
+    const outcome = input.outcome ?? "mapped";
+    const nowIso = this.now().toISOString();
+
+    if (outcome !== "mapped") {
+      const updated = await this.repo.updateMappingItem(item.id, {
+        status: outcome,
+        result_summary: input.resultSummary ?? item.result_summary,
+        error_message: outcome === "error" ? (input.errorMessage ?? input.resultSummary ?? "Erro no mapeamento.") : null,
+        completed_at: nowIso,
+      });
+      return { item: toMappingItemDto(updated), account: null, deal: null, outreach: null };
+    }
+
+    const domain = normalizeDomain(input.domain ?? input.website ?? item.domain ?? item.website_url);
+    if (!domain) throw badRequest("A valid domain is required to complete mapping");
+
+    // Re-check opt-out before creating lead or outreach.
+    const existing = await this.repo.findAccountsByDomainOrCnpj(domain, input.cnpj ? normalizeCnpj(input.cnpj) : null);
+    const optCheck = await this.checkOptOut(existing[0] ?? null, {
+      domain,
+      email: input.decisionMakerEmail ?? null,
+      phone: input.decisionMakerPhone ?? null,
+    });
+    if (optCheck.optedOut) {
+      const updated = await this.repo.updateMappingItem(item.id, {
+        status: "opted_out",
+        domain,
+        result_summary: input.resultSummary ?? "Domínio/contato consta na lista de opt-out.",
+        error_message: null,
+        completed_at: nowIso,
+      });
+      return { item: toMappingItemDto(updated), account: null, deal: null, outreach: null };
+    }
+
+    let leadResult: { account: CrmAccount; deal: CrmDeal; created: boolean };
+    try {
+      leadResult = await this.upsertLead({
+        name: input.name?.trim() || item.store_name || domain,
+        domain,
+        cnpj: input.cnpj ?? null,
+        platform: input.platform ?? null,
+        decisionMakerName: input.decisionMakerName ?? null,
+        decisionMakerEmail: input.decisionMakerEmail ?? null,
+        decisionMakerPhone: input.decisionMakerPhone ?? null,
+        city: input.city ?? null,
+        stateUf: input.stateUf ?? null,
+        channel: input.channel ?? null,
+        ownerUserId: item.owner_user_id,
+      }, actor, null);
+    } catch (e) {
+      if (e instanceof CrmError && e.code === "PORTFOLIO_PROTECTED") {
+        const updated = await this.repo.updateMappingItem(item.id, {
+          status: "duplicate_protected",
+          domain,
+          result_summary: input.resultSummary ?? "Loja já está na carteira protegida de outro responsável.",
+          error_message: null,
+          completed_at: nowIso,
+        });
+        return { item: toMappingItemDto(updated), account: null, deal: null, outreach: null };
+      }
+      throw e;
+    }
+
+    let deal = leadResult.deal;
+    if (input.preliminaryDiagnosis?.trim()) {
+      deal = await this.repo.updateDeal(deal.id, { preliminary_diagnosis: input.preliminaryDiagnosis.trim() }, actor);
+    }
+
+    const noteParts = [
+      input.resultSummary?.trim() ? `Mapeamento concluído: ${input.resultSummary.trim()}` : null,
+      item.instagram_handle ? `Instagram: ${item.instagram_handle}` : null,
+    ].filter(Boolean);
+    if (noteParts.length > 0) {
+      await this.repo.insertInteraction({
+        account_id: leadResult.account.id,
+        deal_id: deal.id,
+        author_type: actor.type === "agent" ? "agent" : "human",
+        author_user_id: actor.userId,
+        channel: "note",
+        direction: "internal",
+        subject: "Mapeamento de loja",
+        content: noteParts.join("\n"),
+        metadata: { mappingBatchId: item.batch_id, mappingItemId: item.id },
+      });
+    }
+
+    let outreach: CrmOutreach | null = null;
+    if (input.outreach) {
+      outreach = await this.queueOutreach({
+        accountId: leadResult.account.id,
+        dealId: deal.id,
+        channel: input.outreach.channel,
+        recipient: input.outreach.recipient ?? null,
+        subject: input.outreach.subject ?? null,
+        messageBody: input.outreach.messageBody,
+        templateName: input.outreach.templateName ?? null,
+      }, actor);
+    }
+
+    const updated = await this.repo.updateMappingItem(item.id, {
+      status: "mapped",
+      domain: leadResult.account.domain,
+      store_name: leadResult.account.name,
+      account_id: leadResult.account.id,
+      deal_id: deal.id,
+      outreach_id: outreach?.id ?? null,
+      result_summary: input.resultSummary?.trim() || "Loja mapeada e deal criado no pipeline.",
+      error_message: null,
+      completed_at: nowIso,
+    });
+
+    return {
+      item: toMappingItemDto(updated),
+      account: leadResult.account,
+      deal,
+      outreach,
+    };
   }
 
   // ---------------------------------------------------------------- analytics

@@ -155,3 +155,55 @@ export interface Actor {
   type: ActorType;
   userId: string | null;
 }
+
+export type MappingItemStatus =
+  | "queued"
+  | "processing"
+  | "mapped"
+  | "duplicate_protected"
+  | "opted_out"
+  | "error";
+
+export const MAPPING_ITEM_STATUSES: MappingItemStatus[] = [
+  "queued",
+  "processing",
+  "mapped",
+  "duplicate_protected",
+  "opted_out",
+  "error",
+];
+
+export interface CrmMappingBatch {
+  id: string;
+  name: string;
+  owner_user_id: string;
+  created_by_user_id: string;
+  region: string | null;
+  notes: string | null;
+  auto_queue_outreach: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CrmMappingItem {
+  id: string;
+  batch_id: string;
+  owner_user_id: string;
+  raw_input: string;
+  store_name: string | null;
+  domain: string | null;
+  website_url: string | null;
+  instagram_handle: string | null;
+  notes: string | null;
+  status: MappingItemStatus;
+  account_id: string | null;
+  deal_id: string | null;
+  outreach_id: string | null;
+  claimed_by: string | null;
+  claimed_at: string | null;
+  completed_at: string | null;
+  result_summary: string | null;
+  error_message: string | null;
+  created_at: string;
+  updated_at: string;
+}

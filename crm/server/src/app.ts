@@ -469,5 +469,34 @@ async function routeApi(
     }
   }
 
+
+  // ---- mapping batches
+  if (seg[1] === "mapping" && seg[2] === "batches") {
+    if (seg.length === 3 && method === "GET") {
+      const ownerFilter = q.get("ownerUserId") ?? q.get("ownerId") ?? q.get("owner_id");
+      return { status: 200, body: await service.listMappingBatches(user, ownerFilter) };
+    }
+    if (seg.length === 3 && method === "POST") {
+      const b = await body();
+      const text = str(b.text) ?? str(b.rawText) ?? str(b.input) ?? str(b.csv);
+      const items = Array.isArray(b.items) ? b.items : null;
+      const ownerUserId = str(b.ownerUserId) ?? str(b.ownerId) ?? str(b.owner_id);
+      const result = await service.createMappingBatch({
+        name: str(b.name),
+        region: str(b.region),
+        notes: str(b.notes),
+        ownerUserId,
+        autoQueueOutreach: Boolean(b.autoQueueOutreach ?? b.auto_queue_outreach),
+        text,
+        items: items as never,
+      }, user);
+      return { status: 201, body: result };
+    }
+    const batchId = seg[3];
+    if (batchId && seg.length === 4 && method === "GET") {
+      return { status: 200, body: await service.getMappingBatch(user, batchId) };
+    }
+  }
+
   return null;
 }

@@ -1,9 +1,9 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type {
   Actor, CrmAccount, CrmCalendarConnection, CrmDeal, CrmInteraction, CrmOptOut,
-  CrmOutreach, CrmStageHistory, CrmUser,
+  CrmMappingBatch, CrmMappingItem, CrmOutreach, CrmStageHistory, CrmUser,
 } from "../types.js";
-import type { AccountFilter, CrmRepository, DealFilter } from "./types.js";
+import type { AccountFilter, ClaimMappingItemFilter, CrmRepository, DealFilter, MappingBatchFilter, MappingItemFilter } from "./types.js";
 
 function check<T>(res: { data: T; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message);
@@ -143,5 +143,44 @@ export class SupabaseRepository implements CrmRepository {
   }
   async deleteCalendarConnection(crmUserId: string) {
     check(await this.db.from("crm_calendar_connections").delete().eq("crm_user_id", crmUserId));
+  }
+
+  async insertMappingBatch(row: Partial<CrmMappingBatch> & { name: string; owner_user_id: string; created_by_user_id: string }) {
+    return check(await this.db.from("crm_mapping_batches").insert(row).select("*").single()) as CrmMappingBatch;
+  }
+  async listMappingBatches(filter: MappingBatchFilter = {}) {
+    let q = this.db.from("crm_mapping_batches").select("*").order("created_at", { ascending: false });
+    if (filter.ownerUserId) q = q.eq("owner_user_id", filter.ownerUserId);
+    return (check(await q) ?? []) as CrmMappingBatch[];
+  }
+  async getMappingBatch(id: string) {
+    return check(await this.db.from("crm_mapping_batches").select("*").eq("id", id).maybeSingle()) as CrmMappingBatch | null;
+  }
+  async insertMappingItems(rows: Array<Partial<CrmMappingItem> & { batch_id: string; owner_user_id: string; raw_input: string }>) {
+    if (rows.length === 0) return [];
+    return (check(await this.db.from("crm_mapping_items").insert(rows).select("*")) ?? []) as CrmMappingItem[];
+  }
+  async listMappingItems(filter: MappingItemFilter = {}) {
+    let q = this.db.from("crm_mapping_items").select("*").order("created_at", { ascending: true });
+    if (filter.batchId) q = q.eq("batch_id", filter.batchId);
+    if (filter.ownerUserId) q = q.eq("owner_user_id", filter.ownerUserId);
+    if (filter.status) q = q.eq("status", filter.status);
+    if (typeof filter.limit === "number") q = q.limit(filter.limit);
+    return (check(await q) ?? []) as CrmMappingItem[];
+  }
+  async getMappingItem(id: string) {
+    return check(await this.db.from("crm_mapping_items").select("*").eq("id", id).maybeSingle()) as CrmMappingItem | null;
+  }
+  async claimMappingItem(filter: ClaimMappingItemFilter = {}) {
+    const row = check(await this.db.rpc("crm_claim_mapping_item", {
+      p_item_id: filter.itemId ?? null,
+      p_batch_id: filter.batchId ?? null,
+      p_owner_user_id: filter.ownerUserId ?? null,
+      p_claimed_by: filter.claimedBy ?? "agent",
+    }));
+    return (row ?? null) as CrmMappingItem | null;
+  }
+  async updateMappingItem(id: string, patch: Partial<CrmMappingItem>) {
+    return check(await this.db.from("crm_mapping_items").update(patch).eq("id", id).select("*").single()) as CrmMappingItem;
   }
 }

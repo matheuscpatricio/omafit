@@ -21,7 +21,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
 
     if (!isSupabaseConfigured || !supabase) {
       setError(
-        "Supabase Auth não configurado neste ambiente (defina VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY).",
+        "Acesso temporariamente indisponível. Entre em contato com o suporte.",
       );
       return;
     }
@@ -154,7 +154,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
           >
             <Sparkles className="w-3.5 h-3.5" />
             {mode === "password"
-              ? "Entrar com link mágico"
+              ? "Receber link de acesso por e-mail"
               : "Entrar com senha"}
           </button>
           <span className="text-omafit-muted">crm.omafit.co</span>

@@ -5,6 +5,7 @@ import type {
   BusinessHoursConfig,
   CalendarConnection,
   CreateAccountPayload,
+  CreateMappingBatchPayload,
   CrmAccount,
   CrmDeal,
   CrmInteraction,
@@ -12,6 +13,8 @@ import type {
   CrmUser,
   DealStage,
   InteractionChannel,
+  MappingBatch,
+  MappingBatchItem,
   OutreachQueueItem,
   RoiSimulationInputs,
 } from "../types/crm";
@@ -81,7 +84,7 @@ async function request<T>(
       nested?.message ||
       body.message ||
       (typeof body.error === "string" ? body.error : null) ||
-      `Erro HTTP ${res.status}`;
+      "Não foi possível concluir a solicitação. Tente novamente.";
     throw new CrmApiError(
       message,
       res.status,
@@ -318,4 +321,21 @@ export const crmApi = {
     request<{ disconnected: boolean }>("/api/calendar/google", {
       method: "DELETE",
     }),
+
+  listMappingBatches: () =>
+    request<{ batches: MappingBatch[] }>("/api/mapping/batches"),
+
+  getMappingBatch: (batchId: string) =>
+    request<{ batch: MappingBatch; items?: MappingBatchItem[] }>(
+      `/api/mapping/batches/${batchId}`,
+    ),
+
+  createMappingBatch: (payload: CreateMappingBatchPayload) =>
+    request<{ batch: MappingBatch; items?: MappingBatchItem[] }>(
+      "/api/mapping/batches",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    ),
 };

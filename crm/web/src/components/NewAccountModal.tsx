@@ -63,7 +63,7 @@ export function NewAccountModal({ onClose, onCreated }: NewAccountModalProps) {
       if (err instanceof CrmApiError && err.status === 409) {
         setError(
           err.message ||
-            "Esta loja (domínio ou CNPJ) já está protegida na carteira de outro representante.",
+            "Esta loja (site ou CNPJ) já está protegida na carteira de outro representante.",
         );
       } else if (err instanceof Error) {
         setError(err.message);
@@ -86,10 +86,10 @@ export function NewAccountModal({ onClose, onCreated }: NewAccountModalProps) {
         <div className="flex items-center justify-between mb-5">
           <div>
             <h2 id="new-account-title" className="text-lg font-bold">
-              Nova Conta &amp; Deal
+              Nova Loja
             </h2>
             <p className="text-xs text-omafit-muted">
-              Domínio e CNPJ são verificados automaticamente para proteção de
+              Site e CNPJ são verificados automaticamente para proteção de
               carteira.
             </p>
           </div>
@@ -126,7 +126,7 @@ export function NewAccountModal({ onClose, onCreated }: NewAccountModalProps) {
             </div>
             <div>
               <label className="block text-xs font-semibold text-omafit-muted mb-1">
-                Domínio *
+                Site da loja *
               </label>
               <input
                 required
@@ -260,7 +260,7 @@ export function NewAccountModal({ onClose, onCreated }: NewAccountModalProps) {
 
           <div className="max-w-xs">
             <label className="block text-xs font-semibold text-omafit-muted mb-1">
-              MRR estimado (R$)
+              Receita mensal estimada (R$)
             </label>
             <input
               type="number"

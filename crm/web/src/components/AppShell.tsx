@@ -6,12 +6,13 @@ import {
   LogOut,
   Menu,
   ShieldCheck,
+  Sparkles,
   Users,
   X,
 } from "lucide-react";
 import type { CrmUser } from "../types/crm";
 
-export type AppRoute = "/" | "/review" | "/analytics" | "/team" | "/perfil";
+export type AppRoute = "/" | "/mapear" | "/review" | "/analytics" | "/team" | "/perfil";
 
 interface AppShellProps {
   user: CrmUser;
@@ -23,7 +24,7 @@ interface AppShellProps {
 }
 
 const ROLE_LABELS: Record<CrmUser["role"], string> = {
-  admin: "Sócio · Admin",
+  admin: "Sócio",
   representative: "Representante",
   agency: "Agência Parceira",
 };
@@ -45,8 +46,15 @@ export function AppShell({
     icon: typeof Kanban;
     badge?: number;
     adminOnly?: boolean;
+    roles?: CrmUser["role"][];
   }> = [
-    { path: "/", label: "Pipeline", icon: Kanban },
+    { path: "/", label: "Funil de Vendas", icon: Kanban },
+    {
+      path: "/mapear",
+      label: "Mapear Lojas",
+      icon: Sparkles,
+      roles: ["admin", "representative"],
+    },
     {
       path: "/review",
       label: "Revisão Humana",
@@ -58,7 +66,11 @@ export function AppShell({
     { path: "/team", label: "Equipe", icon: Users, adminOnly: true },
     { path: "/perfil", label: "Perfil & Agenda", icon: Calendar },
   ];
-  const navItems = allNavItems.filter((item) => !item.adminOnly || isAdmin);
+  const navItems = allNavItems.filter((item) => {
+    if (item.adminOnly && !isAdmin) return false;
+    if (item.roles && !item.roles.includes(user.role)) return false;
+    return true;
+  });
 
   const handleSelect = (path: AppRoute) => {
     onNavigate(path);
@@ -174,7 +186,7 @@ export function AppShell({
               <p className="font-bold text-base tracking-tight leading-tight">
                 Omafit CRM
               </p>
-              <p className="text-xs text-omafit-muted">Comercial &amp; Agente IA</p>
+              <p className="text-xs text-omafit-muted">Gestão Comercial</p>
             </div>
           </div>
 

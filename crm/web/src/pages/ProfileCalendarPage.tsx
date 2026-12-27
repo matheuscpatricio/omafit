@@ -59,7 +59,7 @@ export function ProfileCalendarPage({
       setNotice("Google Calendar conectado com sucesso!");
     } else if (calParam === "error") {
       setError(
-        `Falha ao conectar Google Calendar (${params.get("code") ?? "OAUTH_FAILED"}).`,
+        "Não foi possível conectar sua agenda do Google. Tente novamente.",
       );
     }
 
@@ -154,7 +154,7 @@ export function ProfileCalendarPage({
           Perfil &amp; Google Calendar
         </h1>
         <p className="text-sm text-omafit-muted">
-          Conecte sua agenda para o agente IA consultar horários livres reais e
+          Conecte sua agenda para consultar horários livres reais e
           agendar demonstrações com link automático do Google Meet.
         </p>
       </div>

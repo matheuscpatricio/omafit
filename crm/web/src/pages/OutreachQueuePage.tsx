@@ -101,7 +101,7 @@ export function OutreachQueuePage({
             Fila de Revisão Humana
           </h1>
           <p className="text-sm text-omafit-muted">
-            Abordagens geradas pelo agente IA (E-mail e WhatsApp) aguardando
+            Mensagens preparadas (E-mail e WhatsApp) aguardando
             aprovação em 1 clique antes do disparo.
           </p>
         </div>
@@ -147,7 +147,7 @@ export function OutreachQueuePage({
           <Check className="w-8 h-8 text-omafit-safe-ink mx-auto" />
           <p className="font-semibold">Fila limpa nesta aba</p>
           <p className="text-sm text-omafit-muted">
-            Quando o agente IA montar uma nova abordagem personalizada, ela
+            Quando uma nova abordagem personalizada for preparada, ela
             aparece aqui para sua revisão.
           </p>
         </div>

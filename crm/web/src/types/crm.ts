@@ -277,3 +277,88 @@ export interface CreateAccountPayload {
   channel: AccountChannel;
   estimatedMrrBrl?: number;
 }
+
+export type MappingItemStatus =
+  | "queued"
+  | "pending"
+  | "processing"
+  | "mapping"
+  | "claimed"
+  | "mapped"
+  | "completed"
+  | "duplicate_protected"
+  | "opted_out"
+  | "failed"
+  | "error";
+
+export interface MappingBatchItem {
+  id: string;
+  batch_id: string;
+  raw_input?: string | null;
+  store_name?: string | null;
+  name?: string | null;
+  url?: string | null;
+  domain?: string | null;
+  normalized_domain?: string | null;
+  instagram?: string | null;
+  instagram_handle?: string | null;
+  status: MappingItemStatus;
+  result_summary?: string | null;
+  error_message?: string | null;
+  skip_reason?: string | null;
+  account_id?: string | null;
+  deal_id?: string | null;
+  claimed_at?: string | null;
+  completed_at?: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface MappingBatchCounts {
+  total: number;
+  queued: number;
+  processing: number;
+  mapped: number;
+  duplicate_protected: number;
+  opted_out: number;
+  failed: number;
+}
+
+export interface MappingBatch {
+  id: string;
+  name?: string | null;
+  region?: string | null;
+  owner_user_id?: string | null;
+  owner_id?: string | null;
+  owner_name?: string | null;
+  created_by_user_id?: string | null;
+  status?: string | null;
+  total_items?: number;
+  queued_count?: number;
+  processing_count?: number;
+  mapped_count?: number;
+  duplicate_protected_count?: number;
+  opted_out_count?: number;
+  failed_count?: number;
+  counts?: Partial<MappingBatchCounts>;
+  items?: MappingBatchItem[];
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface CreateMappingBatchItemPayload {
+  rawInput: string;
+  name?: string;
+  url?: string;
+  domain?: string;
+  instagram?: string;
+}
+
+export interface CreateMappingBatchPayload {
+  name?: string;
+  region?: string;
+  ownerId?: string;
+  ownerUserId?: string;
+  rawText?: string;
+  items: CreateMappingBatchItemPayload[];
+}

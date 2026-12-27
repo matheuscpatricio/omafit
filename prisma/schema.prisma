@@ -9,40 +9,43 @@ generator client {
 // enough when changing adapters.
 // See https://www.prisma.io/docs/orm/reference/prisma-schema-reference#string for more information
 datasource db {
-  provider = "sqlite"
-  url      = "file:dev.sqlite"
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 model Session {
-  id            String    @id
-  shop          String
-  state         String
-  isOnline      Boolean   @default(false)
-  scope         String?
-  expires       DateTime?
-  accessToken   String
-  userId        BigInt?
-  firstName     String?
-  lastName      String?
-  email         String?
-  accountOwner  Boolean   @default(false)
-  locale        String?
-  collaborator  Boolean?  @default(false)
-  emailVerified Boolean?  @default(false)
+  id                  String    @id
+  shop                String
+  state               String
+  isOnline            Boolean   @default(false)
+  scope               String?
+  expires             DateTime?
+  accessToken         String
+  userId              BigInt?
+  firstName           String?
+  lastName            String?
+  email               String?
+  accountOwner        Boolean   @default(false)
+  locale              String?
+  collaborator        Boolean?  @default(false)
+  emailVerified       Boolean?  @default(false)
   refreshToken        String?
   refreshTokenExpires DateTime?
+
+  @@index([shop])
 }
 
 /// Agregados por loja (shop = myshopify domain) para re-ranking de sugestões estilista (âncora PDP → produto sugerido).
 model WidgetSuggestionPairStat {
-  id               String   @id @default(cuid())
-  shop             String
-  anchorHandle     String
-  suggestedHandle  String
-  impressions      Int      @default(0)
-  stylistClicks    Int      @default(0)
-  atc              Int      @default(0)
-  updatedAt        DateTime @updatedAt
+  id              String   @id @default(cuid())
+  shop            String
+  anchorHandle    String
+  suggestedHandle String
+  impressions     Int      @default(0)
+  stylistClicks   Int      @default(0)
+  atc             Int      @default(0)
+  updatedAt       DateTime @updatedAt
 
   @@unique([shop, anchorHandle, suggestedHandle])
   @@index([shop, anchorHandle])
@@ -50,10 +53,10 @@ model WidgetSuggestionPairStat {
 
 /// Perfil comercial da loja para o consultor stylist (Growth+).
 model WidgetStoreProfile {
-  shop                String   @id
-  audience            String   @default("mixed")
-  priceBand           String   @default("unknown")
-  primaryCategories   String   @default("")
-  source              String   @default("inferred")
-  updatedAt           DateTime @updatedAt
+  shop              String   @id
+  audience          String   @default("mixed")
+  priceBand         String   @default("unknown")
+  primaryCategories String   @default("")
+  source            String   @default("inferred")
+  updatedAt         DateTime @updatedAt
 }

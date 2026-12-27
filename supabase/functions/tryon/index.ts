@@ -14,6 +14,12 @@ import {
   normalizeTryOnImageUrl,
   tryOnImageUrlHost,
 } from '../_shared/image-fetch-allowlist.ts';
+import {
+  buildTryOnDedupeKey,
+  getTryOnDedupeCutoffIso,
+  normalizeClientImageHash,
+  sha256Hex,
+} from '../_shared/tryon-cache.ts';
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -172,6 +178,7 @@ Deno.serve(async (req: Request) => {
     let collection_type = '';
     let shopper_session_token = '';
     let modelImageFile: Blob | null = null;
+    let model_image_hash = '';
 
     if (contentType.includes('multipart/form-data')) {
       const formData = await req.formData();
@@ -191,6 +198,7 @@ Deno.serve(async (req: Request) => {
       collection_handle = getStringFormValue(formData.get('collection_handle'));
       collection_type = getStringFormValue(formData.get('collection_type'));
       shopper_session_token = getStringFormValue(formData.get('shopper_session_token'));
+      model_image_hash = getStringFormValue(formData.get('model_image_hash'));
     } else {
       const payload = await req.json();
       model_image = payload.model_image || '';
@@ -206,6 +214,7 @@ Deno.serve(async (req: Request) => {
       collection_handle = payload.collection_handle || '';
       collection_type = payload.collection_type || '';
       shopper_session_token = typeof payload.shopper_session_token === 'string' ? payload.shopper_session_token.trim() : '';
+      model_image_hash = typeof payload.model_image_hash === 'string' ? payload.model_image_hash.trim() : '';
     }
 
     console.log('📦 DADOS RECEBIDOS DO WIDGET:');
@@ -345,12 +354,15 @@ Deno.serve(async (req: Request) => {
       );
     }
 
+    let authoritativePhotoHash = normalizeClientImageHash(model_image_hash);
     if (modelImageFile) {
       console.log('📤 Uploading binary model image to storage...');
       const mimeType = modelImageFile.type || 'image/jpeg';
+      const modelBytes = new Uint8Array(await modelImageFile.arrayBuffer());
+      authoritativePhotoHash = await sha256Hex(modelBytes);
       modelImageUrl = await uploadTryOnImage(
         supabaseClient,
-        modelImageFile,
+        modelBytes,
         mimeType,
         'tryon-models',
       );
@@ -361,6 +373,7 @@ Deno.serve(async (req: Request) => {
       const base64Data = model_image.split(',')[1];
       const mimeType = model_image.match(/data:([^;]+);/)?.[1] || 'image/jpeg';
       const imageBuffer = Uint8Array.from(atob(base64Data), c => c.charCodeAt(0));
+      authoritativePhotoHash = await sha256Hex(imageBuffer);
       modelImageUrl = await uploadTryOnImage(
         supabaseClient,
         imageBuffer,
@@ -544,6 +557,116 @@ Deno.serve(async (req: Request) => {
       }
     }
 
+    const immediateBodyMeasurements = buildImmediateBodyMeasurements(user_measurements, detected_measurements);
+    const dedupeTtlDays = Number(Deno.env.get('TRYON_DEDUPE_TTL_DAYS') || '7');
+    const dedupeKey = await buildTryOnDedupeKey({
+      scopeKey: resolvedShopDomain || widgetKeyShopDomain || public_id,
+      photoHash: authoritativePhotoHash,
+      productId: product_id,
+      garmentImageUrl,
+      category: tryOnCategory,
+    });
+
+    let dedupeColumnAvailable = true;
+    if (dedupeKey) {
+      try {
+        const cutoffIso = getTryOnDedupeCutoffIso(dedupeTtlDays);
+        const { data: cachedSession, error: cachedSessionError } = await supabaseClient
+          .from('tryon_sessions')
+          .select('id, result_image, created_at')
+          .eq('dedupe_key', dedupeKey)
+          .eq('fashn_status', 'completed')
+          .not('result_image', 'is', null)
+          .gte('created_at', cutoffIso)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        if (cachedSessionError) {
+          if (cachedSessionError.message?.includes('dedupe_key')) {
+            dedupeColumnAvailable = false;
+          }
+          console.warn('⚠️ Falha ao consultar cache de deduplicação (seguindo sem cache):', cachedSessionError.message);
+        } else if (cachedSession?.result_image) {
+          const cacheRequestId = `cache__${crypto.randomUUID()}`;
+          let cachedOutputUrl = String(cachedSession.result_image);
+          if (!/^https?:\/\//i.test(cachedOutputUrl)) {
+            const { data: signedData } = await supabaseClient.storage
+              .from('tryon-images')
+              .createSignedUrl(cachedOutputUrl, 86400);
+            if (signedData?.signedUrl) {
+              cachedOutputUrl = signedData.signedUrl;
+            }
+          }
+
+          const cachedSessionInsert: any = {
+            ...(resolvedShopperId ? { shopper_id: resolvedShopperId } : {}),
+            product_id,
+            customer_email: shopperToken,
+            model_image: modelImageUrl || model_image,
+            result_image: cachedSession.result_image,
+            user_id: effectiveUserId,
+            fashn_status: 'completed',
+            fashn_prediction_id: cacheRequestId,
+            dedupe_key: dedupeKey,
+            session_start_time: sessionStartTime,
+            processing_start_time: sessionStartTime,
+            processing_end_time: sessionStartTime,
+            ...(shop_name ? { shop_name } : {}),
+          };
+
+          const { data: hitSession, error: hitInsertError } = await supabaseClient
+            .from('tryon_sessions')
+            .insert([cachedSessionInsert])
+            .select()
+            .single();
+
+          if (!hitInsertError && hitSession) {
+            console.log('⚡ TRY-ON CACHE HIT! Reusing completed result without GPU inference:', {
+              new_session_id: hitSession.id,
+              source_session_id: cachedSession.id,
+              dedupe_key_prefix: dedupeKey.slice(0, 12),
+            });
+
+            return new Response(
+              JSON.stringify({
+                success: true,
+                cached: true,
+                status: 'completed',
+                output: [cachedOutputUrl],
+                result_image: cachedOutputUrl,
+                prediction_id: hitSession.id,
+                fal_request_id: cacheRequestId,
+                credits_remaining: subscription.images_limit === -1 ? 'unlimited' : Math.max(0, subscription.images_limit - subscription.images_used),
+                body_measurements: immediateBodyMeasurements,
+                debug: {
+                  mediapipe_status: immediateBodyMeasurements ? 'immediate' : 'skipped',
+                  mediapipe_returned: !!immediateBodyMeasurements,
+                  mediapipe_source: immediateBodyMeasurements?.source || 'none',
+                  provider_status: 'COMPLETED',
+                  provider: 'cache',
+                  configured_provider: tryOnProvider,
+                  fallback_triggered: false,
+                  cache_hit: true,
+                  source_session_id: cachedSession.id,
+                  category: tryOnCategory,
+                },
+              }),
+              {
+                headers: {
+                  ...corsHeaders,
+                  'Content-Type': 'application/json',
+                },
+              }
+            );
+          }
+          console.warn('⚠️ Falha ao registrar sessão de cache hit (seguindo com inferência normal):', hitInsertError?.message);
+        }
+      } catch (cacheErr) {
+        console.warn('⚠️ Exceção no cache de deduplicação (seguindo sem cache):', cacheErr);
+      }
+    }
+
     // Preparar dados da sessão com shop_name se disponível
     const sessionData: any = {
       ...(resolvedShopperId ? { shopper_id: resolvedShopperId } : {}),
@@ -554,6 +677,7 @@ Deno.serve(async (req: Request) => {
       fashn_status: 'processing',
       session_start_time: sessionStartTime,
       processing_start_time: sessionStartTime,
+      ...(dedupeKey && dedupeColumnAvailable ? { dedupe_key: dedupeKey } : {}),
     };
 
     // Adicionar shop_name se disponível (para rastreamento de origem)
@@ -567,14 +691,26 @@ Deno.serve(async (req: Request) => {
       user_id: sessionData.user_id,
       shop_domain: resolvedShopDomain || 'não definido',
       shop_name: sessionData.shop_name || 'não definido',
-      has_user_measurements: !!user_measurements
+      has_user_measurements: !!user_measurements,
+      has_dedupe_key: !!sessionData.dedupe_key,
     });
 
-    const { data: session, error: sessionError } = await supabaseClient
+    let { data: session, error: sessionError } = await supabaseClient
       .from('tryon_sessions')
       .insert([sessionData])
       .select()
       .single();
+
+    if (sessionError && sessionData.dedupe_key && sessionError.message?.includes('dedupe_key')) {
+      delete sessionData.dedupe_key;
+      const retry = await supabaseClient
+        .from('tryon_sessions')
+        .insert([sessionData])
+        .select()
+        .single();
+      session = retry.data;
+      sessionError = retry.error;
+    }
 
     if (sessionError) {
       console.error('❌ Erro ao criar sessão:', sessionError);
@@ -591,7 +727,6 @@ Deno.serve(async (req: Request) => {
       category: tryOnCategory,
     });
 
-    const immediateBodyMeasurements = buildImmediateBodyMeasurements(user_measurements, detected_measurements);
     let request_id: string | null = null;
     let providerStatus = 'processing';
     let usedProvider = tryOnProvider;

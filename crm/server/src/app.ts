@@ -1,4 +1,4 @@
-import { createReadStream, existsSync, statSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
 import path from "node:path";
 import { authenticateCrmUser, requireAdmin, type TokenVerifier } from "./auth.js";
@@ -65,7 +65,7 @@ function resolveWebDist(config: CrmConfig): string | null {
   return null;
 }
 
-function serveStatic(res: ServerResponse, dist: string, pathname: string): boolean {
+function serveStatic(res: ServerResponse, dist: string, pathname: string, config: CrmConfig): boolean {
   const safe = path.normalize(decodeURIComponent(pathname)).replace(/^(\.\.[/\\])+/, "");
   let file = path.join(dist, safe);
   if (!file.startsWith(dist)) return false;
@@ -74,6 +74,17 @@ function serveStatic(res: ServerResponse, dist: string, pathname: string): boole
     file = path.join(dist, "index.html");
   }
   const ext = path.extname(file).toLowerCase();
+  if (ext === ".html") {
+    const publicConfig = JSON.stringify({
+      supabaseUrl: config.supabaseUrl ?? null,
+      supabaseAnonKey: config.supabaseAnonKey ?? null,
+    }).replace(/</g, "\\u003c");
+    const script = `<script>window.__OMAFIT_CRM_CONFIG__=${publicConfig};</script>`;
+    const html = readFileSync(file, "utf8").replace("</head>", `${script}</head>`);
+    res.writeHead(200, { "content-type": MIME[ext], "cache-control": "no-store" });
+    res.end(html);
+    return true;
+  }
   res.writeHead(200, { "content-type": MIME[ext] ?? "application/octet-stream" });
   createReadStream(file).pipe(res);
   return true;
@@ -134,7 +145,7 @@ export function createApp(deps: AppDeps): RequestListener {
 
       if (method === "GET" || method === "HEAD") {
         const dist = resolveWebDist(config);
-        if (dist && serveStatic(res, dist, pathname)) return;
+        if (dist && serveStatic(res, dist, pathname, config)) return;
       }
       throw notFound("Route not found");
     } catch (e) {

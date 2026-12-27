@@ -9,8 +9,15 @@ COPY server ./server
 RUN npm run build
 # Copy the rest of the context (crm/web may or may not exist yet).
 COPY . .
+ARG SUPABASE_URL
+ARG SUPABASE_ANON_KEY
+ARG VITE_SUPABASE_URL
+ARG VITE_SUPABASE_ANON_KEY
 RUN if [ -f web/package.json ]; then \
-      cd web && (npm ci || npm install) && npm run build; \
+      cd web && (npm ci || npm install) && \
+      VITE_SUPABASE_URL="${VITE_SUPABASE_URL:-$SUPABASE_URL}" \
+      VITE_SUPABASE_ANON_KEY="${VITE_SUPABASE_ANON_KEY:-$SUPABASE_ANON_KEY}" \
+      npm run build; \
     else \
       mkdir -p /app/web/dist && echo "crm/web not present; serving API only"; \
     fi

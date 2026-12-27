@@ -1,12 +1,5 @@
 import { useEffect, useState } from "react";
-import {
-  Ban,
-  Check,
-  Mail,
-  MessageCircle,
-  Send,
-  X,
-} from "lucide-react";
+import { Check, Mail, MessageCircle, Send, X } from "lucide-react";
 import { crmApi } from "../api/client";
 import type { OutreachQueueItem, OutreachQueueStatus } from "../types/crm";
 
@@ -22,7 +15,7 @@ export function OutreachQueuePage({
     "pending_review",
   );
   const [draftEdits, setDraftEdits] = useState<
-    Record<string, { subject?: string; body: string }>
+    Record<string, { subject?: string; messageBody: string }>
   >({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -61,7 +54,7 @@ export function OutreachQueuePage({
       const edit = draftEdits[item.id];
       await crmApi.approveOutreach(item.id, {
         subject: edit?.subject ?? item.subject ?? undefined,
-        body: edit?.body ?? item.body,
+        messageBody: edit?.messageBody ?? item.message_body,
       });
       setItems((prev) => {
         const next = prev.filter((x) => x.id !== item.id);
@@ -163,9 +156,9 @@ export function OutreachQueuePage({
           {items.map((item) => {
             const edit = draftEdits[item.id] ?? {
               subject: item.subject ?? "",
-              body: item.body,
+              messageBody: item.message_body,
             };
-            const isBlocked = item.status === "blocked_opt_out";
+            const companyName = item.account?.name ?? item.recipient;
             return (
               <article key={item.id} className="omafit-card p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -185,10 +178,9 @@ export function OutreachQueuePage({
                       {item.channel === "whatsapp" ? "WhatsApp" : "E-mail"}
                     </span>
                     <div>
-                      <h2 className="text-sm font-bold">{item.company_name}</h2>
+                      <h2 className="text-sm font-bold">{companyName}</h2>
                       <p className="text-xs text-omafit-muted">
-                        Para: {item.contact_name ? `${item.contact_name} · ` : ""}
-                        {item.contact_target}
+                        Para: {item.recipient}
                       </p>
                     </div>
                   </div>
@@ -196,13 +188,6 @@ export function OutreachQueuePage({
                     {new Date(item.created_at).toLocaleString("pt-BR")}
                   </span>
                 </div>
-
-                {isBlocked && (
-                  <div className="rounded-xl bg-omafit-error-bg px-3.5 py-2 text-xs font-semibold text-omafit-error-ink flex items-center gap-2">
-                    <Ban className="w-4 h-4" />
-                    Bloqueado automaticamente por opt-out.
-                  </div>
-                )}
 
                 {item.channel === "email" && (
                   <div>
@@ -229,19 +214,19 @@ export function OutreachQueuePage({
                   </label>
                   <textarea
                     rows={4}
-                    value={edit.body}
+                    value={edit.messageBody}
                     disabled={statusTab !== "pending_review"}
                     onChange={(e) =>
                       setDraftEdits((prev) => ({
                         ...prev,
-                        [item.id]: { ...edit, body: e.target.value },
+                        [item.id]: { ...edit, messageBody: e.target.value },
                       }))
                     }
                     className="omafit-input"
                   />
                 </div>
 
-                {statusTab === "pending_review" && !isBlocked && (
+                {statusTab === "pending_review" && (
                   <div className="flex flex-wrap items-center justify-end gap-2.5">
                     <button
                       type="button"

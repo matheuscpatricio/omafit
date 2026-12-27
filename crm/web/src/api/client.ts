@@ -1,5 +1,6 @@
 import { getAccessToken } from "../lib/supabase";
 import type {
+  AccountChannel,
   AnalyticsResponse,
   BusinessHoursConfig,
   CalendarConnection,
@@ -10,7 +11,7 @@ import type {
   CrmRole,
   CrmUser,
   DealStage,
-  OutreachChannel,
+  InteractionChannel,
   OutreachQueueItem,
   RoiSimulationInputs,
 } from "../types/crm";
@@ -69,20 +70,33 @@ async function request<T>(
   }
 
   if (!res.ok) {
-    const errObj = (parsed ?? {}) as {
-      error?: string;
+    const body = (parsed ?? {}) as {
+      error?: string | { code?: string; message?: string; details?: unknown };
       message?: string;
       code?: string;
     };
+    const nested =
+      typeof body.error === "object" && body.error !== null ? body.error : null;
+    const message =
+      nested?.message ||
+      body.message ||
+      (typeof body.error === "string" ? body.error : null) ||
+      `Erro HTTP ${res.status}`;
     throw new CrmApiError(
-      errObj.message || errObj.error || `Erro HTTP ${res.status}`,
+      message,
       res.status,
-      errObj.code,
-      parsed,
+      nested?.code ?? body.code,
+      nested?.details ?? parsed,
     );
   }
 
   return parsed as T;
+}
+
+function periodToFromIso(period?: "7d" | "30d" | "90d" | "all"): string | null {
+  if (!period || period === "all") return null;
+  const days = period === "7d" ? 7 : period === "30d" ? 30 : 90;
+  return new Date(Date.now() - days * 86_400_000).toISOString();
 }
 
 export const crmApi = {
@@ -91,61 +105,84 @@ export const crmApi = {
 
   listAccounts: (params?: { search?: string; region?: string }) => {
     const qs = new URLSearchParams();
-    if (params?.search) qs.set("search", params.search);
-    if (params?.region) qs.set("region", params.region);
+    if (params?.search) qs.set("q", params.search);
+    if (params?.region && params.region !== "all")
+      qs.set("region", params.region);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return request<{ accounts: CrmAccount[] }>(`/api/accounts${suffix}`);
   },
 
-  createAccountAndDeal: (payload: CreateAccountPayload) =>
-    request<{ account: CrmAccount; deal: CrmDeal }>("/api/accounts", {
+  createAccountAndDeal: async (payload: CreateAccountPayload) => {
+    const res = await request<{
+      account: CrmAccount;
+      deal?: CrmDeal;
+      created?: boolean;
+    }>("/api/accounts", {
       method: "POST",
       body: JSON.stringify(payload),
-    }),
-
-  updateAccount: (accountId: string, payload: Partial<CrmAccount>) =>
-    request<{ account: CrmAccount }>(`/api/accounts/${accountId}`, {
-      method: "PATCH",
-      body: JSON.stringify(payload),
-    }),
+    });
+    if (res.deal) {
+      return {
+        account: res.account,
+        deal: { ...res.deal, account: res.account },
+      };
+    }
+    const dealRes = await request<{ deal: CrmDeal }>("/api/deals", {
+      method: "POST",
+      body: JSON.stringify({
+        accountId: res.account.id,
+        stage: "mapped",
+        estimatedMrrBrl: payload.estimatedMrrBrl ?? 550,
+      }),
+    });
+    return {
+      account: res.account,
+      deal: { ...dealRes.deal, account: res.account },
+    };
+  },
 
   registerOptOut: (accountId: string, reason?: string) =>
-    request<{ opted_out: boolean }>(`/api/accounts/${accountId}/opt-out`, {
+    request<{ account: CrmAccount }>(`/api/accounts/${accountId}/opt-out`, {
       method: "POST",
       body: JSON.stringify({ reason }),
     }),
 
   listDeals: (params?: {
-    channel?: string;
-    region?: string;
-    owner_id?: string;
-    search?: string;
+    ownerUserId?: string;
+    stage?: string;
+    accountId?: string;
   }) => {
     const qs = new URLSearchParams();
-    if (params?.channel && params.channel !== "all")
-      qs.set("channel", params.channel);
-    if (params?.region && params.region !== "all")
-      qs.set("region", params.region);
-    if (params?.owner_id && params.owner_id !== "all")
-      qs.set("owner_id", params.owner_id);
-    if (params?.search) qs.set("search", params.search);
+    if (params?.ownerUserId && params.ownerUserId !== "all")
+      qs.set("ownerUserId", params.ownerUserId);
+    if (params?.stage && params.stage !== "all") qs.set("stage", params.stage);
+    if (params?.accountId) qs.set("accountId", params.accountId);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return request<{ deals: CrmDeal[] }>(`/api/deals${suffix}`);
   },
 
   getDeal: (dealId: string) =>
-    request<{ deal: CrmDeal; interactions: CrmInteraction[] }>(
-      `/api/deals/${dealId}`,
-    ),
+    request<{
+      deal: CrmDeal;
+      account: CrmAccount | null;
+      interactions: CrmInteraction[];
+    }>(`/api/deals/${dealId}`),
 
-  updateDeal: (
+  changeDealStage: (
+    dealId: string,
+    payload: { stage: DealStage; lossReason?: string | null },
+  ) =>
+    request<{ deal: CrmDeal }>(`/api/deals/${dealId}/stage`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updateDealMeta: (
     dealId: string,
     payload: {
-      stage?: DealStage;
-      diagnosis_summary?: string;
-      roi_simulation?: Partial<RoiSimulationInputs>;
-      loss_reason?: string | null;
-      estimated_mrr_brl?: number | null;
+      preliminaryDiagnosis?: string;
+      lossReason?: string | null;
+      estimatedMrrBrl?: number | null;
     },
   ) =>
     request<{ deal: CrmDeal }>(`/api/deals/${dealId}`, {
@@ -153,19 +190,36 @@ export const crmApi = {
       body: JSON.stringify(payload),
     }),
 
-  saveDealRoi: (dealId: string, payload: Partial<RoiSimulationInputs>) =>
+  saveDealRoi: (
+    dealId: string,
+    inputs: RoiSimulationInputs,
+    preliminaryDiagnosis?: string,
+  ) =>
     request<{ deal: CrmDeal }>(`/api/deals/${dealId}/roi`, {
       method: "POST",
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        preliminaryDiagnosis,
+        input: {
+          monthlyRevenueBrl: inputs.monthly_revenue_brl,
+          monthlyOrders: inputs.monthly_orders,
+          avgTicketBrl: inputs.avg_ticket_brl,
+          contributionMarginPct: inputs.contribution_margin_pct,
+          returnRatePct: inputs.return_rate_pct,
+          sizeReturnSharePct: inputs.size_return_share_pct,
+          additionalSalesLiftPct: inputs.conversion_lift_pct,
+          sizeReturnReductionPct: inputs.return_reduction_pct,
+          monthlySubscriptionBrl: inputs.omafit_monthly_cost_brl,
+        },
+      }),
     }),
 
   addInteraction: (
     dealId: string,
     payload: {
-      channel: OutreachChannel;
+      channel: InteractionChannel;
       direction: "outbound" | "inbound" | "internal";
-      summary: string;
-      body?: string;
+      subject?: string;
+      content: string;
     },
   ) =>
     request<{ interaction: CrmInteraction }>(
@@ -185,7 +239,7 @@ export const crmApi = {
 
   approveOutreach: (
     itemId: string,
-    overrides?: { subject?: string; body?: string },
+    overrides?: { subject?: string; messageBody?: string },
   ) =>
     request<{ item: OutreachQueueItem }>(
       `/api/outreach-queue/${itemId}/approve`,
@@ -206,61 +260,59 @@ export const crmApi = {
 
   getAnalytics: (params?: {
     period?: "7d" | "30d" | "90d" | "all";
-    channel?: OutreachChannel | "all";
+    channel?: AccountChannel | "all";
     region?: string;
-    owner_id?: string;
+    ownerUserId?: string;
   }) => {
     const qs = new URLSearchParams();
-    if (params?.period) qs.set("period", params.period);
+    const from = periodToFromIso(params?.period);
+    if (from) qs.set("from", from);
     if (params?.channel && params.channel !== "all")
       qs.set("channel", params.channel);
     if (params?.region && params.region !== "all")
       qs.set("region", params.region);
-    if (params?.owner_id && params.owner_id !== "all")
-      qs.set("owner_id", params.owner_id);
+    if (params?.ownerUserId && params.ownerUserId !== "all")
+      qs.set("ownerUserId", params.ownerUserId);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return request<AnalyticsResponse>(`/api/analytics${suffix}`);
   },
 
-  listTeam: () => request<{ members: CrmUser[] }>("/api/team"),
+  listTeam: () => request<{ users: CrmUser[] }>("/api/team"),
 
   inviteTeamMember: (payload: {
     email: string;
-    full_name: string;
+    name: string;
     role: CrmRole;
+    region?: string;
   }) =>
-    request<{ member: CrmUser }>("/api/team", {
+    request<{ user: CrmUser }>("/api/team", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
 
   updateTeamMember: (
     memberId: string,
-    payload: { active?: boolean; role?: CrmRole },
+    payload: { active?: boolean; role?: CrmRole; name?: string },
   ) =>
-    request<{ member: CrmUser }>(`/api/team/${memberId}`, {
+    request<{ user: CrmUser }>(`/api/team/${memberId}`, {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),
 
+  getCalendarStatus: () =>
+    request<CalendarConnection>("/api/calendar/google/status"),
+
   getCalendarConnectUrl: () =>
     request<{ url: string }>("/api/calendar/google/connect"),
 
-  getCalendarSlots: (params?: { owner_id?: string; days?: number }) => {
-    const qs = new URLSearchParams();
-    if (params?.owner_id) qs.set("owner_id", params.owner_id);
-    if (params?.days) qs.set("days", String(params.days));
-    const suffix = qs.toString() ? `?${qs.toString()}` : "";
-    return request<{ slots: Array<{ start: string; end: string }> }>(
-      `/api/calendar/slots${suffix}`,
-    );
-  },
-
   updateCalendarWorkingHours: (hours: BusinessHoursConfig) =>
-    request<CalendarConnection>("/api/calendar/working-hours", {
-      method: "PATCH",
-      body: JSON.stringify(hours),
-    }),
+    request<{ businessHours: BusinessHoursConfig }>(
+      "/api/calendar/business-hours",
+      {
+        method: "PATCH",
+        body: JSON.stringify(hours),
+      },
+    ),
 
   disconnectCalendar: () =>
     request<{ disconnected: boolean }>("/api/calendar/google", {

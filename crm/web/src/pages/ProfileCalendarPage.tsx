@@ -24,10 +24,10 @@ const WEEK_DAYS = [
 
 const DEFAULT_HOURS: BusinessHoursConfig = {
   days: [1, 2, 3, 4, 5],
-  start_time: "09:00",
-  end_time: "18:00",
+  start: "09:00",
+  end: "18:00",
   timezone: "America/Sao_Paulo",
-  slot_duration_min: 30,
+  slotMinutes: 30,
 };
 
 export function ProfileCalendarPage({
@@ -37,13 +37,14 @@ export function ProfileCalendarPage({
   const [calendar, setCalendar] = useState<CalendarConnection>(
     initialCalendar ?? {
       connected: Boolean(user.calendar_connected),
-      calendar_email: user.calendar_email ?? null,
-      business_hours: DEFAULT_HOURS,
-      last_synced_at: null,
+      calendarEmail: user.calendar_email ?? null,
+      businessHours: DEFAULT_HOURS,
     },
   );
   const [hours, setHours] = useState<BusinessHoursConfig>(
-    initialCalendar?.business_hours ?? DEFAULT_HOURS,
+    initialCalendar?.businessHours ??
+      initialCalendar?.business_hours ??
+      DEFAULT_HOURS,
   );
   const [connecting, setConnecting] = useState(false);
   const [savingHours, setSavingHours] = useState(false);
@@ -52,16 +53,30 @@ export function ProfileCalendarPage({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const calParam = params.get("calendar");
+    if (calParam === "connected") {
+      setNotice("Google Calendar conectado com sucesso!");
+    } else if (calParam === "error") {
+      setError(
+        `Falha ao conectar Google Calendar (${params.get("code") ?? "OAUTH_FAILED"}).`,
+      );
+    }
+
     crmApi
       .getMe()
       .then((res) => {
         if (res.calendar) {
           setCalendar(res.calendar);
-          setHours(res.calendar.business_hours ?? DEFAULT_HOURS);
+          const bh =
+            res.calendar.businessHours ?? res.calendar.business_hours;
+          if (bh) setHours(bh);
         }
       })
       .catch(() => {});
   }, []);
+
+  const calendarEmail = calendar.calendarEmail ?? calendar.calendar_email;
 
   const handleConnect = async () => {
     setConnecting(true);
@@ -90,6 +105,7 @@ export function ProfileCalendarPage({
       setCalendar((prev) => ({
         ...prev,
         connected: false,
+        calendarEmail: null,
         calendar_email: null,
       }));
       setNotice("Google Calendar desconectado da sua conta.");
@@ -116,8 +132,11 @@ export function ProfileCalendarPage({
     setError(null);
     setNotice(null);
     try {
-      const updated = await crmApi.updateCalendarWorkingHours(hours);
-      setCalendar(updated);
+      const res = await crmApi.updateCalendarWorkingHours(hours);
+      setCalendar((prev) => ({
+        ...prev,
+        businessHours: res.businessHours,
+      }));
       setNotice("Horário comercial atualizado para agendamentos do agente.");
     } catch (err) {
       setError(
@@ -153,7 +172,6 @@ export function ProfileCalendarPage({
         </div>
       )}
 
-      {/* Google Calendar Card */}
       <section className="omafit-card p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
@@ -174,8 +192,8 @@ export function ProfileCalendarPage({
                 </span>
               </div>
               <p className="text-xs text-omafit-muted mt-1">
-                {calendar.connected && calendar.calendar_email
-                  ? `Agenda ativa: ${calendar.calendar_email} (escopos freeBusy + eventos com Google Meet)`
+                {calendar.connected && calendarEmail
+                  ? `Agenda ativa: ${calendarEmail} (escopos freeBusy + eventos com Google Meet)`
                   : "Ao conectar, o agente comercial agenda demos diretamente na sua agenda sem conflito de horário."}
               </p>
             </div>
@@ -204,7 +222,6 @@ export function ProfileCalendarPage({
           )}
         </div>
 
-        {/* Working Hours */}
         <div className="pt-5 border-t border-omafit-border space-y-4">
           <div className="flex items-center gap-2">
             <Clock className="w-4 h-4 text-omafit-accent" />
@@ -243,9 +260,9 @@ export function ProfileCalendarPage({
               </label>
               <input
                 type="time"
-                value={hours.start_time}
+                value={hours.start}
                 onChange={(e) =>
-                  setHours((prev) => ({ ...prev, start_time: e.target.value }))
+                  setHours((prev) => ({ ...prev, start: e.target.value }))
                 }
                 className="omafit-input"
               />
@@ -256,9 +273,9 @@ export function ProfileCalendarPage({
               </label>
               <input
                 type="time"
-                value={hours.end_time}
+                value={hours.end}
                 onChange={(e) =>
-                  setHours((prev) => ({ ...prev, end_time: e.target.value }))
+                  setHours((prev) => ({ ...prev, end: e.target.value }))
                 }
                 className="omafit-input"
               />
@@ -268,11 +285,11 @@ export function ProfileCalendarPage({
                 Duração da demo
               </label>
               <select
-                value={hours.slot_duration_min}
+                value={hours.slotMinutes}
                 onChange={(e) =>
                   setHours((prev) => ({
                     ...prev,
-                    slot_duration_min: Number(e.target.value),
+                    slotMinutes: Number(e.target.value),
                   }))
                 }
                 className="omafit-input"

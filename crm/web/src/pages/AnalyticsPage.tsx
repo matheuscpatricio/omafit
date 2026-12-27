@@ -20,8 +20,8 @@ import {
   YAxis,
 } from "recharts";
 import { crmApi } from "../api/client";
-import { CHANNEL_LABELS, formatPct } from "../lib/roi";
-import type { AnalyticsResponse, OutreachChannel } from "../types/crm";
+import { ACCOUNT_CHANNEL_LABELS, formatPct } from "../lib/roi";
+import type { AccountChannel, AnalyticsResponse } from "../types/crm";
 
 interface AnalyticsPageProps {
   onSelectRepresentative?: (ownerId: string) => void;
@@ -33,7 +33,7 @@ const FUNNEL_COLORS = ["#16100a", "#8a5a44", "#d96845", "#e59866", "#1f5c2e"];
 
 export function AnalyticsPage({ onSelectRepresentative }: AnalyticsPageProps) {
   const [period, setPeriod] = useState<"7d" | "30d" | "90d" | "all">("30d");
-  const [channel, setChannel] = useState<OutreachChannel | "all">("all");
+  const [channel, setChannel] = useState<AccountChannel | "all">("all");
   const [tab, setTab] = useState<ViewTab>("overview");
   const [data, setData] = useState<AnalyticsResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -65,57 +65,71 @@ export function AnalyticsPage({ onSelectRepresentative }: AnalyticsPageProps) {
     };
   }, [period, channel]);
 
-  const goals = data?.targets ?? data?.goals ?? {
-    pilots_min: 70,
-    pilots_max: 80,
-    customers_min: 35,
-    customers_max: 40,
-  };
+  const counts = data?.overall.counts;
+  const conv = data?.overall.conversionPct;
+  const d90 = data?.overall.targets?.find((t) => t.key === "d90");
+  const pilotsMin = d90?.targets.pilots?.[0] ?? 70;
+  const pilotsMax = d90?.targets.pilots?.[1] ?? 80;
+  const customersMin = d90?.targets.paying_customers?.[0] ?? 35;
+  const customersMax = d90?.targets.paying_customers?.[1] ?? 40;
 
-  const overview = data?.overview;
-  const pilotsProgressPct = overview
-    ? Math.min(100, Math.round((overview.pilots / goals.pilots_max) * 100))
+  const pilotsProgressPct = counts
+    ? Math.min(100, Math.round((counts.pilots / pilotsMax) * 100))
     : 0;
-  const customersProgressPct = overview
-    ? Math.min(
-        100,
-        Math.round((overview.paying_customers / goals.customers_max) * 100),
-      )
+  const customersProgressPct = counts
+    ? Math.min(100, Math.round((counts.paying_customers / customersMax) * 100))
     : 0;
 
-  const funnelChartData = overview
-    ? [
-        {
-          stage: "Mapeados",
-          total: overview.mapped,
-          rate: 100,
-        },
-        {
-          stage: "Qualif. IA",
-          total: overview.qualified_by_agent,
-          rate: overview.mapped_to_qualified_pct,
-        },
-        {
-          stage: "Demos",
-          total: overview.demos,
-          rate: overview.qualified_to_demo_pct,
-        },
-        {
-          stage: "Pilotos",
-          total: overview.pilots,
-          rate: overview.demo_to_pilot_pct,
-        },
-        {
-          stage: "Pagantes",
-          total: overview.paying_customers,
-          rate: overview.pilot_to_customer_pct,
-        },
-      ]
-    : [];
+  const funnelChartData =
+    counts && conv
+      ? [
+          { stage: "Mapeados", total: counts.mapped, rate: 100 },
+          {
+            stage: "Qualif. IA",
+            total: counts.qualified_by_agent,
+            rate: conv.mapped_to_qualified_by_agent ?? 0,
+          },
+          {
+            stage: "Demos",
+            total: counts.demos,
+            rate: conv.qualified_by_agent_to_demos ?? 0,
+          },
+          {
+            stage: "Pilotos",
+            total: counts.pilots,
+            rate: conv.demos_to_pilots ?? 0,
+          },
+          {
+            stage: "Pagantes",
+            total: counts.paying_customers,
+            rate: conv.pilots_to_paying_customers ?? 0,
+          },
+        ]
+      : [];
+
+  const regionChartData = (data?.byRegion ?? []).map((r) => ({
+    region: r.region,
+    mapped: r.counts.mapped,
+    qualified_by_agent: r.counts.qualified_by_agent,
+    demos: r.counts.demos,
+    pilots: r.counts.pilots,
+    paying_customers: r.counts.paying_customers,
+  }));
+
+  const repChartData = (data?.byRepresentative ?? []).map((rep) => ({
+    name: rep.name,
+    qualified_by_agent: rep.counts.qualified_by_agent,
+    demos: rep.counts.demos,
+    pilots: rep.counts.pilots,
+    paying_customers: rep.counts.paying_customers,
+  }));
+
+  const regionDropMap = new Map(
+    (data?.bottlenecks.byRegion ?? []).map((r) => [r.region, r.biggestDrop]),
+  );
 
   return (
     <div className="space-y-6">
-      {/* Header + Filters */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">
@@ -146,12 +160,12 @@ export function AnalyticsPage({ onSelectRepresentative }: AnalyticsPageProps) {
             aria-label="Canal da análise"
             value={channel}
             onChange={(e) =>
-              setChannel(e.target.value as OutreachChannel | "all")
+              setChannel(e.target.value as AccountChannel | "all")
             }
             className="omafit-input w-auto py-2 text-xs font-medium"
           >
             <option value="all">Todos os canais</option>
-            {Object.entries(CHANNEL_LABELS).map(([k, v]) => (
+            {Object.entries(ACCOUNT_CHANNEL_LABELS).map(([k, v]) => (
               <option key={k} value={k}>
                 {v}
               </option>
@@ -166,7 +180,7 @@ export function AnalyticsPage({ onSelectRepresentative }: AnalyticsPageProps) {
         </div>
       )}
 
-      {loading || !data || !overview ? (
+      {loading || !data || !counts || !conv ? (
         <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
           {[1, 2, 3, 4, 5].map((n) => (
             <div
@@ -183,11 +197,10 @@ export function AnalyticsPage({ onSelectRepresentative }: AnalyticsPageProps) {
               <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
                 <span className="inline-flex items-center gap-1.5 text-omafit-ink">
                   <Target className="w-4 h-4 text-omafit-accent" />
-                  Meta D60 · Pilotos Elegíveis ({goals.pilots_min}–
-                  {goals.pilots_max})
+                  Meta D60 · Pilotos Elegíveis ({pilotsMin}–{pilotsMax})
                 </span>
                 <span className="text-omafit-accent">
-                  {overview.pilots} / {goals.pilots_max} ({pilotsProgressPct}%)
+                  {counts.pilots} / {pilotsMax} ({pilotsProgressPct}%)
                 </span>
               </div>
               <div className="h-2.5 rounded-full bg-omafit-bg overflow-hidden">
@@ -202,11 +215,10 @@ export function AnalyticsPage({ onSelectRepresentative }: AnalyticsPageProps) {
               <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
                 <span className="inline-flex items-center gap-1.5 text-omafit-ink">
                   <Target className="w-4 h-4 text-omafit-safe-ink" />
-                  Meta D90 · Clientes Pagantes ({goals.customers_min}–
-                  {goals.customers_max})
+                  Meta D90 · Clientes Pagantes ({customersMin}–{customersMax})
                 </span>
                 <span className="text-omafit-safe-ink">
-                  {overview.paying_customers} / {goals.customers_max} (
+                  {counts.paying_customers} / {customersMax} (
                   {customersProgressPct}%)
                 </span>
               </div>
@@ -227,28 +239,28 @@ export function AnalyticsPage({ onSelectRepresentative }: AnalyticsPageProps) {
             {[
               {
                 label: "Lojistas Mapeados",
-                value: overview.mapped,
+                value: counts.mapped,
                 sub: "Base total no período",
               },
               {
                 label: "Qualificados pelo Agente",
-                value: overview.qualified_by_agent,
-                sub: `${formatPct(overview.mapped_to_qualified_pct)} dos mapeados`,
+                value: counts.qualified_by_agent,
+                sub: `${formatPct(conv.mapped_to_qualified_by_agent)} dos mapeados`,
               },
               {
                 label: "Demonstrações",
-                value: overview.demos,
-                sub: `${formatPct(overview.qualified_to_demo_pct)} dos qualificados`,
+                value: counts.demos,
+                sub: `${formatPct(conv.qualified_by_agent_to_demos)} dos qualificados`,
               },
               {
                 label: "Pilotos",
-                value: overview.pilots,
-                sub: `${formatPct(overview.demo_to_pilot_pct)} das demos`,
+                value: counts.pilots,
+                sub: `${formatPct(conv.demos_to_pilots)} das demos`,
               },
               {
                 label: "Clientes Pagantes",
-                value: overview.paying_customers,
-                sub: `${formatPct(overview.pilot_to_customer_pct)} dos pilotos · ${formatPct(overview.overall_conversion_pct)} geral`,
+                value: counts.paying_customers,
+                sub: `${formatPct(conv.pilots_to_paying_customers)} dos pilotos · ${formatPct(conv.overall)} geral`,
               },
             ].map((kpi, idx) => (
               <div key={kpi.label} className="omafit-card p-4">
@@ -310,14 +322,8 @@ export function AnalyticsPage({ onSelectRepresentative }: AnalyticsPageProps) {
                       <CartesianGrid strokeDasharray="3 3" stroke="#e5dccb" />
                       <XAxis dataKey="stage" tick={{ fontSize: 12 }} />
                       <YAxis tick={{ fontSize: 12 }} allowDecimals={false} />
-                      <Tooltip
-                        formatter={(val: number, name: string) =>
-                          name === "rate"
-                            ? [formatPct(val), "Conversão da etapa"]
-                            : [val, "Lojistas"]
-                        }
-                      />
-                      <Bar dataKey="total" radius={[8, 8, 0, 0]}>
+                      <Tooltip />
+                      <Bar dataKey="total" name="Lojistas" radius={[8, 8, 0, 0]}>
                         {funnelChartData.map((_, index) => (
                           <Cell
                             key={`cell-${index}`}
@@ -330,42 +336,39 @@ export function AnalyticsPage({ onSelectRepresentative }: AnalyticsPageProps) {
                 </div>
               </div>
 
-              {/* Loss Reasons */}
-              <div className="omafit-card p-5 flex flex-col justify-between">
-                <div>
-                  <h2 className="text-sm font-bold mb-1">
-                    Principais Motivos de Perda
-                  </h2>
-                  <p className="text-xs text-omafit-muted mb-4">
-                    Distribuição percentual das objeções registradas no funil.
+              <div className="omafit-card p-5">
+                <h2 className="text-sm font-bold mb-1">
+                  Principais Motivos de Perda
+                </h2>
+                <p className="text-xs text-omafit-muted mb-4">
+                  Distribuição percentual das objeções registradas no funil.
+                </p>
+                {data.bottlenecks.topLossReasons.length === 0 ? (
+                  <p className="text-xs text-omafit-muted">
+                    Nenhuma perda registrada no período.
                   </p>
-                  {(data.loss_reasons ?? []).length === 0 ? (
-                    <p className="text-xs text-omafit-muted">
-                      Nenhuma perda registrada no período.
-                    </p>
-                  ) : (
-                    <ul className="space-y-3">
-                      {(data.loss_reasons ?? []).map((item) => (
-                        <li key={item.reason} className="space-y-1">
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="font-medium text-omafit-ink">
-                              {item.reason}
-                            </span>
-                            <span className="font-semibold text-omafit-muted">
-                              {item.count} ({formatPct(item.pct)})
-                            </span>
-                          </div>
-                          <div className="h-2 rounded-full bg-omafit-bg overflow-hidden">
-                            <div
-                              className="h-full rounded-full bg-omafit-accent"
-                              style={{ width: `${Math.min(100, item.pct)}%` }}
-                            />
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
+                ) : (
+                  <ul className="space-y-3">
+                    {data.bottlenecks.topLossReasons.map((item) => (
+                      <li key={item.reason} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-medium text-omafit-ink">
+                            {item.reason}
+                          </span>
+                          <span className="font-semibold text-omafit-muted">
+                            {item.count} ({formatPct(item.pct)})
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-omafit-bg overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-omafit-accent"
+                            style={{ width: `${Math.min(100, item.pct ?? 0)}%` }}
+                          />
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             </div>
           )}
@@ -383,7 +386,7 @@ export function AnalyticsPage({ onSelectRepresentative }: AnalyticsPageProps) {
                 <div className="h-72 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart
-                      data={data.by_region}
+                      data={regionChartData}
                       margin={{ top: 8, right: 16, left: 0, bottom: 8 }}
                     >
                       <CartesianGrid strokeDasharray="3 3" stroke="#e5dccb" />
@@ -420,48 +423,65 @@ export function AnalyticsPage({ onSelectRepresentative }: AnalyticsPageProps) {
                       <th className="px-4 py-3 font-semibold">Pilotos (%)</th>
                       <th className="px-4 py-3 font-semibold">Pagantes (%)</th>
                       <th className="px-4 py-3 font-semibold">Conv. Total</th>
-                      <th className="px-4 py-3 font-semibold">Gargalo</th>
+                      <th className="px-4 py-3 font-semibold">Maior Gargalo</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-omafit-border">
-                    {data.by_region.map((row) => (
-                      <tr key={row.region} className="hover:bg-omafit-bg/30">
-                        <td className="px-4 py-3 font-bold text-omafit-ink">
-                          {row.region}
-                        </td>
-                        <td className="px-4 py-3">{row.mapped}</td>
-                        <td className="px-4 py-3">
-                          {row.qualified_by_agent}{" "}
-                          <span className="text-omafit-muted">
-                            ({formatPct(row.mapped_to_qualified_pct)})
-                          </span>
-                        </td>
-                        <td className="px-4 py-3">
-                          {row.demos}{" "}
-                          <span className="text-omafit-muted">
-                            ({formatPct(row.qualified_to_demo_pct)})
-                          </span>
-                        </td>
-                        <td className="px-4 py-3">
-                          {row.pilots}{" "}
-                          <span className="text-omafit-muted">
-                            ({formatPct(row.demo_to_pilot_pct)})
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 font-semibold text-omafit-safe-ink">
-                          {row.paying_customers}{" "}
-                          <span className="opacity-80">
-                            ({formatPct(row.pilot_to_customer_pct)})
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 font-bold">
-                          {formatPct(row.overall_conversion_pct)}
-                        </td>
-                        <td className="px-4 py-3 text-omafit-error-ink font-medium">
-                          {row.bottleneck_stage} ({row.avg_days_in_bottleneck}d)
-                        </td>
-                      </tr>
-                    ))}
+                    {data.byRegion.map((row) => {
+                      const drop = regionDropMap.get(row.region);
+                      return (
+                        <tr key={row.region} className="hover:bg-omafit-bg/30">
+                          <td className="px-4 py-3 font-bold text-omafit-ink">
+                            {row.region}
+                          </td>
+                          <td className="px-4 py-3">{row.counts.mapped}</td>
+                          <td className="px-4 py-3">
+                            {row.counts.qualified_by_agent}{" "}
+                            <span className="text-omafit-muted">
+                              (
+                              {formatPct(
+                                row.conversionPct.mapped_to_qualified_by_agent,
+                              )}
+                              )
+                            </span>
+                          </td>
+                          <td className="px-4 py-3">
+                            {row.counts.demos}{" "}
+                            <span className="text-omafit-muted">
+                              (
+                              {formatPct(
+                                row.conversionPct.qualified_by_agent_to_demos,
+                              )}
+                              )
+                            </span>
+                          </td>
+                          <td className="px-4 py-3">
+                            {row.counts.pilots}{" "}
+                            <span className="text-omafit-muted">
+                              ({formatPct(row.conversionPct.demos_to_pilots)})
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 font-semibold text-omafit-safe-ink">
+                            {row.counts.paying_customers}{" "}
+                            <span className="opacity-80">
+                              (
+                              {formatPct(
+                                row.conversionPct.pilots_to_paying_customers,
+                              )}
+                              )
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 font-bold">
+                            {formatPct(row.conversionPct.overall)}
+                          </td>
+                          <td className="px-4 py-3 text-omafit-error-ink font-medium">
+                            {drop
+                              ? `${drop.fromLabel} → ${drop.toLabel} (-${formatPct(drop.dropPct)})`
+                              : "—"}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -482,11 +502,11 @@ export function AnalyticsPage({ onSelectRepresentative }: AnalyticsPageProps) {
                 <div className="h-72 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart
-                      data={data.by_representative}
+                      data={repChartData}
                       margin={{ top: 8, right: 16, left: 0, bottom: 8 }}
                     >
                       <CartesianGrid strokeDasharray="3 3" stroke="#e5dccb" />
-                      <XAxis dataKey="owner_name" tick={{ fontSize: 12 }} />
+                      <XAxis dataKey="name" tick={{ fontSize: 12 }} />
                       <YAxis tick={{ fontSize: 12 }} allowDecimals={false} />
                       <Tooltip />
                       <Legend wrapperStyle={{ fontSize: 12 }} />
@@ -518,7 +538,6 @@ export function AnalyticsPage({ onSelectRepresentative }: AnalyticsPageProps) {
                       <th className="px-4 py-3 font-semibold">Pilotos (%)</th>
                       <th className="px-4 py-3 font-semibold">Pagantes (%)</th>
                       <th className="px-4 py-3 font-semibold">Conv. Total</th>
-                      <th className="px-4 py-3 font-semibold">Parados</th>
                       <th className="px-4 py-3 font-semibold">
                         Principal Perda
                       </th>
@@ -528,59 +547,63 @@ export function AnalyticsPage({ onSelectRepresentative }: AnalyticsPageProps) {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-omafit-border">
-                    {data.by_representative.map((rep) => (
-                      <tr key={rep.owner_id} className="hover:bg-omafit-bg/30">
+                    {data.byRepresentative.map((rep) => (
+                      <tr
+                        key={rep.ownerUserId ?? rep.name}
+                        className="hover:bg-omafit-bg/30"
+                      >
                         <td className="px-4 py-3 font-bold text-omafit-ink">
-                          {rep.owner_name}
+                          {rep.name}
                         </td>
-                        <td className="px-4 py-3">{rep.mapped}</td>
-                        <td className="px-4 py-3">{rep.qualified_by_agent}</td>
+                        <td className="px-4 py-3">{rep.counts.mapped}</td>
                         <td className="px-4 py-3">
-                          {rep.demos}{" "}
+                          {rep.counts.qualified_by_agent}
+                        </td>
+                        <td className="px-4 py-3">
+                          {rep.counts.demos}{" "}
                           <span className="text-omafit-muted">
-                            ({formatPct(rep.qualified_to_demo_pct)})
+                            (
+                            {formatPct(
+                              rep.conversionPct.qualified_by_agent_to_demos,
+                            )}
+                            )
                           </span>
                         </td>
                         <td className="px-4 py-3">
-                          {rep.pilots}{" "}
+                          {rep.counts.pilots}{" "}
                           <span className="text-omafit-muted">
-                            ({formatPct(rep.demo_to_pilot_pct)})
+                            ({formatPct(rep.conversionPct.demos_to_pilots)})
                           </span>
                         </td>
                         <td className="px-4 py-3 font-semibold text-omafit-safe-ink">
-                          {rep.paying_customers}{" "}
+                          {rep.counts.paying_customers}{" "}
                           <span className="opacity-80">
-                            ({formatPct(rep.pilot_to_customer_pct)})
+                            (
+                            {formatPct(
+                              rep.conversionPct.pilots_to_paying_customers,
+                            )}
+                            )
                           </span>
                         </td>
                         <td className="px-4 py-3 font-bold">
-                          {formatPct(rep.overall_conversion_pct)}
-                        </td>
-                        <td className="px-4 py-3">
-                          <span
-                            className={`px-2 py-0.5 rounded-full font-semibold ${
-                              rep.stalled_deals_count > 0
-                                ? "bg-omafit-error-bg text-omafit-error-ink"
-                                : "bg-omafit-safe-bg text-omafit-safe-ink"
-                            }`}
-                          >
-                            {rep.stalled_deals_count}
-                          </span>
+                          {formatPct(rep.conversionPct.overall)}
                         </td>
                         <td className="px-4 py-3 text-omafit-muted">
-                          {rep.top_loss_reason ?? "—"}
+                          {rep.topLossReasons[0]?.reason ?? "—"}
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onSelectRepresentative?.(rep.owner_id)
-                            }
-                            className="inline-flex items-center gap-1 text-omafit-accent font-semibold hover:underline"
-                          >
-                            Ver funil
-                            <ArrowRight className="w-3.5 h-3.5" />
-                          </button>
+                          {rep.ownerUserId && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onSelectRepresentative?.(rep.ownerUserId!)
+                              }
+                              className="inline-flex items-center gap-1 text-omafit-accent font-semibold hover:underline"
+                            >
+                              Ver funil
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -590,7 +613,7 @@ export function AnalyticsPage({ onSelectRepresentative }: AnalyticsPageProps) {
             </div>
           )}
 
-          {/* BOTTLENECKS & IMPROVEMENT POINTS (Always visible below active tab) */}
+          {/* BOTTLENECKS & IMPROVEMENT POINTS */}
           <section className="omafit-card p-5 space-y-4">
             <div className="flex items-center gap-2">
               <TrendingDown className="w-5 h-5 text-omafit-error-ink" />
@@ -599,46 +622,58 @@ export function AnalyticsPage({ onSelectRepresentative }: AnalyticsPageProps) {
                   Gargalos &amp; Pontos de Melhoria (Automático)
                 </h2>
                 <p className="text-xs text-omafit-muted">
-                  Maiores quedas de conversão, tempo médio parado por etapa e
-                  ações recomendadas para a revisão semanal.
+                  Maiores quedas de conversão, deals parados há mais de{" "}
+                  {data.bottlenecks.staleDeals.thresholdDays} dias e ações
+                  recomendadas para a revisão semanal.
                 </p>
               </div>
             </div>
 
-            {data.bottlenecks.length === 0 ? (
-              <p className="text-xs text-omafit-muted">
-                Sem gargalos críticos detectados neste período.
-              </p>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                {data.bottlenecks.map((b, idx) => (
-                  <article
-                    key={`${b.scope}-${b.scope_label}-${idx}`}
-                    className="rounded-xl border border-omafit-error-ink/20 bg-omafit-error-bg/50 p-4 space-y-2"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold uppercase tracking-wide text-omafit-error-ink inline-flex items-center gap-1">
-                        <AlertTriangle className="w-3.5 h-3.5" />
-                        {b.scope_label}
-                      </span>
-                      <span className="text-xs font-bold text-omafit-error-ink">
-                        -{formatPct(b.drop_pct)} queda
-                      </span>
-                    </div>
-                    <p className="text-sm font-bold text-omafit-ink">
-                      {b.stage_from} → {b.stage_to}
-                    </p>
-                    <p className="text-xs text-omafit-muted">
-                      Média de <strong>{b.avg_days_stalled} dias</strong> na
-                      etapa · <strong>{b.stalled_count}</strong> deals parados.
-                    </p>
-                    <p className="text-xs text-omafit-ink bg-white/80 rounded-lg p-2.5 border border-omafit-border">
-                      <strong>Melhoria:</strong> {b.recommendation}
-                    </p>
-                  </article>
-                ))}
-              </div>
-            )}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {data.bottlenecks.biggestDrop && (
+                <article className="rounded-xl border border-omafit-error-ink/20 bg-omafit-error-bg/50 p-4 space-y-1.5">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-omafit-error-ink inline-flex items-center gap-1">
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    Maior Queda do Funil
+                  </span>
+                  <p className="text-sm font-bold text-omafit-ink">
+                    {data.bottlenecks.biggestDrop.fromLabel} →{" "}
+                    {data.bottlenecks.biggestDrop.toLabel}
+                  </p>
+                  <p className="text-xs text-omafit-error-ink font-semibold">
+                    -{formatPct(data.bottlenecks.biggestDrop.dropPct)} (
+                    {data.bottlenecks.biggestDrop.lost} lojistas perdidos na
+                    passagem)
+                  </p>
+                </article>
+              )}
+
+              <article className="rounded-xl border border-omafit-border bg-omafit-bg/50 p-4 space-y-1.5">
+                <span className="text-[11px] font-bold uppercase tracking-wide text-omafit-muted">
+                  Deals Parados (&gt;{data.bottlenecks.staleDeals.thresholdDays}
+                  d)
+                </span>
+                <p className="text-2xl font-bold text-omafit-ink">
+                  {data.bottlenecks.staleDeals.count}
+                </p>
+                <p className="text-xs text-omafit-muted">
+                  {data.bottlenecks.slowestStage
+                    ? `Etapa mais lenta: ${data.bottlenecks.slowestStage.stage} (${data.bottlenecks.slowestStage.avgDays}d em média)`
+                    : "Tempo médio dentro do SLA"}
+                </p>
+              </article>
+
+              <article className="rounded-xl border border-omafit-border bg-white p-4 space-y-1.5">
+                <span className="text-[11px] font-bold uppercase tracking-wide text-omafit-accent">
+                  Pontos de Melhoria Recomendados
+                </span>
+                <ul className="space-y-1.5 text-xs text-omafit-ink list-disc pl-4">
+                  {data.bottlenecks.suggestions.map((s, i) => (
+                    <li key={i}>{s}</li>
+                  ))}
+                </ul>
+              </article>
+            </div>
           </section>
         </>
       )}

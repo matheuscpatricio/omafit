@@ -14,7 +14,8 @@ function normalizeRoute(pathname: string): AppRoute {
   if (pathname.startsWith("/analytics")) return "/analytics";
   if (pathname.startsWith("/review")) return "/review";
   if (pathname.startsWith("/team")) return "/team";
-  if (pathname.startsWith("/profile")) return "/profile";
+  if (pathname.startsWith("/perfil") || pathname.startsWith("/profile"))
+    return "/perfil";
   return "/";
 }
 
@@ -119,7 +120,7 @@ export function App() {
         />
       )}
       {effectiveRoute === "/team" && isAdmin && <TeamPage />}
-      {effectiveRoute === "/profile" && (
+      {effectiveRoute === "/perfil" && (
         <ProfileCalendarPage user={user} initialCalendar={calendar} />
       )}
     </AppShell>

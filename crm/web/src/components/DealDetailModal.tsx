@@ -12,8 +12,8 @@ import {
 } from "lucide-react";
 import { crmApi } from "../api/client";
 import {
-  CHANNEL_LABELS,
   DEAL_STAGES,
+  INTERACTION_CHANNEL_LABELS,
   LOSS_REASONS,
   SLIDE4_DEFAULT_ROI_INPUTS,
   calculateRoi,
@@ -23,7 +23,7 @@ import type {
   CrmDeal,
   CrmInteraction,
   DealStage,
-  OutreachChannel,
+  InteractionChannel,
   RoiSimulationInputs,
 } from "../types/crm";
 
@@ -33,18 +33,75 @@ interface DealDetailModalProps {
   onUpdated: (deal: CrmDeal) => void;
 }
 
+function hydrateRoiInputs(
+  assumptions?: Record<string, unknown> | null,
+): RoiSimulationInputs {
+  if (!assumptions) return { ...SLIDE4_DEFAULT_ROI_INPUTS };
+  const n = (k: string, alt: string, fallback: number) => {
+    const v = assumptions[k] ?? assumptions[alt];
+    return typeof v === "number" && Number.isFinite(v) ? v : fallback;
+  };
+  return {
+    monthly_revenue_brl: n(
+      "monthlyRevenueBrl",
+      "monthly_revenue_brl",
+      SLIDE4_DEFAULT_ROI_INPUTS.monthly_revenue_brl,
+    ),
+    monthly_orders: n(
+      "monthlyOrders",
+      "monthly_orders",
+      SLIDE4_DEFAULT_ROI_INPUTS.monthly_orders,
+    ),
+    avg_ticket_brl: n(
+      "avgTicketBrl",
+      "avg_ticket_brl",
+      SLIDE4_DEFAULT_ROI_INPUTS.avg_ticket_brl,
+    ),
+    contribution_margin_pct: n(
+      "contributionMarginPct",
+      "contribution_margin_pct",
+      SLIDE4_DEFAULT_ROI_INPUTS.contribution_margin_pct,
+    ),
+    return_rate_pct: n(
+      "returnRatePct",
+      "return_rate_pct",
+      SLIDE4_DEFAULT_ROI_INPUTS.return_rate_pct,
+    ),
+    size_return_share_pct: n(
+      "sizeReturnSharePct",
+      "size_return_share_pct",
+      SLIDE4_DEFAULT_ROI_INPUTS.size_return_share_pct,
+    ),
+    conversion_lift_pct: n(
+      "additionalSalesLiftPct",
+      "conversion_lift_pct",
+      SLIDE4_DEFAULT_ROI_INPUTS.conversion_lift_pct,
+    ),
+    return_reduction_pct: n(
+      "sizeReturnReductionPct",
+      "return_reduction_pct",
+      SLIDE4_DEFAULT_ROI_INPUTS.return_reduction_pct,
+    ),
+    omafit_monthly_cost_brl: n(
+      "monthlySubscriptionBrl",
+      "omafit_monthly_cost_brl",
+      SLIDE4_DEFAULT_ROI_INPUTS.omafit_monthly_cost_brl,
+    ),
+  };
+}
+
 export function DealDetailModal({
   deal,
   onClose,
   onUpdated,
 }: DealDetailModalProps) {
+  const account = deal.account;
   const [stage, setStage] = useState<DealStage>(deal.stage);
   const [lossReason, setLossReason] = useState(deal.loss_reason ?? "");
-  const [diagnosis, setDiagnosis] = useState(deal.diagnosis_summary ?? "");
-  const [roiInputs, setRoiInputs] = useState<RoiSimulationInputs>({
-    ...SLIDE4_DEFAULT_ROI_INPUTS,
-    ...(deal.roi_simulation ?? {}),
-  });
+  const [diagnosis, setDiagnosis] = useState(deal.preliminary_diagnosis ?? "");
+  const [roiInputs, setRoiInputs] = useState<RoiSimulationInputs>(() =>
+    hydrateRoiInputs(deal.roi_assumptions),
+  );
   const [interactions, setInteractions] = useState<CrmInteraction[]>(
     deal.interactions ?? [],
   );
@@ -53,16 +110,14 @@ export function DealDetailModal({
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Quick interaction form
-  const [newChannel, setNewChannel] = useState<OutreachChannel>("whatsapp");
+  const [newChannel, setNewChannel] = useState<InteractionChannel>("whatsapp");
   const [newDirection, setNewDirection] = useState<
     "outbound" | "inbound" | "internal"
   >("outbound");
-  const [newSummary, setNewSummary] = useState("");
+  const [newContent, setNewContent] = useState("");
   const [addingNote, setAddingNote] = useState(false);
 
-  // Opt-out state
-  const [optedOut, setOptedOut] = useState(deal.account.opted_out);
+  const [optedOut, setOptedOut] = useState(Boolean(account?.opt_out));
   const [optingOut, setOptingOut] = useState(false);
 
   useEffect(() => {
@@ -72,19 +127,14 @@ export function DealDetailModal({
       .then((res) => {
         if (!active) return;
         setInteractions(res.interactions ?? []);
-        if (res.deal.diagnosis_summary !== undefined) {
-          setDiagnosis(res.deal.diagnosis_summary ?? "");
+        if (res.deal.preliminary_diagnosis !== undefined) {
+          setDiagnosis(res.deal.preliminary_diagnosis ?? "");
         }
-        if (res.deal.roi_simulation) {
-          setRoiInputs({
-            ...SLIDE4_DEFAULT_ROI_INPUTS,
-            ...res.deal.roi_simulation,
-          });
+        if (res.deal.roi_assumptions) {
+          setRoiInputs(hydrateRoiInputs(res.deal.roi_assumptions));
         }
       })
-      .catch(() => {
-        // Keep initial deal payload if detail fetch fails
-      })
+      .catch(() => {})
       .finally(() => {
         if (active) setLoadingDetails(false);
       });
@@ -100,13 +150,17 @@ export function DealDetailModal({
     setError(null);
     setSavedNotice(null);
     try {
-      const res = await crmApi.updateDeal(deal.id, {
-        stage,
-        loss_reason: stage === "lost" ? lossReason || LOSS_REASONS[0] : null,
-        diagnosis_summary: diagnosis,
-        roi_simulation: roiInputs,
-      });
-      onUpdated(res.deal);
+      let latest = deal;
+      if (stage !== deal.stage) {
+        const stageRes = await crmApi.changeDealStage(deal.id, {
+          stage,
+          lossReason: stage === "lost" ? lossReason || LOSS_REASONS[0] : null,
+        });
+        latest = { ...stageRes.deal, account: deal.account };
+      }
+      const roiRes = await crmApi.saveDealRoi(deal.id, roiInputs, diagnosis);
+      latest = { ...roiRes.deal, account: deal.account };
+      onUpdated(latest);
       setSavedNotice("Diagnóstico, ROI e etapa salvos.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao salvar deal.");
@@ -117,16 +171,16 @@ export function DealDetailModal({
 
   const handleAddInteraction = async (e: FormEvent) => {
     e.preventDefault();
-    if (!newSummary.trim()) return;
+    if (!newContent.trim()) return;
     setAddingNote(true);
     try {
       const res = await crmApi.addInteraction(deal.id, {
         channel: newChannel,
         direction: newDirection,
-        summary: newSummary.trim(),
+        content: newContent.trim(),
       });
       setInteractions((prev) => [res.interaction, ...prev]);
-      setNewSummary("");
+      setNewContent("");
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Erro ao registrar interação.",
@@ -141,14 +195,14 @@ export function DealDetailModal({
     setOptingOut(true);
     setError(null);
     try {
-      await crmApi.registerOptOut(
+      const res = await crmApi.registerOptOut(
         deal.account_id,
         "Registrado manualmente na ficha do CRM",
       );
       setOptedOut(true);
       onUpdated({
         ...deal,
-        account: { ...deal.account, opted_out: true },
+        account: res.account ?? (account ? { ...account, opt_out: true } : null),
       });
       setSavedNotice("Opt-out registrado. O agente não contatará mais esta loja.");
     } catch (err) {
@@ -184,15 +238,17 @@ export function DealDetailModal({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 id="deal-detail-title" className="text-xl font-bold">
-                {deal.account.company_name}
+                {account?.name ?? "Lojista"}
               </h2>
-              <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-omafit-ink/10 text-omafit-ink uppercase">
-                {deal.account.platform}
-              </span>
-              {deal.account.region && (
+              {account?.platform && (
+                <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-omafit-ink/10 text-omafit-ink uppercase">
+                  {account.platform}
+                </span>
+              )}
+              {account?.region && (
                 <span className="text-xs font-medium px-2.5 py-0.5 rounded-full bg-white border border-omafit-border text-omafit-muted">
-                  {deal.account.city ? `${deal.account.city}/` : ""}
-                  {deal.account.state_uf} · {deal.account.region}
+                  {account.city ? `${account.city}/` : ""}
+                  {account.state_uf} · {account.region}
                 </span>
               )}
               {optedOut && (
@@ -202,20 +258,19 @@ export function DealDetailModal({
               )}
             </div>
             <p className="text-sm text-omafit-muted mt-1">
-              {deal.account.domain}
-              {deal.account.cnpj ? ` · CNPJ ${deal.account.cnpj}` : ""}
-              {deal.owner_name ? ` · Carteira: ${deal.owner_name}` : ""}
+              {account?.domain ?? "—"}
+              {account?.cnpj ? ` · CNPJ ${account.cnpj}` : ""}
             </p>
-            {(deal.account.contact_name ||
-              deal.account.contact_email ||
-              deal.account.contact_phone) && (
+            {(account?.decision_maker_name ||
+              account?.decision_maker_email ||
+              account?.decision_maker_phone) && (
               <p className="text-xs text-omafit-muted mt-1">
-                Contato: {deal.account.contact_name ?? "—"}{" "}
-                {deal.account.contact_email
-                  ? `· ${deal.account.contact_email}`
+                Contato: {account.decision_maker_name ?? "—"}{" "}
+                {account.decision_maker_email
+                  ? `· ${account.decision_maker_email}`
                   : ""}{" "}
-                {deal.account.contact_phone
-                  ? `· ${deal.account.contact_phone}`
+                {account.decision_maker_phone
+                  ? `· ${account.decision_maker_phone}`
                   : ""}
               </p>
             )}
@@ -271,7 +326,7 @@ export function DealDetailModal({
           </div>
         )}
 
-        {/* Stage & Opt-out */}
+        {/* Stage & Diagnosis */}
         <section className="omafit-card p-5 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
@@ -518,11 +573,13 @@ export function DealDetailModal({
           >
             <select
               value={newChannel}
-              onChange={(e) => setNewChannel(e.target.value as OutreachChannel)}
+              onChange={(e) =>
+                setNewChannel(e.target.value as InteractionChannel)
+              }
               className="omafit-input sm:w-32"
               aria-label="Canal da interação"
             >
-              {Object.entries(CHANNEL_LABELS).map(([k, v]) => (
+              {Object.entries(INTERACTION_CHANNEL_LABELS).map(([k, v]) => (
                 <option key={k} value={k}>
                   {v}
                 </option>
@@ -543,14 +600,14 @@ export function DealDetailModal({
               <option value="internal">Nota interna</option>
             </select>
             <input
-              value={newSummary}
-              onChange={(e) => setNewSummary(e.target.value)}
+              value={newContent}
+              onChange={(e) => setNewContent(e.target.value)}
               placeholder="Registrar resumo da call, mensagem ou follow-up..."
               className="omafit-input flex-1"
             />
             <button
               type="submit"
-              disabled={addingNote || !newSummary.trim()}
+              disabled={addingNote || !newContent.trim()}
               className="omafit-btn-secondary shrink-0"
             >
               Registrar
@@ -580,23 +637,26 @@ export function DealDetailModal({
                       ) : (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-omafit-ink/10 text-omafit-ink">
                           <User className="w-3 h-3" />
-                          {item.author_name}
+                          Comercial
                         </span>
                       )}
                       <span className="text-omafit-muted">
-                        {CHANNEL_LABELS[item.channel]} · {item.direction}
+                        {INTERACTION_CHANNEL_LABELS[item.channel] ?? item.channel}{" "}
+                        · {item.direction}
                       </span>
                     </div>
                     <span className="text-[11px] text-omafit-muted">
                       {new Date(item.created_at).toLocaleString("pt-BR")}
                     </span>
                   </div>
-                  <p className="text-sm text-omafit-ink">{item.summary}</p>
-                  {item.body && (
-                    <p className="text-xs text-omafit-muted mt-1 whitespace-pre-wrap">
-                      {item.body}
+                  {item.subject && (
+                    <p className="text-xs font-semibold text-omafit-ink mb-0.5">
+                      {item.subject}
                     </p>
                   )}
+                  <p className="text-sm text-omafit-ink whitespace-pre-wrap">
+                    {item.content}
+                  </p>
                 </li>
               ))}
             </ul>

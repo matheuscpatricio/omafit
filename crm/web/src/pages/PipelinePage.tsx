@@ -13,17 +13,17 @@ import { crmApi } from "../api/client";
 import { DealDetailModal } from "../components/DealDetailModal";
 import { NewAccountModal } from "../components/NewAccountModal";
 import {
-  CHANNEL_LABELS,
+  ACCOUNT_CHANNEL_LABELS,
   DEAL_STAGES,
   daysSince,
   formatBrl,
 } from "../lib/roi";
 import type {
+  AccountChannel,
   BrazilRegion,
   CrmDeal,
   CrmUser,
   DealStage,
-  OutreachChannel,
 } from "../types/crm";
 
 interface PipelinePageProps {
@@ -51,7 +51,7 @@ export function PipelinePage({
   const [error, setError] = useState<string | null>(null);
 
   const [search, setSearch] = useState("");
-  const [channelFilter, setChannelFilter] = useState<OutreachChannel | "all">(
+  const [channelFilter, setChannelFilter] = useState<AccountChannel | "all">(
     "all",
   );
   const [regionFilter, setRegionFilter] = useState<BrazilRegion | "all">("all");
@@ -68,21 +68,25 @@ export function PipelinePage({
     }
   }, [initialOwnerFilter]);
 
+  const ownerNames = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const m of team) map.set(m.id, m.name);
+    map.set(user.id, user.name);
+    return map;
+  }, [team, user.id, user.name]);
+
   const loadData = async () => {
     setLoading(true);
     setError(null);
     try {
       const dealsRes = await crmApi.listDeals({
-        channel: channelFilter,
-        region: regionFilter,
-        owner_id: ownerFilter,
-        search: search.trim() || undefined,
+        ownerUserId: ownerFilter,
       });
       setDeals(dealsRes.deals ?? []);
       if (user.role === "admin") {
         crmApi
           .listTeam()
-          .then((r) => setTeam(r.members ?? []))
+          .then((r) => setTeam(r.users ?? []))
           .catch(() => {});
       }
     } catch (err) {
@@ -97,27 +101,32 @@ export function PipelinePage({
   useEffect(() => {
     void loadData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channelFilter, regionFilter, ownerFilter]);
+  }, [ownerFilter]);
 
   const filteredDeals = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return deals;
-    return deals.filter(
-      (d) =>
-        d.account.company_name.toLowerCase().includes(q) ||
-        d.account.domain.toLowerCase().includes(q) ||
-        (d.account.cnpj ?? "").toLowerCase().includes(q),
-    );
-  }, [deals, search]);
+    return deals.filter((d) => {
+      const acc = d.account;
+      if (channelFilter !== "all" && acc?.channel !== channelFilter)
+        return false;
+      if (regionFilter !== "all" && acc?.region !== regionFilter) return false;
+      if (q) {
+        const hay = `${acc?.name ?? ""} ${acc?.domain ?? ""} ${acc?.cnpj ?? ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [deals, search, channelFilter, regionFilter]);
 
   const dealsByStage = useMemo(() => {
     const map: Record<DealStage, CrmDeal[]> = {
       mapped: [],
       qualified: [],
+      diagnosis_roi: [],
       meeting_booked: [],
-      demo_done: [],
       pilot: [],
-      customer: [],
+      negotiation: [],
+      won: [],
       lost: [],
     };
     for (const deal of filteredDeals) {
@@ -135,8 +144,12 @@ export function PipelinePage({
       curr.map((d) => (d.id === deal.id ? { ...d, stage: nextStage } : d)),
     );
     try {
-      const res = await crmApi.updateDeal(deal.id, { stage: nextStage });
-      setDeals((curr) => curr.map((d) => (d.id === deal.id ? res.deal : d)));
+      const res = await crmApi.changeDealStage(deal.id, { stage: nextStage });
+      setDeals((curr) =>
+        curr.map((d) =>
+          d.id === deal.id ? { ...res.deal, account: deal.account } : d,
+        ),
+      );
     } catch {
       setDeals(prev);
     }
@@ -144,7 +157,6 @@ export function PipelinePage({
 
   return (
     <div className="space-y-5">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">
@@ -188,12 +200,12 @@ export function PipelinePage({
             aria-label="Filtrar por canal"
             value={channelFilter}
             onChange={(e) =>
-              setChannelFilter(e.target.value as OutreachChannel | "all")
+              setChannelFilter(e.target.value as AccountChannel | "all")
             }
             className="omafit-input w-auto py-2 text-xs"
           >
             <option value="all">Todos os canais</option>
-            {Object.entries(CHANNEL_LABELS).map(([k, v]) => (
+            {Object.entries(ACCOUNT_CHANNEL_LABELS).map(([k, v]) => (
               <option key={k} value={k}>
                 {v}
               </option>
@@ -231,7 +243,7 @@ export function PipelinePage({
               <option value="all">Toda a equipe</option>
               {team.map((m) => (
                 <option key={m.id} value={m.id}>
-                  {m.full_name}
+                  {m.name}
                 </option>
               ))}
             </select>
@@ -245,7 +257,6 @@ export function PipelinePage({
         </div>
       )}
 
-      {/* Kanban Board */}
       {loading ? (
         <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-4 gap-4">
           {[1, 2, 3, 4].map((n) => (
@@ -292,6 +303,10 @@ export function PipelinePage({
                   ) : (
                     list.map((deal) => {
                       const days = daysSince(deal.stage_entered_at);
+                      const acc = deal.account;
+                      const ownerName = deal.owner_user_id
+                        ? ownerNames.get(deal.owner_user_id) ?? "Representante"
+                        : "Sem dono";
                       return (
                         <article
                           key={deal.id}
@@ -304,15 +319,17 @@ export function PipelinePage({
                               className="text-left min-w-0 flex-1 group"
                             >
                               <h3 className="text-sm font-bold text-omafit-ink group-hover:text-omafit-accent truncate">
-                                {deal.account.company_name}
+                                {acc?.name ?? "Lojista"}
                               </h3>
                               <p className="text-xs text-omafit-muted truncate">
-                                {deal.account.domain}
+                                {acc?.domain ?? "—"}
                               </p>
                             </button>
-                            <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-md bg-omafit-bg text-omafit-muted shrink-0">
-                              {deal.account.platform}
-                            </span>
+                            {acc?.platform && (
+                              <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-md bg-omafit-bg text-omafit-muted shrink-0">
+                                {acc.platform}
+                              </span>
+                            )}
                           </div>
 
                           <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -327,9 +344,9 @@ export function PipelinePage({
                                 Comercial
                               </span>
                             )}
-                            {deal.account.region && (
+                            {acc?.region && (
                               <span className="px-2 py-0.5 rounded-full bg-omafit-bg text-omafit-muted">
-                                {deal.account.state_uf ?? deal.account.region}
+                                {acc.state_uf ?? acc.region}
                               </span>
                             )}
                             <span className="inline-flex items-center gap-0.5 text-omafit-muted ml-auto">
@@ -355,10 +372,10 @@ export function PipelinePage({
 
                           <div className="flex items-center justify-between gap-2 pt-1 border-t border-omafit-border/60">
                             <span className="text-[11px] text-omafit-muted truncate">
-                              {deal.owner_name ?? "Sem dono"}
+                              {ownerName}
                             </span>
                             <select
-                              aria-label={`Mover ${deal.account.company_name} de etapa`}
+                              aria-label={`Mover ${acc?.name ?? "deal"} de etapa`}
                               value={deal.stage}
                               onChange={(e) =>
                                 handleQuickMove(

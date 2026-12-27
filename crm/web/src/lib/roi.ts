@@ -1,7 +1,8 @@
 import type {
+  AccountChannel,
   BrazilRegion,
   DealStage,
-  OutreachChannel,
+  InteractionChannel,
   RoiSimulationInputs,
   RoiSimulationResult,
 } from "../types/crm";
@@ -18,6 +19,7 @@ export const SLIDE4_DEFAULT_ROI_INPUTS: RoiSimulationInputs = {
   avg_ticket_brl: 250,
   contribution_margin_pct: 20,
   return_rate_pct: 12,
+  size_return_share_pct: 60,
   conversion_lift_pct: 12,
   return_reduction_pct: 25,
   omafit_monthly_cost_brl: 550,
@@ -29,15 +31,22 @@ export function calculateRoi(
   const inputs: RoiSimulationInputs = {
     monthly_revenue_brl: Math.max(
       0,
-      Number(partial?.monthly_revenue_brl ?? SLIDE4_DEFAULT_ROI_INPUTS.monthly_revenue_brl),
+      Number(
+        partial?.monthly_revenue_brl ??
+          SLIDE4_DEFAULT_ROI_INPUTS.monthly_revenue_brl,
+      ),
     ),
     monthly_orders: Math.max(
       0,
-      Number(partial?.monthly_orders ?? SLIDE4_DEFAULT_ROI_INPUTS.monthly_orders),
+      Number(
+        partial?.monthly_orders ?? SLIDE4_DEFAULT_ROI_INPUTS.monthly_orders,
+      ),
     ),
     avg_ticket_brl: Math.max(
       0,
-      Number(partial?.avg_ticket_brl ?? SLIDE4_DEFAULT_ROI_INPUTS.avg_ticket_brl),
+      Number(
+        partial?.avg_ticket_brl ?? SLIDE4_DEFAULT_ROI_INPUTS.avg_ticket_brl,
+      ),
     ),
     contribution_margin_pct: Math.min(
       100,
@@ -53,7 +62,19 @@ export function calculateRoi(
       100,
       Math.max(
         0,
-        Number(partial?.return_rate_pct ?? SLIDE4_DEFAULT_ROI_INPUTS.return_rate_pct),
+        Number(
+          partial?.return_rate_pct ?? SLIDE4_DEFAULT_ROI_INPUTS.return_rate_pct,
+        ),
+      ),
+    ),
+    size_return_share_pct: Math.min(
+      100,
+      Math.max(
+        0,
+        Number(
+          partial?.size_return_share_pct ??
+            SLIDE4_DEFAULT_ROI_INPUTS.size_return_share_pct,
+        ),
       ),
     ),
     conversion_lift_pct: Math.max(
@@ -93,13 +114,13 @@ export function calculateRoi(
   const incrementalMargin =
     incrementalRevenue * (inputs.contribution_margin_pct / 100);
 
-  // Estimated logistics + reverse shipping cost per returned order (~15% of ticket)
-  const monthlyReturns = inputs.monthly_orders * (inputs.return_rate_pct / 100);
+  const sizeReturns =
+    inputs.monthly_orders *
+    (inputs.return_rate_pct / 100) *
+    (inputs.size_return_share_pct / 100);
   const reverseCostPerReturn = inputs.avg_ticket_brl * 0.15;
   const savedReturns =
-    monthlyReturns *
-    (inputs.return_reduction_pct / 100) *
-    reverseCostPerReturn;
+    sizeReturns * (inputs.return_reduction_pct / 100) * reverseCostPerReturn;
 
   const grossMonthlyGain = incrementalMargin + savedReturns;
   const netMonthlyGain = grossMonthlyGain - inputs.omafit_monthly_cost_brl;
@@ -181,16 +202,16 @@ export const DEAL_STAGES: Array<{
     badgeClass: "bg-amber-50 text-amber-800 border-amber-200",
   },
   {
-    key: "meeting_booked",
-    label: "Reunião Agendada",
-    shortLabel: "Agendado",
-    badgeClass: "bg-sky-50 text-sky-800 border-sky-200",
+    key: "diagnosis_roi",
+    label: "Diagnóstico & ROI",
+    shortLabel: "Diag. & ROI",
+    badgeClass: "bg-yellow-50 text-yellow-800 border-yellow-200",
   },
   {
-    key: "demo_done",
-    label: "Demo Realizada",
+    key: "meeting_booked",
+    label: "Demo Agendada",
     shortLabel: "Demo",
-    badgeClass: "bg-indigo-50 text-indigo-800 border-indigo-200",
+    badgeClass: "bg-sky-50 text-sky-800 border-sky-200",
   },
   {
     key: "pilot",
@@ -199,7 +220,13 @@ export const DEAL_STAGES: Array<{
     badgeClass: "bg-orange-50 text-orange-800 border-orange-200",
   },
   {
-    key: "customer",
+    key: "negotiation",
+    label: "Negociação",
+    shortLabel: "Negociação",
+    badgeClass: "bg-indigo-50 text-indigo-800 border-indigo-200",
+  },
+  {
+    key: "won",
     label: "Cliente Pagante",
     shortLabel: "Pagante",
     badgeClass: "bg-emerald-50 text-emerald-800 border-emerald-200",
@@ -212,12 +239,18 @@ export const DEAL_STAGES: Array<{
   },
 ];
 
-export const CHANNEL_LABELS: Record<OutreachChannel, string> = {
+export const ACCOUNT_CHANNEL_LABELS: Record<AccountChannel, string> = {
+  direct: "Direto (Omafit / IA)",
+  representative: "Representante",
+  agency: "Agência Parceira",
+};
+
+export const INTERACTION_CHANNEL_LABELS: Record<InteractionChannel, string> = {
   email: "E-mail",
   whatsapp: "WhatsApp",
-  linkedin: "LinkedIn",
-  instagram: "Instagram",
-  phone: "Telefone",
+  call: "Ligação",
+  meeting: "Reunião",
+  note: "Nota interna",
 };
 
 export const LOSS_REASONS = [
@@ -238,8 +271,11 @@ export function formatBrl(value: number): string {
   }).format(Number.isFinite(value) ? value : 0);
 }
 
-export function formatPct(value: number): string {
-  return `${(Number.isFinite(value) ? value : 0).toFixed(1).replace(".", ",")}%`;
+export function formatPct(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "0,0%";
+  }
+  return `${value.toFixed(1).replace(".", ",")}%`;
 }
 
 export function daysSince(isoDate?: string | null): number {

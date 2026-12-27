@@ -3,9 +3,9 @@ import { AlertTriangle, X } from "lucide-react";
 import { CrmApiError, crmApi } from "../api/client";
 import { BRAZIL_UFS, ufToRegion } from "../lib/roi";
 import type {
+  AccountChannel,
   CrmDeal,
   EcommercePlatform,
-  OutreachChannel,
 } from "../types/crm";
 
 interface NewAccountModalProps {
@@ -14,16 +14,16 @@ interface NewAccountModalProps {
 }
 
 export function NewAccountModal({ onClose, onCreated }: NewAccountModalProps) {
-  const [companyName, setCompanyName] = useState("");
+  const [name, setName] = useState("");
   const [domain, setDomain] = useState("");
   const [cnpj, setCnpj] = useState("");
   const [platform, setPlatform] = useState<EcommercePlatform>("shopify");
   const [city, setCity] = useState("");
   const [stateUf, setStateUf] = useState("SP");
-  const [contactName, setContactName] = useState("");
-  const [contactEmail, setContactEmail] = useState("");
-  const [contactPhone, setContactPhone] = useState("");
-  const [channel, setChannel] = useState<OutreachChannel>("email");
+  const [decisionMakerName, setDecisionMakerName] = useState("");
+  const [decisionMakerEmail, setDecisionMakerEmail] = useState("");
+  const [decisionMakerPhone, setDecisionMakerPhone] = useState("");
+  const [channel, setChannel] = useState<AccountChannel>("direct");
   const [estimatedMrr, setEstimatedMrr] = useState("550");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,18 +44,17 @@ export function NewAccountModal({ onClose, onCreated }: NewAccountModalProps) {
         .replace(/\/.*$/, "");
 
       const res = await crmApi.createAccountAndDeal({
-        company_name: companyName.trim(),
+        name: name.trim(),
         domain: normalizedDomain,
         cnpj: cnpj.trim() || undefined,
         platform,
         city: city.trim() || undefined,
-        state_uf: stateUf || undefined,
-        region: derivedRegion ?? undefined,
-        contact_name: contactName.trim() || undefined,
-        contact_email: contactEmail.trim() || undefined,
-        contact_phone: contactPhone.trim() || undefined,
+        stateUf: stateUf || undefined,
+        decisionMakerName: decisionMakerName.trim() || undefined,
+        decisionMakerEmail: decisionMakerEmail.trim() || undefined,
+        decisionMakerPhone: decisionMakerPhone.trim() || undefined,
         channel,
-        estimated_mrr_brl: Number(estimatedMrr) || 550,
+        estimatedMrrBrl: Number(estimatedMrr) || 550,
       });
 
       onCreated(res.deal);
@@ -119,8 +118,8 @@ export function NewAccountModal({ onClose, onCreated }: NewAccountModalProps) {
               </label>
               <input
                 required
-                value={companyName}
-                onChange={(e) => setCompanyName(e.target.value)}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
                 placeholder="Ex.: Maroni Menswear"
                 className="omafit-input"
               />
@@ -163,8 +162,6 @@ export function NewAccountModal({ onClose, onCreated }: NewAccountModalProps) {
                 <option value="shopify">Shopify</option>
                 <option value="nuvemshop">Nuvemshop</option>
                 <option value="vtex">VTEX</option>
-                <option value="tray">Tray</option>
-                <option value="woocommerce">WooCommerce</option>
                 <option value="other">Outra</option>
               </select>
             </div>
@@ -174,14 +171,12 @@ export function NewAccountModal({ onClose, onCreated }: NewAccountModalProps) {
               </label>
               <select
                 value={channel}
-                onChange={(e) => setChannel(e.target.value as OutreachChannel)}
+                onChange={(e) => setChannel(e.target.value as AccountChannel)}
                 className="omafit-input"
               >
-                <option value="email">E-mail</option>
-                <option value="whatsapp">WhatsApp</option>
-                <option value="linkedin">LinkedIn</option>
-                <option value="instagram">Instagram</option>
-                <option value="phone">Telefone</option>
+                <option value="direct">Direto (Omafit / IA)</option>
+                <option value="representative">Representante</option>
+                <option value="agency">Agência Parceira</option>
               </select>
             </div>
           </div>
@@ -232,8 +227,8 @@ export function NewAccountModal({ onClose, onCreated }: NewAccountModalProps) {
                 Contato / Decisor
               </label>
               <input
-                value={contactName}
-                onChange={(e) => setContactName(e.target.value)}
+                value={decisionMakerName}
+                onChange={(e) => setDecisionMakerName(e.target.value)}
                 placeholder="Nome do fundador"
                 className="omafit-input"
               />
@@ -244,8 +239,8 @@ export function NewAccountModal({ onClose, onCreated }: NewAccountModalProps) {
               </label>
               <input
                 type="email"
-                value={contactEmail}
-                onChange={(e) => setContactEmail(e.target.value)}
+                value={decisionMakerEmail}
+                onChange={(e) => setDecisionMakerEmail(e.target.value)}
                 placeholder="contato@loja.com.br"
                 className="omafit-input"
               />
@@ -255,8 +250,8 @@ export function NewAccountModal({ onClose, onCreated }: NewAccountModalProps) {
                 WhatsApp
               </label>
               <input
-                value={contactPhone}
-                onChange={(e) => setContactPhone(e.target.value)}
+                value={decisionMakerPhone}
+                onChange={(e) => setDecisionMakerPhone(e.target.value)}
                 placeholder="+55 11 99999-9999"
                 className="omafit-input"
               />

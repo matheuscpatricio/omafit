@@ -6,7 +6,7 @@ import type { CrmRole, CrmUser } from "../types/crm";
 export function TeamPage() {
   const [members, setMembers] = useState<CrmUser[]>([]);
   const [loading, setLoading] = useState(true);
-  const [fullName, setFullName] = useState("");
+  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<CrmRole>("representative");
   const [inviting, setInviting] = useState(false);
@@ -17,7 +17,7 @@ export function TeamPage() {
     setLoading(true);
     try {
       const res = await crmApi.listTeam();
-      setMembers(res.members ?? []);
+      setMembers(res.users ?? []);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Erro ao carregar equipe.",
@@ -38,14 +38,14 @@ export function TeamPage() {
     setNotice(null);
     try {
       const res = await crmApi.inviteTeamMember({
-        full_name: fullName.trim(),
+        name: name.trim(),
         email: email.trim().toLowerCase(),
         role,
       });
-      setMembers((prev) => [res.member, ...prev]);
-      setFullName("");
+      setMembers((prev) => [res.user, ...prev]);
+      setName("");
       setEmail("");
-      setNotice(`Convite enviado para ${res.member.email}.`);
+      setNotice(`Convite criado para ${res.user.email}.`);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Erro ao convidar membro.",
@@ -61,7 +61,7 @@ export function TeamPage() {
         active: !member.active,
       });
       setMembers((prev) =>
-        prev.map((m) => (m.id === member.id ? res.member : m)),
+        prev.map((m) => (m.id === member.id ? res.user : m)),
       );
     } catch (err) {
       setError(
@@ -95,7 +95,6 @@ export function TeamPage() {
         </div>
       )}
 
-      {/* Invite Form */}
       <form
         onSubmit={handleInvite}
         className="omafit-card p-5 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end"
@@ -106,8 +105,8 @@ export function TeamPage() {
           </label>
           <input
             required
-            value={fullName}
-            onChange={(e) => setFullName(e.target.value)}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
             placeholder="Ex.: Danilo Dal Ros"
             className="omafit-input"
           />
@@ -149,7 +148,6 @@ export function TeamPage() {
         </button>
       </form>
 
-      {/* Team Table */}
       <div className="omafit-card overflow-x-auto">
         {loading ? (
           <div className="p-6 text-sm text-omafit-muted">
@@ -170,7 +168,7 @@ export function TeamPage() {
               {members.map((m) => (
                 <tr key={m.id}>
                   <td className="px-4 py-3">
-                    <p className="font-bold text-omafit-ink">{m.full_name}</p>
+                    <p className="font-bold text-omafit-ink">{m.name}</p>
                     <p className="text-omafit-muted">{m.email}</p>
                   </td>
                   <td className="px-4 py-3 capitalize font-medium">{m.role}</td>

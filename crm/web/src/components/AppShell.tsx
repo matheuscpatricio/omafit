@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import type { CrmUser } from "../types/crm";
 
-export type AppRoute = "/" | "/review" | "/analytics" | "/team" | "/profile";
+export type AppRoute = "/" | "/review" | "/analytics" | "/team" | "/perfil";
 
 interface AppShellProps {
   user: CrmUser;
@@ -56,7 +56,7 @@ export function AppShell({
     },
     { path: "/analytics", label: "Análise", icon: BarChart3, adminOnly: true },
     { path: "/team", label: "Equipe", icon: Users, adminOnly: true },
-    { path: "/profile", label: "Perfil & Agenda", icon: Calendar },
+    { path: "/perfil", label: "Perfil & Agenda", icon: Calendar },
   ];
   const navItems = allNavItems.filter((item) => !item.adminOnly || isAdmin);
 
@@ -73,9 +73,7 @@ export function AppShell({
           <span className="w-8 h-8 rounded-lg bg-omafit-ink text-omafit-bg font-bold text-sm inline-flex items-center justify-center">
             O
           </span>
-          <div>
-            <span className="font-bold text-base tracking-tight">Omafit CRM</span>
-          </div>
+          <span className="font-bold text-base tracking-tight">Omafit CRM</span>
         </div>
         <button
           type="button"
@@ -147,7 +145,7 @@ export function AppShell({
             </div>
             <div className="pt-4 border-t border-omafit-border">
               <div className="mb-3">
-                <p className="text-sm font-semibold truncate">{user.full_name}</p>
+                <p className="text-sm font-semibold truncate">{user.name}</p>
                 <p className="text-xs text-omafit-muted truncate">
                   {ROLE_LABELS[user.role]}
                 </p>
@@ -218,7 +216,7 @@ export function AppShell({
 
         <div className="pt-4 border-t border-omafit-border space-y-3">
           <div className="rounded-xl bg-omafit-bg/70 px-3 py-2.5">
-            <p className="text-sm font-semibold truncate">{user.full_name}</p>
+            <p className="text-sm font-semibold truncate">{user.name}</p>
             <p className="text-xs text-omafit-muted truncate">{user.email}</p>
             <span className="mt-1.5 inline-block text-[11px] font-semibold px-2 py-0.5 rounded-full bg-omafit-ink/10 text-omafit-ink">
               {ROLE_LABELS[user.role]}

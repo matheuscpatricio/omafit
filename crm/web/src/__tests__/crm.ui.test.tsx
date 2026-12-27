@@ -30,96 +30,136 @@ vi.mock("../api/client", () => ({
 }));
 
 const MOCK_ANALYTICS: AnalyticsResponse = {
-  period: "30d",
-  channel: "all",
-  targets: {
-    pilots_min: 70,
-    pilots_max: 80,
-    customers_min: 35,
-    customers_max: 40,
+  filters: {},
+  generatedAt: new Date().toISOString(),
+  overall: {
+    counts: {
+      mapped: 200,
+      qualified_by_agent: 90,
+      qualified: 100,
+      demos: 45,
+      pilots: 22,
+      paying_customers: 11,
+    },
+    conversionPct: {
+      mapped_to_qualified_by_agent: 45.0,
+      qualified_by_agent_to_demos: 50.0,
+      demos_to_pilots: 48.9,
+      pilots_to_paying_customers: 50.0,
+      overall: 5.5,
+    },
+    targets: [
+      {
+        key: "d90",
+        targets: {
+          mapped: 1500,
+          qualified: 450,
+          pilots: [70, 80],
+          paying_customers: [35, 40],
+        },
+        progressPct: {
+          mapped: 13.3,
+          qualified: 22.2,
+          pilots: 31.4,
+          paying_customers: 31.4,
+        },
+      },
+    ],
   },
-  overview: {
-    mapped: 200,
-    qualified_by_agent: 90,
-    demos: 45,
-    pilots: 22,
-    paying_customers: 11,
-    mapped_to_qualified_pct: 45.0,
-    qualified_to_demo_pct: 50.0,
-    demo_to_pilot_pct: 48.9,
-    pilot_to_customer_pct: 50.0,
-    overall_conversion_pct: 5.5,
-    avg_days_by_stage: { mapped: 2, qualified: 4, demo_done: 7, pilot: 14 },
-  },
-  by_region: [
+  byRegion: [
     {
       region: "Sudeste",
-      mapped: 110,
-      qualified_by_agent: 52,
-      demos: 28,
-      pilots: 14,
-      paying_customers: 7,
-      mapped_to_qualified_pct: 47.3,
-      qualified_to_demo_pct: 53.8,
-      demo_to_pilot_pct: 50.0,
-      pilot_to_customer_pct: 50.0,
-      overall_conversion_pct: 6.4,
-      bottleneck_stage: "Demo → Piloto",
-      avg_days_in_bottleneck: 8,
+      counts: {
+        mapped: 110,
+        qualified_by_agent: 52,
+        qualified: 55,
+        demos: 28,
+        pilots: 14,
+        paying_customers: 7,
+      },
+      conversionPct: {
+        mapped_to_qualified_by_agent: 47.3,
+        qualified_by_agent_to_demos: 53.8,
+        demos_to_pilots: 50.0,
+        pilots_to_paying_customers: 50.0,
+        overall: 6.4,
+      },
+      byUf: [],
     },
     {
       region: "Sul",
-      mapped: 60,
-      qualified_by_agent: 26,
-      demos: 12,
-      pilots: 6,
-      paying_customers: 3,
-      mapped_to_qualified_pct: 43.3,
-      qualified_to_demo_pct: 46.2,
-      demo_to_pilot_pct: 50.0,
-      pilot_to_customer_pct: 50.0,
-      overall_conversion_pct: 5.0,
-      bottleneck_stage: "Qualif. IA → Demo",
-      avg_days_in_bottleneck: 6,
+      counts: {
+        mapped: 60,
+        qualified_by_agent: 26,
+        qualified: 28,
+        demos: 12,
+        pilots: 6,
+        paying_customers: 3,
+      },
+      conversionPct: {
+        mapped_to_qualified_by_agent: 43.3,
+        qualified_by_agent_to_demos: 46.2,
+        demos_to_pilots: 50.0,
+        pilots_to_paying_customers: 50.0,
+        overall: 5.0,
+      },
+      byUf: [],
     },
   ],
-  by_representative: [
+  byRepresentative: [
     {
-      owner_id: "rep-1",
-      owner_name: "Carlos Silva",
+      ownerUserId: "rep-1",
+      name: "Carlos Silva",
       role: "representative",
-      mapped: 80,
-      qualified_by_agent: 40,
-      demos: 20,
-      pilots: 10,
-      paying_customers: 6,
-      mapped_to_qualified_pct: 50.0,
-      qualified_to_demo_pct: 50.0,
-      demo_to_pilot_pct: 50.0,
-      pilot_to_customer_pct: 60.0,
-      overall_conversion_pct: 7.5,
-      avg_days_to_demo: 5,
-      stalled_deals_count: 3,
-      top_loss_reason: "Sem retorno após demo",
+      region: "Sudeste",
+      counts: {
+        mapped: 80,
+        qualified_by_agent: 40,
+        qualified: 42,
+        demos: 20,
+        pilots: 10,
+        paying_customers: 6,
+      },
+      conversionPct: {
+        mapped_to_qualified_by_agent: 50.0,
+        qualified_by_agent_to_demos: 50.0,
+        demos_to_pilots: 50.0,
+        pilots_to_paying_customers: 60.0,
+        overall: 7.5,
+      },
+      avgDaysPerStage: { mapped: 2, qualified: 4 },
+      topLossReasons: [{ reason: "Sem retorno após demo", count: 4, pct: 50 }],
+      biggestDrop: {
+        from: "mapped",
+        to: "qualified_by_agent",
+        fromLabel: "Lojistas Mapeados",
+        toLabel: "Qualificados pelo Agente",
+        dropPct: 50,
+        lost: 40,
+      },
     },
   ],
-  bottlenecks: [
-    {
-      scope: "overall",
-      scope_label: "Funil Geral",
-      stage_from: "Mapeados",
-      stage_to: "Qualificados (IA)",
-      drop_pct: 55.0,
-      avg_days_stalled: 6,
-      stalled_count: 18,
-      recommendation:
-        "Refinar copy de primeiro contato por e-mail com ROI estimado da categoria.",
+  bottlenecks: {
+    biggestDrop: {
+      from: "mapped",
+      to: "qualified_by_agent",
+      fromLabel: "Lojistas Mapeados",
+      toLabel: "Qualificados pelo Agente",
+      dropPct: 55.0,
+      lost: 110,
     },
-  ],
-  loss_reasons: [
-    { reason: "Sem retorno após demo", count: 8, pct: 44.4 },
-    { reason: "Sem orçamento no momento", count: 5, pct: 27.8 },
-  ],
+    byRegion: [],
+    byRepresentative: [],
+    staleDeals: { thresholdDays: 7, count: 4, deals: [] },
+    slowestStage: { stage: "pilot", avgDays: 11.2 },
+    topLossReasons: [
+      { reason: "Sem retorno após demo", count: 8, pct: 44.4 },
+      { reason: "Sem orçamento no momento", count: 5, pct: 27.8 },
+    ],
+    suggestions: [
+      "Refinar copy de primeiro contato por e-mail com ROI estimado da categoria.",
+    ],
+  },
 };
 
 describe("ROI Engine & Region Utilities", () => {
@@ -127,7 +167,7 @@ describe("ROI Engine & Region Utilities", () => {
     const res = calculateRoi(SLIDE4_DEFAULT_ROI_INPUTS);
     expect(res.incremental_revenue_brl).toBe(6000);
     expect(res.incremental_margin_brl).toBe(1200);
-    expect(res.net_monthly_gain_brl).toBeGreaterThan(800);
+    expect(res.net_monthly_gain_brl).toBeGreaterThan(750);
     expect(res.roi_multiple).toBeGreaterThan(2);
     expect(res.payback_days).toBeLessThan(20);
   });
@@ -164,12 +204,10 @@ describe("AnalyticsPage (Partner / Admin)", () => {
       screen.getByText(/Gargalos & Pontos de Melhoria/i),
     ).toBeInTheDocument();
 
-    // Switch to Por Região
     await user.click(screen.getByRole("button", { name: /Por Região/i }));
     expect(await screen.findByText("Sudeste")).toBeInTheDocument();
     expect(screen.getByText("Sul")).toBeInTheDocument();
 
-    // Switch to Por Representante and click Ver funil
     await user.click(
       screen.getByRole("button", { name: /Por Representante/i }),
     );
@@ -183,7 +221,7 @@ describe("ProfileCalendarPage (Google Calendar Connector)", () => {
   const repUser: CrmUser = {
     id: "u-1",
     email: "rep@omafit.co",
-    full_name: "Ana Representante",
+    name: "Ana Representante",
     role: "representative",
     active: true,
     calendar_connected: false,
@@ -193,16 +231,13 @@ describe("ProfileCalendarPage (Google Calendar Connector)", () => {
     vi.clearAllMocks();
     vi.mocked(crmApi.getMe).mockResolvedValue({ user: repUser });
     vi.mocked(crmApi.updateCalendarWorkingHours).mockResolvedValue({
-      connected: false,
-      calendar_email: null,
-      business_hours: {
+      businessHours: {
         days: [1, 2, 3, 4, 5],
-        start_time: "09:00",
-        end_time: "18:00",
+        start: "09:00",
+        end: "18:00",
         timezone: "America/Sao_Paulo",
-        slot_duration_min: 30,
+        slotMinutes: 30,
       },
-      last_synced_at: null,
     });
   });
 
@@ -236,13 +271,21 @@ describe("OutreachQueuePage (Human Review)", () => {
           id: "q-1",
           deal_id: "d-1",
           account_id: "a-1",
-          company_name: "Maroni Menswear",
-          contact_name: "João",
-          contact_target: "joao@maroni.com.br",
+          account: {
+            id: "a-1",
+            name: "Maroni Menswear",
+            domain: "maroni.com.br",
+            platform: "shopify",
+            channel: "direct",
+            opt_out: false,
+            created_at: new Date().toISOString(),
+          },
+          recipient: "joao@maroni.com.br",
           channel: "email",
           subject: "Provador virtual + redução de trocas na Maroni",
-          body: "Olá João, simulamos um ganho de R$ 1.200/mês...",
+          message_body: "Olá João, simulamos um ganho de R$ 1.200/mês...",
           status: "pending_review",
+          created_by_type: "agent",
           created_at: new Date().toISOString(),
         },
       ],
@@ -252,11 +295,12 @@ describe("OutreachQueuePage (Human Review)", () => {
         id: "q-1",
         deal_id: "d-1",
         account_id: "a-1",
-        company_name: "Maroni Menswear",
-        contact_target: "joao@maroni.com.br",
+        recipient: "joao@maroni.com.br",
         channel: "email",
-        body: "ok",
+        subject: "ok",
+        message_body: "ok",
         status: "sent",
+        created_by_type: "agent",
         created_at: new Date().toISOString(),
       },
     });
@@ -275,7 +319,7 @@ describe("OutreachQueuePage (Human Review)", () => {
     await waitFor(() => {
       expect(crmApi.approveOutreach).toHaveBeenCalledWith("q-1", {
         subject: "Provador virtual + redução de trocas na Maroni",
-        body: "Olá João, simulamos um ganho de R$ 1.200/mês...",
+        messageBody: "Olá João, simulamos um ganho de R$ 1.200/mês...",
       });
     });
   });
@@ -286,7 +330,7 @@ describe("AppShell Role Visibility", () => {
     const rep: CrmUser = {
       id: "u-2",
       email: "rep@omafit.co",
-      full_name: "Rep",
+      name: "Rep",
       role: "representative",
       active: true,
     };

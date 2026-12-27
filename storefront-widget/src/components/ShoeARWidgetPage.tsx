@@ -7,6 +7,7 @@ import {
 import { parseTryonLayoutFromLocation, type TryonLayoutMode } from '../utils/parseTryonLayoutFromUrl';
 import { readWidgetInitialStoreLanguage, readWidgetSearchBootstrap } from '../utils/readWidgetSearchBootstrap';
 import { useTryonMobileFullscreenChrome } from '../hooks/useTryonMobileFullscreenChrome';
+import { parseOptionalBooleanFlag } from '../utils/footwearCaptureGate';
 
 const normalizeWidgetLanguage = (value: unknown): 'pt' | 'es' | 'en' | null => {
   const raw = String(value || '').trim().toLowerCase().replace('_', '-');
@@ -96,6 +97,8 @@ export function ShoeARWidgetPage() {
   const [tryonLayoutBackgroundImage, setTryonLayoutBackgroundImage] = useState<string>(
     sb.tryonLayoutBackgroundImage
   );
+  const [captureEmailEnabled, setCaptureEmailEnabled] = useState<boolean | undefined>(undefined);
+  const [captureWhatsappEnabled, setCaptureWhatsappEnabled] = useState<boolean | undefined>(undefined);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -122,6 +125,14 @@ export function ShoeARWidgetPage() {
       params.get('storeLanguage') ||
       params.get('locale');
     const shoeModelParam = params.get('shoeModelUrl') || params.get('modelUrl') || params.get('shoeModel');
+    const captureEmailParam = parseOptionalBooleanFlag(
+      params.get('captureEmailEnabled') ?? params.get('capture_email_enabled')
+    );
+    const captureWhatsappParam = parseOptionalBooleanFlag(
+      params.get('captureWhatsappEnabled') ?? params.get('capture_whatsapp_enabled')
+    );
+    if (typeof captureEmailParam === 'boolean') setCaptureEmailEnabled(captureEmailParam);
+    if (typeof captureWhatsappParam === 'boolean') setCaptureWhatsappEnabled(captureWhatsappParam);
     const shoeModelIosParam = params.get('shoeModelIosUrl') || params.get('iosModelUrl');
     const heroBackgroundParam = params.get('tryonLayoutBackgroundImage') || params.get('tryon_layout_background_image');
 
@@ -196,6 +207,18 @@ export function ShoeARWidgetPage() {
           config.adminLocale || config.admin_locale || config.language
         );
         if (configLanguage) setStoreLanguage(configLanguage);
+        const cfgEmail = parseOptionalBooleanFlag(
+          config.captureEmailEnabled ?? config.capture_email_enabled
+        );
+        const cfgWhatsapp = parseOptionalBooleanFlag(
+          config.captureWhatsappEnabled ?? config.capture_whatsapp_enabled
+        );
+        if (typeof cfgEmail === 'boolean' && captureEmailParam === undefined) {
+          setCaptureEmailEnabled(cfgEmail);
+        }
+        if (typeof cfgWhatsapp === 'boolean' && captureWhatsappParam === undefined) {
+          setCaptureWhatsappEnabled(cfgWhatsapp);
+        }
       } catch (error) {
         console.error('Erro ao parsear config do widget de calçados:', error);
       }
@@ -280,6 +303,14 @@ export function ShoeARWidgetPage() {
         if (tl === 'hero' || tl === 'sidebar' || tl === 'default') {
           setTryonSidebarChrome(tl === 'sidebar' || tl === 'hero');
         }
+        const msgCaptureEmail = parseOptionalBooleanFlag(
+          event.data.captureEmailEnabled ?? event.data.capture_email_enabled
+        );
+        const msgCaptureWhatsapp = parseOptionalBooleanFlag(
+          event.data.captureWhatsappEnabled ?? event.data.capture_whatsapp_enabled
+        );
+        if (typeof msgCaptureEmail === 'boolean') setCaptureEmailEnabled(msgCaptureEmail);
+        if (typeof msgCaptureWhatsapp === 'boolean') setCaptureWhatsappEnabled(msgCaptureWhatsapp);
       }
     };
 
@@ -331,6 +362,8 @@ export function ShoeARWidgetPage() {
             productCatalog={productCatalog}
             selectedVariantId={selectedVariantId}
             selectedVariantOptions={selectedVariantOptions}
+            captureEmailEnabled={captureEmailEnabled}
+            captureWhatsappEnabled={captureWhatsappEnabled}
             tryonLayoutOverride={undefined}
             tryonLayoutBackgroundImage={tryonLayoutBackgroundImage}
             onTryonLayoutChange={handleTryonLayoutChange}

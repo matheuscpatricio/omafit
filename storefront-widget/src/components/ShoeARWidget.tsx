@@ -22,6 +22,21 @@ import { TryonLayoutPendingSplash } from './tryon/TryonLayoutPendingSplash';
 import { SHOE_SIDEBAR_STEPS } from './tryon/shoeSidebarStepMeta';
 import { measureFootLength, recommendShoeFromLength, type FootMeasureFailureReason, type ImagePixels } from '../footwear/referenceScale';
 import { getSupabaseAnonKey, getSupabaseProjectUrl } from '../utils/supabaseFunctions';
+import { ShopperAccountPrompt } from './ShopperAccountPrompt';
+import {
+  checkShopperAccountSession,
+  clearOpaqueShopperToken,
+  fetchShopperCaptureConfig,
+  isOpaqueShopperToken,
+  readOpaqueShopperToken,
+  writeOpaqueShopperToken,
+  type ShopperSessionSummary,
+} from '../utils/shopperAccount';
+import {
+  isShopperAccountReadyForFootwearResult,
+  resolveFootwearCaptureFlags,
+  shouldGateFootwearResultForCapture,
+} from '../utils/footwearCaptureGate';
 
 interface ShoeARWidgetProps {
   productImage?: string;
@@ -45,6 +60,8 @@ interface ShoeARWidgetProps {
   productCatalog?: ProductCatalog;
   selectedVariantId?: string;
   selectedVariantOptions?: Record<string, string>;
+  captureEmailEnabled?: boolean;
+  captureWhatsappEnabled?: boolean;
   tryonLayoutOverride?: TryonLayoutMode;
   tryonLayoutBackgroundImage?: string;
   onTryonLayoutChange?: (layout: TryonLayoutMode) => void;
@@ -501,6 +518,8 @@ export function ShoeARWidget({
   productCatalog = { sizes: [], colors: [], variants: [] },
   selectedVariantId = '',
   selectedVariantOptions = {},
+  captureEmailEnabled: captureEmailEnabledProp,
+  captureWhatsappEnabled: captureWhatsappEnabledProp,
   tryonLayoutOverride,
   tryonLayoutBackgroundImage = '',
   onTryonLayoutChange,
@@ -536,8 +555,115 @@ export function ShoeARWidget({
   const [initialMeasurementTracked, setInitialMeasurementTracked] = useState(false);
   const [showHeaderLogoFallback, setShowHeaderLogoFallback] = useState(!storeLogo);
   const [heroPresentationReady, setHeroPresentationReady] = useState(false);
+  const [shopperAccountToken, setShopperAccountToken] = useState<string | null>(() => readOpaqueShopperToken());
+  const [verifiedShopperAccount, setVerifiedShopperAccount] = useState<ShopperSessionSummary | null>(null);
+  const [shopperAccountSkipped, setShopperAccountSkipped] = useState(false);
+  const [resultReadyPendingAccount, setResultReadyPendingAccount] = useState(false);
+  const [captureEmailEnabledState, setCaptureEmailEnabledState] = useState<boolean>(
+    typeof captureEmailEnabledProp === 'boolean' ? captureEmailEnabledProp : true,
+  );
+  const [captureWhatsappEnabledState, setCaptureWhatsappEnabledState] = useState<boolean>(
+    typeof captureWhatsappEnabledProp === 'boolean' ? captureWhatsappEnabledProp : true,
+  );
+  const {
+    effectiveCaptureEmailEnabled,
+    effectiveCaptureWhatsappEnabled,
+    shopperCaptureDisabled,
+  } = resolveFootwearCaptureFlags({
+    propEmail: captureEmailEnabledProp,
+    propWhatsapp: captureWhatsappEnabledProp,
+    stateEmail: captureEmailEnabledState,
+    stateWhatsapp: captureWhatsappEnabledState,
+  });
+  const shopperMeetsCaptureRequirements = isShopperAccountReadyForFootwearResult({
+    verifiedShopper: verifiedShopperAccount,
+    captureWhatsappEnabled: effectiveCaptureWhatsappEnabled,
+  });
+  const shopperAccountResolvedRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (typeof captureEmailEnabledProp === 'boolean') {
+      setCaptureEmailEnabledState(captureEmailEnabledProp);
+    }
+  }, [captureEmailEnabledProp]);
+
+  useEffect(() => {
+    if (typeof captureWhatsappEnabledProp === 'boolean') {
+      setCaptureWhatsappEnabledState(captureWhatsappEnabledProp);
+    }
+  }, [captureWhatsappEnabledProp]);
+
+  useEffect(() => {
+    if (!effectiveShopDomain || !publicId) return;
+    if (typeof captureEmailEnabledProp === 'boolean' && typeof captureWhatsappEnabledProp === 'boolean') return;
+    let cancelled = false;
+    void fetchShopperCaptureConfig({ shopDomain: effectiveShopDomain, publicId })
+      .then((cfg) => {
+        if (cancelled) return;
+        setCaptureEmailEnabledState(cfg.captureEmailEnabled);
+        setCaptureWhatsappEnabledState(cfg.captureWhatsappEnabled);
+      })
+      .catch(() => null);
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveShopDomain, publicId, captureEmailEnabledProp, captureWhatsappEnabledProp]);
+
+  useEffect(() => {
+    if (
+      shopperMeetsCaptureRequirements ||
+      (shopperAccountSkipped && !effectiveCaptureWhatsappEnabled) ||
+      shopperCaptureDisabled
+    ) {
+      shopperAccountResolvedRef.current = true;
+      if (resultReadyPendingAccount) {
+        setResultReadyPendingAccount(false);
+        setStep('measure-result');
+      }
+    }
+  }, [
+    shopperMeetsCaptureRequirements,
+    shopperAccountSkipped,
+    effectiveCaptureWhatsappEnabled,
+    shopperCaptureDisabled,
+    resultReadyPendingAccount,
+  ]);
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'omafit-shopper-session-adopt' && isOpaqueShopperToken(event.data?.token)) {
+        writeOpaqueShopperToken(event.data.token);
+        setShopperAccountToken(event.data.token);
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
+
+  useEffect(() => {
+    if (step !== 'processing' || !shopperAccountToken || !effectiveShopDomain) return;
+    let cancelled = false;
+    checkShopperAccountSession({
+      sessionToken: shopperAccountToken,
+      shopDomain: effectiveShopDomain,
+      tryonSessionId: analyticsSessionId || null,
+    }).then((res) => {
+      if (cancelled) return;
+      if (res.ok && res.data?.authenticated && res.data.shopper) {
+        setVerifiedShopperAccount(res.data.shopper);
+      } else if (res.status === 401) {
+        clearOpaqueShopperToken();
+        setShopperAccountToken(null);
+        setVerifiedShopperAccount(null);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [step, shopperAccountToken, effectiveShopDomain, analyticsSessionId]);
+
   useEffect(() => {
     if (customElements.get('model-viewer')) return;
 
@@ -767,7 +893,8 @@ export function ShoeARWidget({
   const syncMeasurementResult = async (
     resolvedSize: string,
     previewImage?: string,
-    trackUsage = true
+    trackUsage = true,
+    measuredFootLengthCm?: number | null
   ): Promise<string | null> => {
     const supabaseUrl = getSupabaseProjectUrl();
     const supabaseAnonKey = getSupabaseAnonKey();
@@ -800,7 +927,8 @@ export function ShoeARWidget({
           model_image: previewImage || footPhotoPreview || productImage || 'shoe-widget-measurement',
           user_measurements: {
             recommended_size: resolvedSize,
-            foot_length_cm: latestMeasuredFootLength,
+            foot_length_cm:
+              typeof measuredFootLengthCm === 'number' ? measuredFootLengthCm : latestMeasuredFootLength,
             measurement_type: 'footwear',
           },
         }),
@@ -1130,8 +1258,33 @@ export function ShoeARWidget({
     setRecommendedSize(null);
     setRecommendedSizeLabel(recommendation.mode === 'single' ? recommendation.label : null);
     setFootAdvice(recommendation.text);
+    setUsedChartRecommendation(recommendation.mode !== 'none');
     setChatMessages([]);
-    setStep('measure-result');
+    setStep('processing');
+    const measuredCm = typedLength >= 18 && typedLength <= 34 ? Number(typedLength.toFixed(1)) : null;
+    const trackedLabel = recommendation.label || recommendation.text;
+    const trackedSessionId = await syncMeasurementResult(
+      trackedLabel,
+      footPhotoPreview || 'footwear-widget-manual',
+      true,
+      measuredCm,
+    );
+    setInitialMeasurementTracked(Boolean(trackedSessionId));
+    const shouldHoldForCapture = shouldGateFootwearResultForCapture({
+      captureEmailEnabled: effectiveCaptureEmailEnabled,
+      captureWhatsappEnabled: effectiveCaptureWhatsappEnabled,
+      shopDomain: effectiveShopDomain,
+      publicId,
+      shopperAccountResolved: shopperAccountResolvedRef.current,
+      shopperAccountSkipped,
+      verifiedShopperPhoneMasked: verifiedShopperAccount?.phone_masked,
+    });
+    if (shouldHoldForCapture) {
+      setResultReadyPendingAccount(true);
+    } else {
+      setResultReadyPendingAccount(false);
+      setStep('measure-result');
+    }
     await requestFootwearAssistant({
       resolvedSize: recommendation.mode === 'single' ? (recommendation.label || '') : '',
       recommendationText: recommendation.text,
@@ -1177,10 +1330,29 @@ export function ShoeARWidget({
       setFootAdvice(recommendation.text);
       setUsedChartRecommendation(recommendation.mode !== 'none');
       const trackedLabel = recommendation.label || recommendation.text;
-      const trackedSessionId = await syncMeasurementResult(trackedLabel, photoPreview, true);
+      const trackedSessionId = await syncMeasurementResult(
+        trackedLabel,
+        photoPreview,
+        true,
+        Number(measured.lengthCm.toFixed(1)),
+      );
       setInitialMeasurementTracked(Boolean(trackedSessionId));
       setChatMessages([]);
-      setStep('measure-result');
+      const shouldHoldForCapture = shouldGateFootwearResultForCapture({
+        captureEmailEnabled: effectiveCaptureEmailEnabled,
+        captureWhatsappEnabled: effectiveCaptureWhatsappEnabled,
+        shopDomain: effectiveShopDomain,
+        publicId,
+        shopperAccountResolved: shopperAccountResolvedRef.current,
+        shopperAccountSkipped,
+        verifiedShopperPhoneMasked: verifiedShopperAccount?.phone_masked,
+      });
+      if (shouldHoldForCapture) {
+        setResultReadyPendingAccount(true);
+      } else {
+        setResultReadyPendingAccount(false);
+        setStep('measure-result');
+      }
       await requestFootwearAssistant({
         resolvedSize: recommendation.mode === 'single' ? (recommendation.label || '') : '',
         recommendationText: recommendation.text,
@@ -1847,34 +2019,94 @@ export function ShoeARWidget({
       )}
 
       {step === 'processing' && (
-        <div className="flex-1 flex items-center justify-center p-6">
+        <div className="flex-1 overflow-y-auto flex items-center justify-center p-6">
           <motion.div
-            className="text-center"
+            className="w-full max-w-md text-center"
             initial="hidden"
             animate="show"
             variants={textStaggerParent}
           >
-            <motion.h3
-              variants={textStaggerChild}
-              className="text-2xl md:text-3xl font-semibold mb-4"
-              style={{ color: primaryColor }}
-            >
-              {t.processingTitle}
-            </motion.h3>
-            <div className="flex items-center justify-center gap-2">
-              <span
-                className="inline-block w-3 h-3 md:w-4 md:h-4 rounded-full animate-bounce"
-                style={{ backgroundColor: primaryColor, animationDelay: '0ms', animationDuration: '1.4s' }}
-              />
-              <span
-                className="inline-block w-3 h-3 md:w-4 md:h-4 rounded-full animate-bounce"
-                style={{ backgroundColor: primaryColor, animationDelay: '200ms', animationDuration: '1.4s' }}
-              />
-              <span
-                className="inline-block w-3 h-3 md:w-4 md:h-4 rounded-full animate-bounce"
-                style={{ backgroundColor: primaryColor, animationDelay: '400ms', animationDuration: '1.4s' }}
-              />
-            </div>
+            {resultReadyPendingAccount ? (
+              <motion.h3
+                variants={textStaggerChild}
+                className="text-xl md:text-2xl font-semibold mb-2"
+                style={{ color: primaryColor }}
+              >
+                {language === 'en'
+                  ? 'Your size recommendation is ready!'
+                  : language === 'es'
+                    ? '¡Tu recomendación de talla está lista!'
+                    : 'Sua recomendação de numeração está pronta!'}
+              </motion.h3>
+            ) : (
+              <>
+                <motion.h3
+                  variants={textStaggerChild}
+                  className="text-2xl md:text-3xl font-semibold mb-4"
+                  style={{ color: primaryColor }}
+                >
+                  {t.processingTitle}
+                </motion.h3>
+                <div className="flex items-center justify-center gap-2">
+                  <span
+                    className="inline-block w-3 h-3 md:w-4 md:h-4 rounded-full animate-bounce"
+                    style={{ backgroundColor: primaryColor, animationDelay: '0ms', animationDuration: '1.4s' }}
+                  />
+                  <span
+                    className="inline-block w-3 h-3 md:w-4 md:h-4 rounded-full animate-bounce"
+                    style={{ backgroundColor: primaryColor, animationDelay: '200ms', animationDuration: '1.4s' }}
+                  />
+                  <span
+                    className="inline-block w-3 h-3 md:w-4 md:h-4 rounded-full animate-bounce"
+                    style={{ backgroundColor: primaryColor, animationDelay: '400ms', animationDuration: '1.4s' }}
+                  />
+                </div>
+              </>
+            )}
+            {!(shopperAccountSkipped && !effectiveCaptureWhatsappEnabled) &&
+            !shopperCaptureDisabled &&
+            effectiveShopDomain &&
+            publicId ? (
+              <div>
+                <ShopperAccountPrompt
+                  language={language}
+                  primaryColor={primaryColor}
+                  shopDomain={effectiveShopDomain}
+                  publicId={publicId}
+                  deviceId={sessionId}
+                  platform="shopify"
+                  tryonSessionId={analyticsSessionId || null}
+                  captureEmailEnabled={effectiveCaptureEmailEnabled}
+                  captureWhatsappEnabled={effectiveCaptureWhatsappEnabled}
+                  verifiedShopper={shopperMeetsCaptureRequirements ? verifiedShopperAccount : null}
+                  onVerified={(shopper, token) => {
+                    shopperAccountResolvedRef.current = true;
+                    setShopperAccountToken(token);
+                    setVerifiedShopperAccount(shopper);
+                    if (resultReadyPendingAccount) {
+                      setResultReadyPendingAccount(false);
+                      setStep('measure-result');
+                    }
+                  }}
+                  onEmailSaved={() => {
+                    shopperAccountResolvedRef.current = true;
+                    if (resultReadyPendingAccount) {
+                      setResultReadyPendingAccount(false);
+                      setStep('measure-result');
+                    }
+                  }}
+                  onSkip={() => {
+                    if (effectiveCaptureWhatsappEnabled) return;
+                    shopperAccountResolvedRef.current = true;
+                    setShopperAccountSkipped(true);
+                    if (resultReadyPendingAccount) {
+                      setResultReadyPendingAccount(false);
+                      setStep('measure-result');
+                    }
+                  }}
+                />
+              </div>
+            ) : null}
           </motion.div>
         </div>
       )}

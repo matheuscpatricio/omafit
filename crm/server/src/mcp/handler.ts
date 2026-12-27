@@ -376,6 +376,60 @@ export const TOOLS: ToolDef[] = [
       return service.completeMappingItem(a, AGENT);
     },
   },
+  {
+    name: "crm_list_agent_instructions",
+    description: "Lista instruções pendentes e orientações fixadas enviadas pelos sócios na aba Agentes do CRM. Quando agentKey é 'ronald' ou 'dexter', retorna também mensagens enviadas para 'all' (todos os agentes).",
+    schema: z.object({
+      agentKey: z.enum(["ronald", "dexter", "all"]).optional(),
+      includeAcknowledged: z.boolean().optional(),
+      includeHistory: z.boolean().optional(),
+      limit: z.number().int().min(1).max(100).optional(),
+    }),
+    jsonSchema: {
+      type: "object",
+      properties: {
+        agentKey: { type: "string", enum: ["ronald", "dexter", "all"], description: "Agente consultando as instruções ('ronald', 'dexter' ou 'all')" },
+        includeAcknowledged: { type: "boolean", description: "Inclui instruções já marcadas como lidas mas ainda sem resposta (default: true)" },
+        includeHistory: { type: "boolean", description: "Se true, retorna também o histórico recente da conversa (default: false)" },
+        limit: { type: "integer", minimum: 1, maximum: 100, description: "Máximo de itens retornados (default: 50)" },
+      },
+    },
+    run: async (args, service) => {
+      const a = args as { agentKey?: "ronald" | "dexter" | "all"; includeAcknowledged?: boolean; includeHistory?: boolean; limit?: number };
+      return service.listAgentInstructionsForMcp(a);
+    },
+  },
+  {
+    name: "crm_reply_agent_instruction",
+    description: "Grava a resposta do agente (Ronald ou Dexter) no chat dos sócios no CRM e marca a instrução correspondente como respondida (ou apenas lida se status='acknowledged').",
+    schema: z.object({
+      agentKey: z.enum(["ronald", "dexter", "all"]).optional(),
+      replyToId: z.string().uuid().optional(),
+      body: z.string().min(1).max(8000).optional(),
+      senderName: z.string().min(1).max(120).optional(),
+      status: z.enum(["replied", "acknowledged"]).optional(),
+    }),
+    jsonSchema: {
+      type: "object",
+      properties: {
+        agentKey: { type: "string", enum: ["ronald", "dexter", "all"], description: "Agente que está respondendo ('ronald', 'dexter' ou 'all')" },
+        replyToId: { type: "string", description: "UUID da instrução do sócio sendo respondida ou marcada como lida" },
+        body: { type: "string", description: "Texto da resposta do agente em português comercial (sem termos técnicos)" },
+        senderName: { type: "string", description: "Nome exibido na conversa (default: Ronald ou Dexter)" },
+        status: { type: "string", enum: ["replied", "acknowledged"], description: "Status final na instrução original (default: 'replied' quando há body, ou 'acknowledged')" },
+      },
+    },
+    run: async (args, service) => {
+      const a = args as {
+        agentKey?: "ronald" | "dexter" | "all";
+        replyToId?: string;
+        body?: string;
+        senderName?: string;
+        status?: "replied" | "acknowledged";
+      };
+      return service.replyAgentInstructionFromMcp(a);
+    },
+  },
 ];
 
 export function isMcpAuthorized(req: IncomingMessage, apiKey: string | null): boolean {

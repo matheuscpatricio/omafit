@@ -1,9 +1,9 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type {
-  Actor, CrmAccount, CrmCalendarConnection, CrmDeal, CrmInteraction, CrmOptOut,
-  CrmMappingBatch, CrmMappingItem, CrmOutreach, CrmStageHistory, CrmUser,
+  Actor, AgentChatKey, AgentMessageSenderType, CrmAccount, CrmAgentMessage, CrmCalendarConnection, CrmDeal,
+  CrmInteraction, CrmOptOut, CrmMappingBatch, CrmMappingItem, CrmOutreach, CrmStageHistory, CrmUser,
 } from "../types.js";
-import type { AccountFilter, ClaimMappingItemFilter, CrmRepository, DealFilter, MappingBatchFilter, MappingItemFilter } from "./types.js";
+import type { AccountFilter, AgentMessageFilter, ClaimMappingItemFilter, CrmRepository, DealFilter, MappingBatchFilter, MappingItemFilter } from "./types.js";
 
 function check<T>(res: { data: T; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message);
@@ -182,5 +182,34 @@ export class SupabaseRepository implements CrmRepository {
   }
   async updateMappingItem(id: string, patch: Partial<CrmMappingItem>) {
     return check(await this.db.from("crm_mapping_items").update(patch).eq("id", id).select("*").single()) as CrmMappingItem;
+  }
+
+  async listAgentMessages(filter: AgentMessageFilter = {}) {
+    let q = this.db.from("crm_agent_messages").select("*").order("created_at", { ascending: true });
+    if (filter.agentKeys && filter.agentKeys.length > 0) q = q.in("agent_key", filter.agentKeys);
+    if (filter.senderType) q = q.eq("sender_type", filter.senderType);
+    if (filter.statuses && filter.statuses.length > 0) q = q.in("status", filter.statuses);
+    if (typeof filter.isPinned === "boolean") q = q.eq("is_pinned", filter.isPinned);
+    if (typeof filter.limit === "number") q = q.limit(filter.limit);
+    return (check(await q) ?? []) as CrmAgentMessage[];
+  }
+
+  async getAgentMessage(id: string) {
+    return check(await this.db.from("crm_agent_messages").select("*").eq("id", id).maybeSingle()) as CrmAgentMessage | null;
+  }
+
+  async insertAgentMessage(
+    row: Partial<CrmAgentMessage> & {
+      agent_key: AgentChatKey;
+      sender_type: AgentMessageSenderType;
+      sender_name: string;
+      body: string;
+    },
+  ) {
+    return check(await this.db.from("crm_agent_messages").insert(row).select("*").single()) as CrmAgentMessage;
+  }
+
+  async updateAgentMessage(id: string, patch: Partial<CrmAgentMessage>) {
+    return check(await this.db.from("crm_agent_messages").update(patch).eq("id", id).select("*").single()) as CrmAgentMessage;
   }
 }

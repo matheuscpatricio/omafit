@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { DEFAULT_BUSINESS_HOURS } from "../types.js";
 import type {
-  Actor, CrmAccount, CrmCalendarConnection, CrmDeal, CrmInteraction, CrmOptOut,
-  CrmMappingBatch, CrmMappingItem, CrmOutreach, CrmStageHistory, CrmUser,
+  Actor, AgentChatKey, AgentMessageSenderType, CrmAccount, CrmAgentMessage, CrmCalendarConnection, CrmDeal,
+  CrmInteraction, CrmOptOut, CrmMappingBatch, CrmMappingItem, CrmOutreach, CrmStageHistory, CrmUser,
 } from "../types.js";
 import { deriveBrazilRegion, normalizeCnpj, normalizeDomain, normalizeStateUf } from "../domain/normalize.js";
-import type { AccountFilter, ClaimMappingItemFilter, CrmRepository, DealFilter, MappingBatchFilter, MappingItemFilter } from "./types.js";
+import type { AccountFilter, AgentMessageFilter, ClaimMappingItemFilter, CrmRepository, DealFilter, MappingBatchFilter, MappingItemFilter } from "./types.js";
 
 const nowIso = () => new Date().toISOString();
 
@@ -21,6 +21,7 @@ export class MemoryRepository implements CrmRepository {
   calendars: CrmCalendarConnection[] = [];
   mappingBatches: CrmMappingBatch[] = [];
   mappingItems: CrmMappingItem[] = [];
+  agentMessages: CrmAgentMessage[] = [];
 
   async findUserByAuthId(authUserId: string) { return this.users.find((u) => u.auth_user_id === authUserId) ?? null; }
   async findUserByEmail(email: string) { return this.users.find((u) => u.email.toLowerCase() === email.toLowerCase()) ?? null; }
@@ -307,5 +308,55 @@ export class MemoryRepository implements CrmRepository {
     if (!item) throw new Error("mapping item not found");
     Object.assign(item, patch, { updated_at: nowIso() });
     return item;
+  }
+
+  async listAgentMessages(filter: AgentMessageFilter = {}) {
+    const out = this.agentMessages
+      .filter((m) => {
+        if (filter.agentKeys && filter.agentKeys.length > 0 && !filter.agentKeys.includes(m.agent_key)) return false;
+        if (filter.senderType && m.sender_type !== filter.senderType) return false;
+        if (filter.statuses && filter.statuses.length > 0 && !filter.statuses.includes(m.status)) return false;
+        if (typeof filter.isPinned === "boolean" && m.is_pinned !== filter.isPinned) return false;
+        return true;
+      })
+      .sort((a, b) => a.created_at.localeCompare(b.created_at));
+    return typeof filter.limit === "number" ? out.slice(0, filter.limit) : out;
+  }
+
+  async getAgentMessage(id: string) {
+    return this.agentMessages.find((m) => m.id === id) ?? null;
+  }
+
+  async insertAgentMessage(
+    row: Partial<CrmAgentMessage> & {
+      agent_key: AgentChatKey;
+      sender_type: AgentMessageSenderType;
+      sender_name: string;
+      body: string;
+    },
+  ) {
+    const t = row.created_at ?? nowIso();
+    const msg: CrmAgentMessage = {
+      id: row.id ?? randomUUID(),
+      agent_key: row.agent_key,
+      sender_type: row.sender_type,
+      sender_user_id: row.sender_user_id ?? null,
+      sender_name: row.sender_name,
+      body: row.body,
+      status: row.status ?? "pending",
+      is_pinned: row.is_pinned ?? false,
+      reply_to_id: row.reply_to_id ?? null,
+      created_at: t,
+      updated_at: nowIso(),
+    };
+    this.agentMessages.push(msg);
+    return msg;
+  }
+
+  async updateAgentMessage(id: string, patch: Partial<CrmAgentMessage>) {
+    const msg = this.agentMessages.find((m) => m.id === id);
+    if (!msg) throw new Error("agent message not found");
+    Object.assign(msg, patch, { updated_at: nowIso() });
+    return msg;
   }
 }

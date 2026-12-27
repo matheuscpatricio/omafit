@@ -207,3 +207,24 @@ export interface CrmMappingItem {
   created_at: string;
   updated_at: string;
 }
+
+export type AgentChatKey = "ronald" | "dexter" | "all";
+export const AGENT_CHAT_KEYS: AgentChatKey[] = ["ronald", "dexter", "all"];
+
+export type AgentMessageSenderType = "partner" | "agent";
+export type AgentMessageStatus = "pending" | "acknowledged" | "replied";
+export const AGENT_MESSAGE_STATUSES: AgentMessageStatus[] = ["pending", "acknowledged", "replied"];
+
+export interface CrmAgentMessage {
+  id: string;
+  agent_key: AgentChatKey;
+  sender_type: AgentMessageSenderType;
+  sender_user_id: string | null;
+  sender_name: string;
+  body: string;
+  status: AgentMessageStatus;
+  is_pinned: boolean;
+  reply_to_id: string | null;
+  created_at: string;
+  updated_at: string;
+}

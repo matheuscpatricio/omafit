@@ -22,14 +22,14 @@ describe("MCP auth", () => {
     expect((await rpc("tools/list", {}, { authorization: "Bearer wrong" })).status).toBe(401);
     expect((await rpc("tools/list", {}, { "x-api-key": MCP_KEY })).status).toBe(200);
   });
-  it("lists the 10 tools and handles initialize", async () => {
+  it("lists the 12 tools and handles initialize", async () => {
     const init = await rpc("initialize", { protocolVersion: "2025-03-26" });
     expect(init.body.result.serverInfo.name).toBe("omafit-crm-mcp");
     const list = await rpc("tools/list");
     expect(list.body.result.tools.map((t: any) => t.name).sort()).toEqual([
-      "book_meeting_and_handoff", "crm_claim_mapping_item", "crm_complete_mapping_item", "crm_list_mapping_queue",
-      "get_available_slots", "log_interaction", "queue_outreach_for_review",
-      "register_opt_out", "save_diagnosis_and_roi", "upsert_lead",
+      "book_meeting_and_handoff", "crm_claim_mapping_item", "crm_complete_mapping_item", "crm_list_agent_instructions",
+      "crm_list_mapping_queue", "crm_reply_agent_instruction", "get_available_slots", "log_interaction",
+      "queue_outreach_for_review", "register_opt_out", "save_diagnosis_and_roi", "upsert_lead",
     ]);
     for (const t of list.body.result.tools) expect(t.inputSchema.type).toBe("object");
   });

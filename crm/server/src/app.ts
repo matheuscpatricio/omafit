@@ -498,5 +498,30 @@ async function routeApi(
     }
   }
 
+  // ---- partner-to-agent chat (admin / sócios only)
+  if (seg[1] === "agent-chat" && seg[2] === "messages") {
+    requireAdmin(user);
+    if (seg.length === 3 && method === "GET") {
+      const agentKey = q.get("agentKey") ?? q.get("agent_key");
+      return { status: 200, body: await service.listAgentChatMessages(user, agentKey) };
+    }
+    if (seg.length === 3 && method === "POST") {
+      const b = await body();
+      const result = await service.createPartnerAgentMessage(user, {
+        agentKey: b.agentKey ?? b.agent_key,
+        body: b.body,
+        isPinned: b.isPinned ?? b.is_pinned,
+        replyToId: str(b.replyToId) ?? str(b.reply_to_id),
+      });
+      return { status: 201, body: result };
+    }
+    const msgId = seg[3];
+    if (msgId && seg.length === 4 && method === "PATCH") {
+      const b = await body();
+      const isPinned = "isPinned" in b ? b.isPinned : b.is_pinned;
+      return { status: 200, body: await service.updateAgentChatMessage(user, msgId, { isPinned }) };
+    }
+  }
+
   return null;
 }

@@ -602,7 +602,7 @@ export function DealDetailModal({
             <input
               value={newContent}
               onChange={(e) => setNewContent(e.target.value)}
-              placeholder="Registrar resumo da call, mensagem ou follow-up..."
+              placeholder="Registrar resumo da ligação, mensagem ou retorno..."
               className="omafit-input flex-1"
             />
             <button

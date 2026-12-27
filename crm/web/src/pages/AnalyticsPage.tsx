@@ -659,7 +659,7 @@ export function AnalyticsPage({ onSelectRepresentative }: AnalyticsPageProps) {
                 <p className="text-xs text-omafit-muted">
                   {data.bottlenecks.slowestStage
                     ? `Etapa mais lenta: ${data.bottlenecks.slowestStage.stage} (${data.bottlenecks.slowestStage.avgDays}d em média)`
-                    : "Tempo médio dentro do SLA"}
+                    : "Tempo médio dentro do prazo"}
                 </p>
               </article>
 

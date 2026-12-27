@@ -536,12 +536,12 @@ describe("MappingPage (/mapear)", () => {
       screen.getByText(/Shopify moda masculina, ticket médio/i),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /Abrir no funil/i }));
+    await user.click(screen.getByRole("button", { name: /Abrir oportunidade/i }));
     expect(onOpenDeal).toHaveBeenCalledWith("deal-99");
 
     // Fill and submit a new batch assigned to Carlos Silva
     await user.type(
-      screen.getByLabelText(/Nome do lote/i),
+      screen.getByLabelText(/Nome da lista/i),
       "Lote Sul",
     );
     await user.selectOptions(screen.getByLabelText(/Região/i), "Sul");

@@ -260,7 +260,7 @@ export function NewAccountModal({ onClose, onCreated }: NewAccountModalProps) {
 
           <div className="max-w-xs">
             <label className="block text-xs font-semibold text-omafit-muted mb-1">
-              Mensalidade estimada (R$)
+              Receita mensal estimada (R$)
             </label>
             <input
               type="number"

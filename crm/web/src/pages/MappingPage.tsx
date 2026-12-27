@@ -222,7 +222,7 @@ export function MappingPage({ user, onOpenDeal }: MappingPageProps) {
         setError(
           err instanceof Error
             ? err.message
-            : "Erro ao carregar lotes de mapeamento.",
+            : "Erro ao carregar as listas de lojas.",
         );
       } finally {
         setLoading(false);
@@ -334,7 +334,7 @@ export function MappingPage({ user, onOpenDeal }: MappingPageProps) {
       setSubmitBanner(
         parts.length > 0
           ? `Lista enviada! Verificação imediata: ${parts.join(", ")}.`
-          : `Lote enviado com ${counts.total} loja(s) para o agente comercial.`,
+          : `Lista enviada com ${counts.total} loja(s) para o agente comercial.`,
       );
 
       setBatchName("");
@@ -399,7 +399,7 @@ export function MappingPage({ user, onOpenDeal }: MappingPageProps) {
       <form onSubmit={handleSubmit} className="omafit-card p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-base font-bold">Novo lote de mapeamento</h2>
+            <h2 className="text-base font-bold">Nova lista de lojas</h2>
             <p className="text-xs text-omafit-muted mt-0.5">
               Cole 1 loja ou site por linha, ou no formato{" "}
               <code className="px-1.5 py-0.5 rounded bg-omafit-bg text-omafit-ink">
@@ -439,7 +439,7 @@ export function MappingPage({ user, onOpenDeal }: MappingPageProps) {
               htmlFor="mapping-batch-name"
               className="block text-xs font-semibold text-omafit-muted mb-1"
             >
-              Nome do lote (opcional)
+              Nome da lista (opcional)
             </label>
             <input
               id="mapping-batch-name"
@@ -564,7 +564,7 @@ export function MappingPage({ user, onOpenDeal }: MappingPageProps) {
             {submitting ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                Enviando lote...
+                Enviando lista...
               </>
             ) : (
               <>
@@ -580,7 +580,7 @@ export function MappingPage({ user, onOpenDeal }: MappingPageProps) {
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-bold">
-            Lotes enviados ({batches.length})
+            Listas enviadas ({batches.length})
           </h2>
           {hasActiveBatches && (
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-omafit-accent">
@@ -592,12 +592,12 @@ export function MappingPage({ user, onOpenDeal }: MappingPageProps) {
 
         {loading ? (
           <div className="omafit-card p-8 text-center text-sm text-omafit-muted">
-            Carregando lotes de mapeamento...
+            Carregando listas...
           </div>
         ) : batches.length === 0 ? (
           <div className="omafit-card p-8 text-center space-y-1.5">
             <p className="text-sm font-semibold">
-              Nenhum lote de mapeamento enviado ainda
+              Nenhuma lista de lojas enviada ainda
             </p>
             <p className="text-xs text-omafit-muted">
               Cole uma lista de lojas acima ou importe uma planilha para o
@@ -634,7 +634,7 @@ export function MappingPage({ user, onOpenDeal }: MappingPageProps) {
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="text-sm sm:text-base font-bold truncate">
                             {batch.name ||
-                              `Lote de ${formatDateTime(batch.created_at)}`}
+                              `Lista de ${formatDateTime(batch.created_at)}`}
                           </h3>
                           <span
                             className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${
@@ -774,11 +774,11 @@ export function MappingPage({ user, onOpenDeal }: MappingPageProps) {
                       {isLoadingItems && items.length === 0 ? (
                         <div className="p-5 text-center text-xs text-omafit-muted flex items-center justify-center gap-2">
                           <Loader2 className="w-4 h-4 animate-spin" />
-                          Carregando lojas do lote...
+                          Carregando lojas da lista...
                         </div>
                       ) : items.length === 0 ? (
                         <div className="p-5 text-center text-xs text-omafit-muted">
-                          Nenhuma loja encontrada neste lote.
+                          Nenhuma loja encontrada nesta lista.
                         </div>
                       ) : (
                         <div className="overflow-x-auto">
@@ -867,7 +867,7 @@ export function MappingPage({ user, onOpenDeal }: MappingPageProps) {
                                           }
                                           className="inline-flex items-center gap-1 text-xs font-semibold text-omafit-accent hover:text-omafit-accent-hover transition"
                                         >
-                                          Abrir no funil
+                                          Abrir oportunidade
                                           <ArrowUpRight className="w-3.5 h-3.5" />
                                         </button>
                                       ) : (

@@ -1,5 +1,6 @@
 import type { CrmConfig } from "./config.js";
 import { badRequest, conflict, CrmError, forbidden, notFound } from "./errors.js";
+import { defaultAgentSenderName, parseAgentChatKey, toAgentMessageDto } from "./domain/agentChat.js";
 import { computeAnalytics, type AnalyticsFilters } from "./domain/analytics.js";
 import {
   computeMappingBatchCounts, normalizeMappingInputs, toMappingBatchDto, toMappingItemDto,
@@ -22,7 +23,7 @@ import type { CrmRepository } from "./repo/types.js";
 import {
   DEAL_STAGES, DEFAULT_BUSINESS_HOURS, MAPPING_ITEM_STATUSES,
   type AccountChannel, type Actor, type BusinessHours, type CrmAccount, type CrmDeal, type CrmMappingItem, type CrmOutreach, type CrmUser,
-  type DealStage, type MappingItemStatus, type Platform, type QualifiedBy,
+  type AgentChatKey, type DealStage, type MappingItemStatus, type Platform, type QualifiedBy,
 } from "./types.js";
 
 export interface ServiceDeps {
@@ -828,6 +829,158 @@ export class CrmService {
       account: leadResult.account,
       deal,
       outreach,
+    };
+  }
+
+  // ------------------------------------------------------- partner agent chat
+  async listAgentChatMessages(user: CrmUser, agentKeyRaw?: string | null) {
+    if (!isAdmin(user)) throw forbidden("Apenas sócios têm acesso ao chat dos agentes.");
+    let agentKeys: AgentChatKey[] | null = null;
+    if (agentKeyRaw !== undefined && agentKeyRaw !== null && agentKeyRaw.trim() !== "") {
+      const parsed = parseAgentChatKey(agentKeyRaw);
+      if (!parsed) throw badRequest("Agente inválido. Escolha Ronald, Dexter ou Todos os agentes.");
+      agentKeys = [parsed];
+    }
+    const rows = await this.repo.listAgentMessages({ agentKeys });
+    return { messages: rows.map(toAgentMessageDto) };
+  }
+
+  async createPartnerAgentMessage(
+    user: CrmUser,
+    input: { agentKey?: unknown; body?: unknown; isPinned?: unknown; replyToId?: string | null },
+  ) {
+    if (!isAdmin(user)) throw forbidden("Apenas sócios podem enviar instruções aos agentes.");
+    const agentKey = parseAgentChatKey(input.agentKey);
+    if (!agentKey) throw badRequest("Escolha um agente válido (Ronald, Dexter ou Todos os agentes).");
+    const bodyText = typeof input.body === "string" ? input.body.trim() : "";
+    if (!bodyText) throw badRequest("Escreva uma instrução antes de enviar.");
+    if (bodyText.length > 8000) throw badRequest("A mensagem ultrapassou o limite de 8.000 caracteres.");
+
+    if (input.replyToId) {
+      const ref = await this.repo.getAgentMessage(input.replyToId);
+      if (!ref) throw notFound("Mensagem de referência não encontrada.");
+    }
+
+    const created = await this.repo.insertAgentMessage({
+      agent_key: agentKey,
+      sender_type: "partner",
+      sender_user_id: user.id,
+      sender_name: user.name?.trim() || user.email,
+      body: bodyText,
+      status: "pending",
+      is_pinned: Boolean(input.isPinned),
+      reply_to_id: input.replyToId ?? null,
+    });
+    return { message: toAgentMessageDto(created) };
+  }
+
+  async updateAgentChatMessage(
+    user: CrmUser,
+    id: string,
+    input: { isPinned?: unknown },
+  ) {
+    if (!isAdmin(user)) throw forbidden("Apenas sócios podem alterar orientações dos agentes.");
+    if (typeof input.isPinned !== "boolean") {
+      throw badRequest("Informe se deseja fixar ou desafixar esta orientação.");
+    }
+    const existing = await this.repo.getAgentMessage(id);
+    if (!existing) throw notFound("Mensagem não encontrada.");
+    const updated = await this.repo.updateAgentMessage(id, { is_pinned: input.isPinned });
+    return { message: toAgentMessageDto(updated) };
+  }
+
+  async listAgentInstructionsForMcp(filter: {
+    agentKey?: AgentChatKey | null;
+    includeAcknowledged?: boolean;
+    includeHistory?: boolean;
+    limit?: number;
+  }) {
+    const requestedKey: AgentChatKey = filter.agentKey ?? "all";
+    const targetKeys: AgentChatKey[] | null =
+      requestedKey === "all" ? null : [requestedKey, "all"];
+    const statuses: Array<"pending" | "acknowledged"> =
+      filter.includeAcknowledged === false ? ["pending"] : ["pending", "acknowledged"];
+    const limit = Math.min(Math.max(filter.limit ?? 50, 1), 100);
+
+    const [pendingRows, pinnedRows, historyRows] = await Promise.all([
+      this.repo.listAgentMessages({
+        agentKeys: targetKeys,
+        senderType: "partner",
+        statuses,
+        limit,
+      }),
+      this.repo.listAgentMessages({
+        agentKeys: targetKeys,
+        isPinned: true,
+      }),
+      filter.includeHistory
+        ? this.repo.listAgentMessages({ agentKeys: targetKeys })
+        : Promise.resolve([]),
+    ]);
+
+    const pinnedSorted = [...pinnedRows].sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const recentMessages = filter.includeHistory
+      ? historyRows.slice(-limit).map(toAgentMessageDto)
+      : undefined;
+
+    return {
+      agentKey: requestedKey,
+      pendingInstructions: pendingRows.map(toAgentMessageDto),
+      pinnedGuidelines: pinnedSorted.map(toAgentMessageDto),
+      ...(recentMessages !== undefined ? { recentMessages } : {}),
+      counts: {
+        pending: pendingRows.filter((m) => m.status === "pending").length,
+        acknowledged: pendingRows.filter((m) => m.status === "acknowledged").length,
+        pinned: pinnedSorted.length,
+      },
+    };
+  }
+
+  async replyAgentInstructionFromMcp(input: {
+    agentKey?: AgentChatKey | null;
+    replyToId?: string | null;
+    body?: string | null;
+    senderName?: string | null;
+    status?: "replied" | "acknowledged";
+  }) {
+    const replyBody = input.body?.trim() ?? "";
+    if (!replyBody && !input.replyToId) {
+      throw badRequest("Informe o texto da resposta ou a instrução que deseja atualizar.");
+    }
+    if (replyBody.length > 8000) {
+      throw badRequest("A resposta ultrapassou o limite de 8.000 caracteres.");
+    }
+
+    let targetInstruction = null;
+    if (input.replyToId) {
+      const existing = await this.repo.getAgentMessage(input.replyToId);
+      if (!existing) throw notFound("Instrução não encontrada.");
+      const nextStatus = input.status ?? (replyBody ? "replied" : "acknowledged");
+      targetInstruction = await this.repo.updateAgentMessage(existing.id, { status: nextStatus });
+    }
+
+    let replyMessage = null;
+    if (replyBody) {
+      const channelKey: AgentChatKey = targetInstruction?.agent_key ?? input.agentKey ?? "all";
+      const displayName =
+        input.senderName?.trim() ||
+        defaultAgentSenderName(input.agentKey ?? channelKey);
+
+      replyMessage = await this.repo.insertAgentMessage({
+        agent_key: channelKey,
+        sender_type: "agent",
+        sender_user_id: null,
+        sender_name: displayName,
+        body: replyBody,
+        status: "replied",
+        is_pinned: false,
+        reply_to_id: targetInstruction?.id ?? null,
+      });
+    }
+
+    return {
+      reply: replyMessage ? toAgentMessageDto(replyMessage) : null,
+      instruction: targetInstruction ? toAgentMessageDto(targetInstruction) : null,
     };
   }
 

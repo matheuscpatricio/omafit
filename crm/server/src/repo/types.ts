@@ -1,5 +1,6 @@
 import type {
-  Actor, CrmAccount, CrmCalendarConnection, CrmDeal, CrmInteraction, CrmOptOut,
+  Actor, AgentChatKey, AgentMessageSenderType, AgentMessageStatus, CrmAccount, CrmAgentMessage,
+  CrmCalendarConnection, CrmDeal, CrmInteraction, CrmOptOut,
   CrmMappingBatch, CrmMappingItem, CrmOutreach, CrmStageHistory, CrmUser, MappingItemStatus,
 } from "../types.js";
 
@@ -33,6 +34,14 @@ export interface DealFilter {
   ownerUserId?: string | null;
   stage?: string | null;
   accountId?: string | null;
+}
+
+export interface AgentMessageFilter {
+  agentKeys?: AgentChatKey[] | null;
+  senderType?: AgentMessageSenderType | null;
+  statuses?: AgentMessageStatus[] | null;
+  isPinned?: boolean | null;
+  limit?: number;
 }
 
 export interface CrmRepository {
@@ -86,4 +95,17 @@ export interface CrmRepository {
   getMappingItem(id: string): Promise<CrmMappingItem | null>;
   claimMappingItem(filter?: ClaimMappingItemFilter): Promise<CrmMappingItem | null>;
   updateMappingItem(id: string, patch: Partial<CrmMappingItem>): Promise<CrmMappingItem>;
+
+  // partner-to-agent chat
+  listAgentMessages(filter?: AgentMessageFilter): Promise<CrmAgentMessage[]>;
+  getAgentMessage(id: string): Promise<CrmAgentMessage | null>;
+  insertAgentMessage(
+    row: Partial<CrmAgentMessage> & {
+      agent_key: AgentChatKey;
+      sender_type: AgentMessageSenderType;
+      sender_name: string;
+      body: string;
+    },
+  ): Promise<CrmAgentMessage>;
+  updateAgentMessage(id: string, patch: Partial<CrmAgentMessage>): Promise<CrmAgentMessage>;
 }

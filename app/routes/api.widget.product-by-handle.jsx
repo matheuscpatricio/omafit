@@ -83,6 +83,7 @@ export async function loader({ request }) {
       v.shopDomain,
       cacheKey,
       () => fetchProductDetailByHandle(adminResult.admin, v.handle),
+      { shouldCache: (val) => Boolean(val) && !val.error },
     );
     if (cached?.error) {
       return cors({ product: null, error: cached.error }, 200);

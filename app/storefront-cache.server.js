@@ -66,13 +66,15 @@ export function createStorefrontCache({
     return value;
   }
 
-  async function runLoader(shopDomain, key, loader) {
+  async function runLoader(shopDomain, key, loader, shouldCache) {
     let promise = inFlight.get(key);
     if (!promise) {
       promise = Promise.resolve()
         .then(() => loader())
         .then((value) => {
-          setEntry(shopDomain, key, value);
+          if (!shouldCache || shouldCache(value)) {
+            setEntry(shopDomain, key, value);
+          }
           return value;
         })
         .finally(() => {
@@ -85,17 +87,17 @@ export function createStorefrontCache({
     return promise;
   }
 
-  async function getOrLoad(shopDomain, key, loader) {
+  async function getOrLoad(shopDomain, key, loader, { shouldCache } = {}) {
     const t = now();
     const cached = entries.get(key);
     if (cached && t < cached.freshUntil) {
       return { value: cached.value, status: "HIT" };
     }
     if (cached && t < cached.staleUntil) {
-      void runLoader(shopDomain, key, loader).catch(() => {});
+      void runLoader(shopDomain, key, loader, shouldCache).catch(() => {});
       return { value: cached.value, status: "STALE" };
     }
-    const value = await runLoader(shopDomain, key, loader);
+    const value = await runLoader(shopDomain, key, loader, shouldCache);
     return { value, status: "MISS" };
   }
 

@@ -1,0 +1,27 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    background-color: #f6f0e2;
+    color: #16100a;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+}
+
+.omafit-card {
+  @apply bg-omafit-surface border border-omafit-border rounded-2xl shadow-sm;
+}
+
+.omafit-btn-primary {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl bg-omafit-accent px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-omafit-accent-hover disabled:opacity-50 disabled:cursor-not-allowed;
+}
+
+.omafit-btn-secondary {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl border border-omafit-border bg-white px-4 py-2.5 text-sm font-medium text-omafit-ink transition hover:bg-omafit-bg/70 disabled:opacity-50 disabled:cursor-not-allowed;
+}
+
+.omafit-input {
+  @apply w-full rounded-xl border border-omafit-border bg-white px-3.5 py-2.5 text-sm text-omafit-ink placeholder:text-omafit-muted/60 focus:border-omafit-accent focus:outline-none focus:ring-2 focus:ring-omafit-accent/20;
+}

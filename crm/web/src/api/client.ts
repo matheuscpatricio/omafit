@@ -1,6 +1,8 @@
 import { getAccessToken } from "../lib/supabase";
 import type {
   AccountChannel,
+  AgentChatKey,
+  AgentChatMessage,
   AnalyticsResponse,
   BusinessHoursConfig,
   CalendarConnection,
@@ -336,6 +338,32 @@ export const crmApi = {
       {
         method: "POST",
         body: JSON.stringify(payload),
+      },
+    ),
+
+  listAgentMessages: (agentKey?: AgentChatKey) => {
+    const suffix = agentKey ? `?agentKey=${encodeURIComponent(agentKey)}` : "";
+    return request<{ messages: AgentChatMessage[] }>(
+      `/api/agent-chat/messages${suffix}`,
+    );
+  },
+
+  sendAgentMessage: (payload: {
+    agentKey: AgentChatKey;
+    body: string;
+    isPinned?: boolean;
+  }) =>
+    request<{ message: AgentChatMessage }>("/api/agent-chat/messages", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  toggleAgentMessagePin: (messageId: string, isPinned: boolean) =>
+    request<{ message: AgentChatMessage }>(
+      `/api/agent-chat/messages/${messageId}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ isPinned }),
       },
     ),
 };

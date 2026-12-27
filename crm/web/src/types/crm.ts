@@ -362,3 +362,23 @@ export interface CreateMappingBatchPayload {
   rawText?: string;
   items: CreateMappingBatchItemPayload[];
 }
+
+export type AgentChatKey = "all" | "ronald" | "dexter";
+
+export type AgentMessageSenderType = "partner" | "agent";
+
+export type AgentMessageStatus = "pending" | "acknowledged" | "replied";
+
+export interface AgentChatMessage {
+  id: string;
+  agent_key: AgentChatKey;
+  sender_type: AgentMessageSenderType;
+  sender_user_id?: string | null;
+  sender_name?: string | null;
+  body: string;
+  status: AgentMessageStatus;
+  is_pinned: boolean;
+  reply_to_id?: string | null;
+  created_at: string;
+  updated_at?: string;
+}

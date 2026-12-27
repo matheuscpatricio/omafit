@@ -166,6 +166,21 @@ export function createMcpHttpHandler(deps: AppDependencies): RequestListener {
         return;
       }
 
+      if (pathname.startsWith("/.well-known/muse-challenge/") && req.method === "GET") {
+        const expectedToken = deps.config.museChallengeToken;
+        if (!expectedToken || pathname !== "/.well-known/muse-challenge/" + expectedToken) {
+          res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+          res.end("Not found");
+          return;
+        }
+        res.writeHead(200, {
+          "content-type": "text/plain; charset=utf-8",
+          "cache-control": "no-store",
+        });
+        res.end("muse-challenge=" + expectedToken);
+        return;
+      }
+
       if (pathname === "/privacy" && req.method === "GET") {
         res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
         res.end(renderPrivacyPolicyPage());

@@ -17,6 +17,7 @@ interface TestHarness {
 
 async function startHarness(opts?: {
   openaiAppsChallengeToken?: string;
+  museChallengeToken?: string;
   registerTools?: ToolRegistrar;
 }): Promise<TestHarness> {
   const store = new InMemoryMcpStore();
@@ -30,6 +31,7 @@ async function startHarness(opts?: {
     supabaseAnonKey: "anon-key",
     supabaseServiceRoleKey: "service-role-key",
     openaiAppsChallengeToken: opts?.openaiAppsChallengeToken,
+    museChallengeToken: opts?.museChallengeToken,
     authCodeTtlSeconds: 300,
     accessTokenTtlSeconds: 900,
     refreshTokenTtlSeconds: 3600,
@@ -120,6 +122,32 @@ describe("Omafit Remote MCP OAuth 2.1 + Streamable HTTP Infrastructure", () => {
     activeHarness = await startHarness();
     const res = await fetch(`${activeHarness.baseUrl}/.well-known/openai-apps-challenge`);
     expect(res.status).toBe(404);
+  });
+
+  it("serves /.well-known/muse-challenge/<token> with the exact challenge body for the configured token", async () => {
+    const token = "949adbab36acb1dad1641b0ef46c3049aa9f5b87ae946090b67a9ed400b48fc7";
+    activeHarness = await startHarness({ museChallengeToken: token });
+    const res = await fetch(activeHarness.baseUrl + "/.well-known/muse-challenge/" + token, {
+      redirect: "manual",
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(await res.text()).toBe("muse-challenge=" + token);
+  });
+
+  it("returns 404 on /.well-known/muse-challenge/<token> when the token mismatches or is unset", async () => {
+    const token = "949adbab36acb1dad1641b0ef46c3049aa9f5b87ae946090b67a9ed400b48fc7";
+    activeHarness = await startHarness({ museChallengeToken: token });
+    const mismatch = await fetch(activeHarness.baseUrl + "/.well-known/muse-challenge/deadbeef");
+    expect(mismatch.status).toBe(404);
+    const prefix = await fetch(activeHarness.baseUrl + "/.well-known/muse-challenge/" + token + "00");
+    expect(prefix.status).toBe(404);
+    await activeHarness.close();
+
+    activeHarness = await startHarness();
+    const unset = await fetch(activeHarness.baseUrl + "/.well-known/muse-challenge/" + token);
+    expect(unset.status).toBe(404);
   });
 
   it("validates DCR redirect_uris and rejects insecure schemes", async () => {

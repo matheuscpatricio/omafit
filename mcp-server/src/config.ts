@@ -27,6 +27,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): McpServerConfi
     supabaseAnonKey,
     supabaseServiceRoleKey,
     openaiAppsChallengeToken: env.OPENAI_APPS_CHALLENGE_TOKEN?.trim() || undefined,
+    museChallengeToken: env.MUSE_CHALLENGE_TOKEN?.trim() || undefined,
     authCodeTtlSeconds: parsePositiveInt(env.OAUTH_AUTH_CODE_TTL_SECONDS, 300),
     accessTokenTtlSeconds: parsePositiveInt(env.OAUTH_ACCESS_TOKEN_TTL_SECONDS, 900),
     refreshTokenTtlSeconds: parsePositiveInt(env.OAUTH_REFRESH_TOKEN_TTL_SECONDS, 2592000),

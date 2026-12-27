@@ -9,6 +9,7 @@ export interface McpServerConfig {
   supabaseAnonKey: string;
   supabaseServiceRoleKey: string;
   openaiAppsChallengeToken?: string;
+  museChallengeToken?: string;
   authCodeTtlSeconds: number;
   accessTokenTtlSeconds: number;
   refreshTokenTtlSeconds: number;

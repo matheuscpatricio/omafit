@@ -7,7 +7,6 @@ import {
   Camera,
   Footprints,
 } from 'lucide-react';
-import { useMediaPipePose } from '../hooks/useMediaPipePose';
 import { supabase } from '../lib/supabase';
 import {
   resolveCollectionHandleWithSavedSizeChart,
@@ -21,7 +20,7 @@ import { TryOnLayoutShellSidebar } from './tryon/TryOnLayoutShellSidebar';
 import { TryOnLayoutShellHero } from './tryon/TryOnLayoutShellHero';
 import { TryonLayoutPendingSplash } from './tryon/TryonLayoutPendingSplash';
 import { SHOE_SIDEBAR_STEPS } from './tryon/shoeSidebarStepMeta';
-import { measureFootLength, recommendShoeFromLength, type ImagePixels } from '../footwear/referenceScale';
+import { measureFootLength, recommendShoeFromLength, type FootMeasureFailureReason, type ImagePixels } from '../footwear/referenceScale';
 import { getSupabaseAnonKey, getSupabaseProjectUrl } from '../utils/supabaseFunctions';
 
 interface ShoeARWidgetProps {
@@ -115,13 +114,15 @@ const copy = {
     measureTip4Desc: 'ambiente bem iluminado',
     photoInstructionWarning: 'Fotos que não seguem estas instruções podem gerar erros ou resultados inadequados.',
     referenceHint: 'Apoie o pé sobre uma folha A4, ou ao lado de um cartão do tamanho de um cartão de banco, para termos uma escala.',
-    manualPrompt: 'Não deu para medir a foto. Informe o número que você costuma usar ou o comprimento do pé em centímetros.',
+    manualPrompt: 'Não encontramos uma folha A4 ou cartão na foto para calibrar a escala. Envie outra foto ou informe o comprimento do pé abaixo.',
+    manualPromptHighPerspective: 'A foto ficou inclinada demais para medir com precisão. Tire mais de cima (a ~90°) ou informe o comprimento do pé abaixo.',
+    manualPromptNoFoot: 'Encontramos a referência, mas não conseguimos isolar o pé com nitidez. Tire outra foto bem iluminada ou informe o comprimento abaixo.',
     usualSizeLabel: 'Número que você usa',
     footLengthLabel: 'Comprimento do pé (cm)',
     manualContinue: 'Usar esta informação',
     captureButton: 'Clique para enviar a foto do pé',
     imageFormats: 'JPG, PNG ou WEBP (máx. 5MB)',
-    analyzeButton: 'Analisar com MediaPipe',
+    analyzeButton: 'Analisar foto',
     analyzing: 'Analisando sua foto...',
     sizeResultTitle: 'Número recomendado',
     sizeResultBody: 'Com base na análise do pé, este é o tamanho mais indicado para você.',
@@ -186,13 +187,15 @@ const copy = {
     measureTip4Desc: 'ambiente bien iluminado',
     photoInstructionWarning: 'Las fotos que no sigan estas instrucciones pueden generar errores o resultados inadecuados.',
     referenceHint: 'Apoya el pie sobre una hoja A4, o junto a una tarjeta del tamaño de una tarjeta bancaria, para tener una escala.',
-    manualPrompt: 'No pudimos medir la foto. Indica el número que sueles usar o el largo del pie en centímetros.',
+    manualPrompt: 'No encontramos una hoja A4 o tarjeta en la foto para calibrar la escala. Sube otra foto o indica el largo del pie abajo.',
+    manualPromptHighPerspective: 'La foto quedó demasiado inclinada para medir con precisión. Tómala más desde arriba (~90°) o indica el largo del pie abajo.',
+    manualPromptNoFoot: 'Encontramos la referencia, pero no pudimos aislar el pie con claridad. Toma otra foto bien iluminada o indica el largo abajo.',
     usualSizeLabel: 'Número que usas',
     footLengthLabel: 'Largo del pie (cm)',
     manualContinue: 'Usar esta información',
     captureButton: 'Haz clic para subir la foto del pie',
     imageFormats: 'JPG, PNG o WEBP (máx. 5MB)',
-    analyzeButton: 'Analizar con MediaPipe',
+    analyzeButton: 'Analizar foto',
     analyzing: 'Analizando tu foto...',
     sizeResultTitle: 'Talla recomendada',
     sizeResultBody: 'Segun el analisis del pie, esta es la talla mas indicada para ti.',
@@ -257,13 +260,15 @@ const copy = {
     measureTip4Desc: 'well-lit environment',
     photoInstructionWarning: 'Photos that do not follow these instructions may lead to errors or poor results.',
     referenceHint: 'Place the foot on an A4 sheet, or next to a bank-card-sized card, so there is a scale.',
-    manualPrompt: 'We could not measure the photo. Enter the size you usually wear or your foot length in centimeters.',
+    manualPrompt: 'We could not find an A4 sheet or card in the photo to calibrate the scale. Upload another photo or enter your foot length below.',
+    manualPromptHighPerspective: 'The photo is tilted too much to measure accurately. Take it closer to straight above (~90°) or enter your foot length below.',
+    manualPromptNoFoot: 'We found the reference, but could not isolate the foot clearly. Try another well-lit photo or enter your foot length below.',
     usualSizeLabel: 'Size you usually wear',
     footLengthLabel: 'Foot length (cm)',
     manualContinue: 'Use this information',
     captureButton: 'Click to upload the foot photo',
     imageFormats: 'JPG, PNG or WEBP (max. 5MB)',
-    analyzeButton: 'Analyze with MediaPipe',
+    analyzeButton: 'Analyze photo',
     analyzing: 'Analyzing your photo...',
     sizeResultTitle: 'Recommended size',
     sizeResultBody: 'Based on the foot analysis, this is the size recommended for you.',
@@ -513,6 +518,7 @@ export function ShoeARWidget({
   const [recommendedSizeLabel, setRecommendedSizeLabel] = useState<string | null>(null);
   const [footAdvice, setFootAdvice] = useState<string | null>(null);
   const [needsManualFoot, setNeedsManualFoot] = useState(false);
+  const [manualFootReason, setManualFootReason] = useState<FootMeasureFailureReason | null>(null);
   const [manualSize, setManualSize] = useState('');
   const [manualLength, setManualLength] = useState('');
   const [latestMeasuredFootLength, setLatestMeasuredFootLength] = useState<number | null>(null);
@@ -532,14 +538,6 @@ export function ShoeARWidget({
   const [heroPresentationReady, setHeroPresentationReady] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
-  const {
-    isLoading: mediapipeLoading,
-    error: mediapipeError,
-  } = useMediaPipePose({
-    useWorker: false,
-    silentNoPose: true,
-  });
-
   useEffect(() => {
     if (customElements.get('model-viewer')) return;
 
@@ -558,16 +556,6 @@ export function ShoeARWidget({
       }
     };
   }, []);
-
-  useEffect(() => {
-    if (mediapipeLoading) {
-      console.log('⏳ Carregando MediaPipe Pose Landmarker...');
-    } else if (mediapipeError) {
-      console.error('❌ Erro ao carregar MediaPipe:', mediapipeError);
-    } else {
-      console.log('✅ MediaPipe Pose Landmarker pronto!');
-    }
-  }, [mediapipeLoading, mediapipeError]);
 
   useEffect(() => {
     if (storeLogo) {
@@ -1170,6 +1158,7 @@ export function ShoeARWidget({
       const measured = measureFootLength(pixels as ImagePixels);
       if (!measured.ok) {
         setNeedsManualFoot(true);
+        setManualFootReason(measured.reason);
         setFootAdvice(null);
         setRecommendedSize(null);
         setRecommendedSizeLabel(null);
@@ -1181,6 +1170,7 @@ export function ShoeARWidget({
         .filter((entry) => entry.lengthCm > 0);
       const recommendation = recommendShoeFromLength(measured.lengthCm, measured.uncertaintyCm, chartRows, language);
       setNeedsManualFoot(false);
+      setManualFootReason(null);
       setLatestMeasuredFootLength(Number(measured.lengthCm.toFixed(1)));
       setRecommendedSize(null);
       setRecommendedSizeLabel(recommendation.mode === 'single' ? recommendation.label : null);
@@ -1200,6 +1190,7 @@ export function ShoeARWidget({
     } catch (error) {
       console.error('Erro ao analisar a foto do pé:', error);
       setNeedsManualFoot(true);
+      setManualFootReason('no_reference');
       setRecommendedSize(null);
       setRecommendedSizeLabel(null);
       setFootAdvice(null);
@@ -1834,7 +1825,7 @@ export function ShoeARWidget({
                         void applyManualFoot();
                       }}
                     >
-                      <p className={`text-sm ${isHeroLayout ? 'text-white' : 'text-gray-700'}`}>{t.manualPrompt}</p>
+                      <p className={`text-sm ${isHeroLayout ? 'text-white' : 'text-gray-700'}`}>{manualFootReason === 'high_perspective' ? t.manualPromptHighPerspective : manualFootReason === 'no_foot' ? t.manualPromptNoFoot : t.manualPrompt}</p>
                       <label className="block text-sm">
                         <span className={isHeroLayout ? 'text-white' : 'text-gray-700'}>{t.usualSizeLabel}</span>
                         <input value={manualSize} onChange={(event) => setManualSize(event.target.value)} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-gray-900" />

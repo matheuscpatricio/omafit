@@ -6,6 +6,7 @@ export { headers } from "../security-headers.js";
  */
 import { authenticate } from "../shopify.server";
 import { ensureShopHasActiveBilling } from "../billing-access.server";
+import { storefrontCache } from "../storefront-cache.server.js";
 import {
   getSupabaseConfig,
   isSupabaseConfigured,
@@ -181,6 +182,7 @@ export const action = async ({ request }) => {
     await deleteOrphans(shopDomain, new Set(toSave.map(measurementKey)));
 
     const charts = await listCharts(shopDomain);
+    storefrontCache.invalidateShop(session.shop);
     return Response.json({ ok: true, charts });
   } catch (err) {
 const __authResponse = err instanceof Response

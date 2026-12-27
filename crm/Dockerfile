@@ -12,7 +12,7 @@ COPY . .
 RUN if [ -f web/package.json ]; then \
       cd web && (npm ci || npm install) && npm run build; \
     else \
-      echo "crm/web not present; serving API only"; \
+      mkdir -p /app/web/dist && echo "crm/web not present; serving API only"; \
     fi
 
 FROM node:22-alpine AS runner
@@ -23,6 +23,6 @@ ENV CRM_WEB_DIST=/app/web/dist
 COPY package*.json ./
 RUN npm ci --omit=dev
 COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/web ./web
+COPY --from=builder /app/web/dist ./web/dist
 EXPOSE 3000
 CMD ["node", "dist/server/src/index.js"]

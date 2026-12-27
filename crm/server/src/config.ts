@@ -30,7 +30,7 @@ export function loadConfig(): CrmConfig {
     supabaseServiceRoleKey: env("SUPABASE_SERVICE_ROLE_KEY"),
     supabaseAnonKey: env("SUPABASE_ANON_KEY"),
     mcpApiKey: env("CRM_MCP_API_KEY"),
-    tokenEncryptionKey: env("CRM_TOKEN_ENCRYPTION_KEY"),
+    tokenEncryptionKey: env("CRM_TOKEN_ENCRYPTION_KEY") ?? env("OMAFIT_PII_ENCRYPTION_KEY"),
     googleClientId: env("GOOGLE_CLIENT_ID") ?? env("GOOGLE_CALENDAR_CLIENT_ID"),
     googleClientSecret: env("GOOGLE_CLIENT_SECRET") ?? env("GOOGLE_CALENDAR_CLIENT_SECRET"),
     googleRedirectUri: env("GOOGLE_CALENDAR_REDIRECT_URI") ?? "https://crm.omafit.co/api/calendar/google/callback",

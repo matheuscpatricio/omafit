@@ -48,6 +48,13 @@ const TARGETS: Record<TargetProgress["key"], TargetProgress["targets"]> = {
   d90: { mapped: 1500, qualified: 450, pilots: [70, 80], paying_customers: [35, 40] },
 };
 
+/** Explicit D30/D60/D90 funnel targets (Slide 9), exposed as top-level `targets` in GET /api/analytics. */
+export const SLIDE9_TARGETS = {
+  d30: { mapped: 400, qualified: 120, demos: 60, pilots: 30, paying: 3 },
+  d60: { mapped: 950, qualified: 285, demos: 140, pilots: 70, paying: 15 },
+  d90: { mapped: 1500, qualified: 450, demos: 225, pilots: 110, paying: 40 },
+} as const;
+
 const RANK: Record<DealStage, number> = {
   mapped: 0, qualified: 1, diagnosis_roi: 2, meeting_booked: 3, pilot: 4, negotiation: 5, won: 6, lost: -1,
 };

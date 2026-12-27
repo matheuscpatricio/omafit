@@ -6,7 +6,10 @@ import type { CrmConfig } from "./config.js";
 import { badRequest, CrmError, notFound } from "./errors.js";
 import { handleMcpHttp } from "./mcp/handler.js";
 import type { CrmService } from "./service.js";
+import { SLIDE9_TARGETS } from "./domain/analytics.js";
 import { DEAL_STAGES, type CrmUser, type DealStage } from "./types.js";
+
+const ANALYTICS_PERIODS = ["7d", "30d", "60d", "90d", "all"] as const;
 
 export interface AppDeps {
   service: CrmService;
@@ -250,12 +253,27 @@ async function routeApi(
       const patch: Record<string, unknown> = {};
       if ("estimatedMrrBrl" in b) patch.estimated_mrr_brl = num(b.estimatedMrrBrl) ?? null;
       if ("preliminaryDiagnosis" in b) patch.preliminary_diagnosis = str(b.preliminaryDiagnosis);
-      if ("lossReason" in b) patch.loss_reason = str(b.lossReason);
-      if ("qualifiedBy" in b) patch.qualified_by = str(b.qualifiedBy);
+      const hasLoss = "lossReason" in b || "loss_reason" in b;
+      const hasQualified = "qualifiedBy" in b || "qualified_by" in b;
+      const lossReason = "lossReason" in b ? str(b.lossReason) : str(b.loss_reason);
+      const qualifiedBy = "qualifiedBy" in b ? str(b.qualifiedBy) : str(b.qualified_by);
+      const changesStage = "stage" in b;
+      // Stage-related fields go through changeStage when a stage is supplied, so history is written consistently.
+      if (!changesStage && hasLoss) patch.loss_reason = lossReason;
+      if (!changesStage && hasQualified) patch.qualified_by = qualifiedBy;
       if ("meetingScheduledAt" in b) patch.meeting_scheduled_at = str(b.meetingScheduledAt);
       if (user.role === "admin" && "ownerUserId" in b) patch.owner_user_id = str(b.ownerUserId);
-      if ("stage" in b) throw badRequest("Use POST /api/deals/:id/stage to change stage");
-      return { status: 200, body: { deal: await repo.updateDeal(deal.id, patch, { type: "human", userId: user.id }) } };
+      const actor = { type: "human" as const, userId: user.id };
+      let updated = Object.keys(patch).length > 0 ? await repo.updateDeal(deal.id, patch, actor) : deal;
+      if (changesStage) {
+        const stage = str(b.stage) as DealStage | null;
+        if (!stage) throw badRequest("stage is required");
+        updated = await service.changeStage(updated, stage, actor, {
+          lossReason: hasLoss ? lossReason : undefined, qualifiedBy: (qualifiedBy ?? undefined) as never,
+        });
+        return { status: 200, body: { deal: updated, history: await repo.listStageHistory([deal.id]) } };
+      }
+      return { status: 200, body: { deal: updated } };
     }
     const action = seg[3];
     if (seg.length === 4 && action === "stage" && method === "POST") {
@@ -354,10 +372,31 @@ async function routeApi(
   // ---- analytics (admin only)
   if (pathname === "/api/analytics" && method === "GET") {
     requireAdmin(user);
+    let from = q.get("from");
+    const period = q.get("period");
+    if (period && !(ANALYTICS_PERIODS as readonly string[]).includes(period)) {
+      throw badRequest(`period must be one of ${ANALYTICS_PERIODS.join(", ")}`);
+    }
+    if (!from && period && period !== "all") {
+      const days = Number(period.slice(0, -1));
+      from = new Date(service.now().getTime() - days * 86_400_000).toISOString();
+    }
     const r = await service.analytics({
-      from: q.get("from"), to: q.get("to"), channel: q.get("channel"), region: q.get("region"), ownerUserId: q.get("ownerUserId"),
+      from, to: q.get("to"), channel: q.get("channel"), region: q.get("region"),
+      ownerUserId: q.get("ownerUserId") ?? q.get("owner_id"),
     });
-    return { status: 200, body: r };
+    // Michael's locked contract keys alongside the existing camelCase keys.
+    return {
+      status: 200,
+      body: {
+        ...r,
+        period: period ?? null,
+        overview: r.overall,
+        by_region: r.byRegion,
+        by_representative: r.byRepresentative,
+        targets: SLIDE9_TARGETS,
+      },
+    };
   }
 
   // ---- team (admin only)
@@ -405,9 +444,9 @@ async function routeApi(
     if (pathname === "/api/calendar/google/status" && method === "GET") {
       return { status: 200, body: await service.calendarStatus(user.id) };
     }
-    if (pathname === "/api/calendar/google/slots" && method === "GET") {
+    if ((pathname === "/api/calendar/google/slots" || pathname === "/api/calendar/slots") && method === "GET") {
       let ownerId = user.id;
-      const requested = q.get("ownerUserId");
+      const requested = q.get("ownerUserId") ?? q.get("owner_id");
       if (requested && requested !== user.id) {
         if (user.role !== "admin") throw new CrmError(403, "FORBIDDEN", "Only admins can view another user's slots");
         ownerId = requested;
@@ -415,11 +454,15 @@ async function routeApi(
       const limit = num(q.get("limit")) ?? 20;
       return { status: 200, body: await service.availableSlots(ownerId, q.get("from"), q.get("to"), limit) };
     }
-    if (pathname === "/api/calendar/business-hours" && method === "PATCH") {
+    if ((pathname === "/api/calendar/business-hours" || pathname === "/api/calendar/working-hours") && method === "PATCH") {
       const b = await body();
+      const nested = b.workingHours ?? b.working_hours ?? b.businessHours ?? b.business_hours;
+      const src = nested && typeof nested === "object" && !Array.isArray(nested) ? obj(nested) : b;
       const input: Record<string, unknown> = {};
-      for (const k of ["timezone", "days", "start", "end", "slotMinutes"]) if (k in b) input[k] = b[k];
-      return { status: 200, body: { businessHours: await service.updateBusinessHours(user, input) } };
+      for (const k of ["timezone", "days", "start", "end", "slotMinutes"]) if (k in src) input[k] = src[k];
+      if ("slot_minutes" in src && !("slotMinutes" in input)) input.slotMinutes = src.slot_minutes;
+      const hours = await service.updateBusinessHours(user, input);
+      return { status: 200, body: { businessHours: hours, workingHours: hours } };
     }
     if (pathname === "/api/calendar/google" && method === "DELETE") {
       return { status: 200, body: await service.disconnectCalendar(user) };

@@ -26,10 +26,20 @@ Deno.serve(async (req: Request) => {
     const url = new URL(req.url);
     const pathParts = url.pathname.split('/');
     const predictionId = pathParts[pathParts.length - 1];
+    const publicId = String(url.searchParams.get('public_id') || '').trim();
 
     if (!predictionId) {
       return new Response(JSON.stringify({
         error: 'Missing prediction ID'
+      }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      });
+    }
+
+    if (!publicId) {
+      return new Response(JSON.stringify({
+        error: 'public_id is required'
       }), {
         status: 400,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
@@ -48,7 +58,7 @@ Deno.serve(async (req: Request) => {
     console.log('📡 Fetching session from database...');
     const { data: sessionData, error: sessionError } = await supabase
       .from('tryon_sessions')
-      .select('id, product_id, fashn_status, result_image')
+      .select('id, product_id, fashn_status, result_image, public_id')
       .eq('fashn_prediction_id', predictionId)
       .maybeSingle();
 
@@ -71,6 +81,15 @@ Deno.serve(async (req: Request) => {
 
     if (!sessionData) {
       console.error('❌ Session not found for prediction:', predictionId);
+      return new Response(JSON.stringify({
+        error: 'Session not found'
+      }), {
+        status: 404,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      });
+    }
+
+    if (String(sessionData.public_id || '') !== publicId) {
       return new Response(JSON.stringify({
         error: 'Session not found'
       }), {

@@ -3271,7 +3271,7 @@ const handleSubmit = async (
 
       try {
         const statusResponse = await fetch(
-          getSupabaseFunctionUrl('tryon-status', predictionId),
+          `${getSupabaseFunctionUrl('tryon-status', predictionId)}?public_id=${encodeURIComponent(String(publicIdRef.current || publicId || '').trim())}`,
           {
             headers: getSupabaseFunctionHeaders(),
           }

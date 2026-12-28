@@ -34,6 +34,24 @@ Deno.serve(async (req: Request) => {
       if (!/^tryon-(models|garments)\/[A-Za-z0-9._-]+$/.test(body.path)) {
         throw new Error('Invalid path');
       }
+      const signPublicId = String(body?.public_id || '').trim();
+      if (!signPublicId) {
+        return new Response(JSON.stringify({ error: 'public_id is required' }), {
+          status: 400,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      const { data: signWidget, error: signWidgetError } = await supabaseClient
+        .from('widget_keys')
+        .select('id, status')
+        .eq('public_id', signPublicId)
+        .maybeSingle();
+      if (signWidgetError || !signWidget || signWidget.status !== 'active') {
+        return new Response(JSON.stringify({ error: 'Invalid widget' }), {
+          status: 403,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
       if (body.path.startsWith('tryon-models/')) {
         const { data: attached, error: attachedError } = await supabaseClient
           .from('tryon_sessions')

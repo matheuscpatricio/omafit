@@ -8,6 +8,18 @@ assert.equal(isAllowedTryOnImageUrl('https://cdn.shopifycdn.com/s/files/1/photo.
 assert.equal(isAllowedTryOnImageUrl('https://abc.supabase.co/storage/v1/object/sign/tryon-images/a.jpg'), true);
 assert.equal(isAllowedTryOnImageUrl('https://loja.vtexassets.com/arquivos/ids/123.jpg'), true);
 assert.equal(isAllowedTryOnImageUrl('https://omafit.co/img.png'), true);
+assert.equal(
+  isAllowedTryOnImageUrl('https://dcdn-us.mitiendanube.com/stores/006/994/912/products/s7-1349795_alternate10-c27d4f2f4844f67ecc17742912173638-1024-1024.webp'),
+  true
+);
+assert.equal(
+  isAllowedTryOnImageUrl('https://dcdn-us.mitiendanube.com/stores/006/994/912/products/s7-1349795_alternate10-c27d4f2f4844f67ecc17742912173638-640-0.webp'),
+  true
+);
+assert.equal(isAllowedTryOnImageUrl('https://acdn-us.mitiendanube.com/stores/1/item.webp'), true);
+assert.equal(isAllowedTryOnImageUrl('https://cdn.tiendanube.com/stores/1/item.jpg'), true);
+assert.equal(isAllowedTryOnImageUrl('https://arrascaneta.lojavirtualnuvem.com.br/media/item.webp'), true);
+assert.equal(isAllowedTryOnImageUrl('https://cdn.nuvemshop.com.br/stores/1/item.webp'), true);
 
 // Blocked hosts / schemes / credentials
 assert.equal(isAllowedTryOnImageUrl('http://cdn.shopify.com/s/files/1/photo.jpg'), false);
@@ -15,6 +27,9 @@ assert.equal(isAllowedTryOnImageUrl('https://169.254.169.254/latest/meta-data/')
 assert.equal(isAllowedTryOnImageUrl('https://localhost/secret.png'), false);
 assert.equal(isAllowedTryOnImageUrl('https://user:pass@cdn.shopify.com/a.jpg'), false);
 assert.equal(isAllowedTryOnImageUrl('https://evil.example/a.jpg'), false);
+assert.equal(isAllowedTryOnImageUrl('http://dcdn-us.mitiendanube.com/stores/006/994/912/products/a.webp'), false);
+assert.equal(isAllowedTryOnImageUrl('https://mitiendanube.com.evil.example/a.webp'), false);
+assert.equal(isAllowedTryOnImageUrl('https://user:pass@dcdn-us.mitiendanube.com/a.webp'), false);
 assert.equal(isAllowedTryOnImageUrl('not-a-url'), false);
 
 // Verify Edge Functions wire allowlist and widget binding

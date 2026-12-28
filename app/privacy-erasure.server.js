@@ -3,6 +3,8 @@
  * Falha explícita para o webhook da Shopify poder reenviar.
  */
 
+import { hashContactValue } from "./reengagement-crypto.server.js";
+
 const SHOP_TABLES = [
   "widget_email_leads",
   "shop_klaviyo_connections",
@@ -17,6 +19,14 @@ const SHOP_TABLES = [
   "widget_configurations",
   "widget_keys",
   "shopify_shops",
+  "reengagement_sends",
+  "reengagement_unsubscribes",
+  "abandoned_tryons",
+  "reengagement_settings",
+  "shopper_sessions",
+  "shopper_consents",
+  "shopper_devices",
+  "shopper_shop_profiles",
 ];
 
 const STORAGE_BUCKETS = ["self-hosted-results", "tryon-images", "ar-eyewear-glb", "privacy-exports"];
@@ -145,7 +155,74 @@ export async function deleteCustomerData(shopDomain, customer = {}) {
       ),
     );
   }
+
+  const shopperIds = await findShopperIds({ email, phone, shop });
+  for (const shopperId of shopperIds) {
+    const shopperFilter = `shopper_id=eq.${encodeURIComponent(shopperId)}`;
+    deleted.push(await deleteWhere("shopper_sessions", `${shopFilter}&${shopperFilter}`));
+    deleted.push(await deleteWhere("shopper_devices", `${shopFilter}&${shopperFilter}`));
+    deleted.push(await deleteWhere("shopper_consents", `${shopFilter}&${shopperFilter}`));
+    deleted.push(await deleteWhere("shopper_shop_profiles", `${shopFilter}&${shopperFilter}`));
+    deleted.push(await deleteWhere("abandoned_tryons", `${shopFilter}&${shopperFilter}`));
+    deleted.push(await deleteWhere("reengagement_sends", `${shopFilter}&${shopperFilter}`));
+    deleted.push(await deleteWhere("reengagement_unsubscribes", `${shopFilter}&${shopperFilter}`));
+  }
+  if (email) {
+    deleted.push(
+      await deleteWhere(
+        "shopper_shop_profiles",
+        `${shopFilter}&email=eq.${encodeURIComponent(email)}`,
+      ),
+    );
+    const emailHash = hashContactValue(email);
+    if (emailHash) {
+      deleted.push(
+        await deleteWhere(
+          "abandoned_tryons",
+          `${shopFilter}&contact_email_hash=eq.${encodeURIComponent(emailHash)}`,
+        ),
+      );
+    }
+  }
+  if (phone) {
+    const phoneHash = hashContactValue(phone);
+    if (phoneHash) {
+      deleted.push(
+        await deleteWhere(
+          "abandoned_tryons",
+          `${shopFilter}&contact_phone_hash=eq.${encodeURIComponent(phoneHash)}`,
+        ),
+      );
+    }
+  }
   return { shop, deleted };
+}
+
+async function findShopperIds({ email, phone, shop }) {
+  const ids = new Set();
+  if (email) {
+    const shoppers = await rest(
+      `/rest/v1/shoppers?email=eq.${encodeURIComponent(email)}&select=id`,
+    );
+    for (const row of shoppers.rows || []) {
+      if (row?.id) ids.add(String(row.id));
+    }
+    const profiles = await rest(
+      `/rest/v1/shopper_shop_profiles?shop_domain=eq.${encodeURIComponent(shop)}&email=eq.${encodeURIComponent(email)}&select=shopper_id`,
+    );
+    for (const row of profiles.rows || []) {
+      if (row?.shopper_id) ids.add(String(row.shopper_id));
+    }
+  }
+  if (phone) {
+    const profiles = await rest(
+      `/rest/v1/shopper_shop_profiles?shop_domain=eq.${encodeURIComponent(shop)}&phone_e164=eq.${encodeURIComponent(phone)}&select=shopper_id`,
+    );
+    for (const row of profiles.rows || []) {
+      if (row?.shopper_id) ids.add(String(row.shopper_id));
+    }
+  }
+  return [...ids];
 }
 
 export async function exportCustomerData(shopDomain, customer = {}, requestId = "") {
@@ -165,6 +242,16 @@ export async function exportCustomerData(shopDomain, customer = {}, requestId = 
         `/rest/v1/session_analytics?${shopFilter}&customer_id=eq.${encodeURIComponent(customerId)}&select=id,created_at,recommended_size,gender`,
       )
     : { rows: [] };
+  const profiles = email
+    ? await rest(
+        `/rest/v1/shopper_shop_profiles?${shopFilter}&email=eq.${encodeURIComponent(email)}&select=email,phone_e164,updated_at`,
+      )
+    : { rows: [] };
+  const abandoned = email
+    ? await rest(
+        `/rest/v1/abandoned_tryons?${shopFilter}&contact_email_hash=eq.${encodeURIComponent(hashContactValue(email))}&select=email_masked,phone_masked,product_handle,status,tryon_at`,
+      )
+    : { rows: [] };
 
   const payload = {
     shop_domain: shop,
@@ -177,6 +264,8 @@ export async function exportCustomerData(shopDomain, customer = {}, requestId = 
     },
     widget_email_leads: leads.rows || [],
     session_analytics: sessions.missing ? [] : sessions.rows || [],
+    shopper_shop_profiles: profiles.missing ? [] : profiles.rows || [],
+    abandoned_tryons: abandoned.missing ? [] : abandoned.rows || [],
   };
 
   const id = String(requestId || Date.now()).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 80) || "request";
@@ -188,6 +277,8 @@ export async function exportCustomerData(shopDomain, customer = {}, requestId = 
     counts: {
       leads: payload.widget_email_leads.length,
       sessions: payload.session_analytics.length,
+      profiles: payload.shopper_shop_profiles.length,
+      abandoned: payload.abandoned_tryons.length,
     },
   };
 }

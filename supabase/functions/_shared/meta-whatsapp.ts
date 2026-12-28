@@ -147,7 +147,7 @@ export function buildDefaultRecoveryTemplateDefinition(options?: {
     components: [
       {
         type: "BODY",
-        text: "Oi! Você experimentou {{1}} no provador virtual e seu tamanho recomendado foi {{2}}. {{3}}",
+        text: "Oi! Você experimentou {{1}} no provador virtual e seu tamanho recomendado foi {{2}}. {{3}} Toque no botão abaixo para ver sua peça.",
         example: {
           body_text: [[
             "Camiseta Básica Algodão",
@@ -338,4 +338,120 @@ export async function verifyWebhookSignature(
     diff |= computed.charCodeAt(i) ^ received.charCodeAt(i);
   }
   return diff === 0;
+}
+
+export interface PhoneNumberRegistrationStatus {
+  status: string | null;
+  platform_type: string | null;
+  code_verification_status: string | null;
+}
+
+export interface RegisterPhoneNumberResult {
+  registered: boolean;
+  alreadyRegistered: boolean;
+}
+
+const DEFAULT_REGISTER_PIN = "123456";
+
+/** Resolve o PIN de verificação em duas etapas (6 dígitos) usado no /register. */
+export function resolveRegisterPin(pin?: string): string {
+  const candidate = String(pin ?? "").trim() ||
+    String(Deno.env.get("META_WHATSAPP_REGISTER_PIN") ?? "").trim() ||
+    DEFAULT_REGISTER_PIN;
+  if (!/^\d{6}$/.test(candidate)) {
+    throw new MetaWhatsappError(
+      "WhatsApp registration PIN must be exactly 6 digits",
+      "invalid_register_pin",
+      400,
+      false,
+    );
+  }
+  return candidate;
+}
+
+function isCloudApiConnected(meta: PhoneNumberRegistrationStatus | null): boolean {
+  return Boolean(
+    meta &&
+      String(meta.status || "").toUpperCase() === "CONNECTED" &&
+      String(meta.platform_type || "").toUpperCase() === "CLOUD_API",
+  );
+}
+
+/** Lê metadados seguros de registro do número (nunca retorna token). */
+export async function getPhoneNumberRegistrationStatus(
+  phoneNumberId: string,
+  accessToken: string,
+  version = DEFAULT_GRAPH_VERSION,
+): Promise<PhoneNumberRegistrationStatus> {
+  const qs = new URLSearchParams({ fields: "status,platform_type,code_verification_status" });
+  const res = await fetch(
+    `${graphBase(version)}/${encodeURIComponent(phoneNumberId)}?${qs.toString()}`,
+    { headers: { Authorization: `Bearer ${accessToken}` } },
+  );
+  const json = await parseJson(res);
+  if (!res.ok) throw mapGraphError(json, res.status);
+  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  return {
+    status: str(json.status),
+    platform_type: str(json.platform_type),
+    code_verification_status: str(json.code_verification_status),
+  };
+}
+
+/**
+ * Registra o número de telefone na Cloud API (POST /{phone_number_id}/register).
+ * Idempotente: se o número já estiver CONNECTED na CLOUD_API, não chama /register
+ * (o endpoint tem limite de 10 chamadas por número em 72h).
+ */
+export async function registerPhoneNumber(
+  phoneNumberId: string,
+  accessToken: string,
+  pin?: string,
+  version = DEFAULT_GRAPH_VERSION,
+): Promise<RegisterPhoneNumberResult> {
+  const id = String(phoneNumberId || "").trim();
+  if (!id) {
+    throw new MetaWhatsappError("phone_number_id is required to register", "phone_number_id_missing", 400, false);
+  }
+
+  try {
+    const before = await getPhoneNumberRegistrationStatus(id, accessToken, version);
+    if (isCloudApiConnected(before)) {
+      return { registered: true, alreadyRegistered: true };
+    }
+  } catch {
+    // Status indisponível: segue para o /register.
+  }
+
+  const resolvedPin = resolveRegisterPin(pin);
+  const res = await fetch(`${graphBase(version)}/${encodeURIComponent(id)}/register`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ messaging_product: "whatsapp", pin: resolvedPin }),
+  });
+  const json = await parseJson(res);
+  if (res.ok) {
+    return { registered: true, alreadyRegistered: false };
+  }
+
+  const err = mapGraphError(json, res.status);
+  const graphErr = json.error as { message?: string; error_user_msg?: string } | undefined;
+  const text = `${graphErr?.message ?? ""} ${graphErr?.error_user_msg ?? ""}`;
+  if (/already\s+(been\s+)?registered/i.test(text)) {
+    return { registered: true, alreadyRegistered: true };
+  }
+
+  // PIN incorreto ou outra falha: se o número já está registrado, trata como sucesso idempotente.
+  try {
+    const after = await getPhoneNumberRegistrationStatus(id, accessToken, version);
+    if (isCloudApiConnected(after)) {
+      return { registered: true, alreadyRegistered: true };
+    }
+  } catch {
+    // mantém o erro original
+  }
+  throw err;
 }

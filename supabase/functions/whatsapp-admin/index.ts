@@ -8,6 +8,8 @@ import {
   createMessageTemplate,
   exchangeEmbeddedSignupCode,
   listTemplates,
+  getPhoneNumberRegistrationStatus,
+  registerPhoneNumber,
   resolveEmbeddedSignupIds,
   subscribeWabaToApp,
 } from "../_shared/meta-whatsapp.ts";
@@ -131,6 +133,26 @@ function storeScope(supabase: ReturnType<typeof createClient>, store: { store_pl
     .eq("store_key", store.store_key);
 }
 
+
+/**
+ * Registra o número na Cloud API sem bloquear o fluxo de conexão.
+ * Mesmo padrão de subscribeWabaToApp: falhas são registradas em log e não derrubam a conexão.
+ */
+async function tryRegisterPhoneNumber(
+  phoneNumberId: string | null | undefined,
+  accessToken: string | null | undefined,
+  context: string,
+): Promise<{ registered: boolean; alreadyRegistered: boolean } | null> {
+  if (!phoneNumberId || !accessToken) return null;
+  try {
+    return await registerPhoneNumber(phoneNumberId, accessToken);
+  } catch (registerErr) {
+    const message = registerErr instanceof Error ? registerErr.message : String(registerErr);
+    console.warn(`[whatsapp-admin] ${context} phone register failed`, message);
+    return { registered: false, alreadyRegistered: false };
+  }
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
 
@@ -218,6 +240,12 @@ Deno.serve(async (req: Request) => {
         await subscribeWabaToApp(resolved.wabaId, exchanged.accessToken);
       }
 
+      const registration = await tryRegisterPhoneNumber(
+        resolved.phoneNumberId,
+        exchanged.accessToken,
+        "embedded-signup",
+      );
+
       const encryptedToken = await encryptAccessToken(exchanged.accessToken);
       const now = new Date().toISOString();
       const { data, error } = await supabase
@@ -254,6 +282,7 @@ Deno.serve(async (req: Request) => {
         ok: true,
         ...buildConnectionPayload(data as Record<string, unknown>, tplInfo.templateStatus),
         connection: data,
+        phoneRegistered: registration?.registered ?? false,
       });
     }
 
@@ -282,6 +311,7 @@ Deno.serve(async (req: Request) => {
           console.warn("[whatsapp-admin] connect auto-resolve skipped", resolveErr);
         }
       }
+      const registration = await tryRegisterPhoneNumber(phoneNumberId, accessTokenPlain, "connect");
       const now = new Date().toISOString();
       const { data, error } = await supabase
         .from("shop_whatsapp_connections")
@@ -310,7 +340,71 @@ Deno.serve(async (req: Request) => {
         },
         { onConflict: "store_platform,store_key" },
       );
-      return json({ connection: data });
+      return json({ connection: data, phoneRegistered: registration?.registered ?? false });
+    }
+
+    if (req.method === "POST" && segments[0] === "register-phone" && segments.length === 1) {
+      const { data: conn } = await storeScope(supabase, store).maybeSingle();
+      const connDecrypted = await decryptWhatsappConnectionRow(conn);
+      const phoneNumberId = connDecrypted?.phone_number_id ? String(connDecrypted.phone_number_id).trim() : "";
+      const accessToken = connDecrypted?.access_token ? String(connDecrypted.access_token).trim() : "";
+      if (!phoneNumberId || !accessToken) {
+        return json(
+          {
+            error: "WhatsApp Business não conectado. Conecte sua conta ou preencha as credenciais manuais.",
+            code: "waba_not_connected",
+          },
+          400,
+        );
+      }
+
+      let registered = false;
+      let alreadyRegistered = false;
+      let registerError: { error: string; code: string | null } | null = null;
+      try {
+        const result = await registerPhoneNumber(phoneNumberId, accessToken);
+        registered = result.registered;
+        alreadyRegistered = result.alreadyRegistered;
+      } catch (err) {
+        const rawCode = err && typeof err === "object" && "code" in err ? (err as { code?: unknown }).code : null;
+        registerError = {
+          error: err instanceof Error ? err.message : "Phone registration failed",
+          code: rawCode != null ? String(rawCode) : null,
+        };
+      }
+
+      let meta: { status: string | null; platform_type: string | null; code_verification_status: string | null } = {
+        status: null,
+        platform_type: null,
+        code_verification_status: null,
+      };
+      try {
+        meta = await getPhoneNumberRegistrationStatus(phoneNumberId, accessToken);
+      } catch (statusErr) {
+        console.warn(
+          "[whatsapp-admin] register-phone status lookup failed",
+          statusErr instanceof Error ? statusErr.message : String(statusErr),
+        );
+      }
+
+      const connected =
+        String(meta.status || "").toUpperCase() === "CONNECTED" &&
+        String(meta.platform_type || "").toUpperCase() === "CLOUD_API";
+      if (connected) registered = true;
+
+      const failed = Boolean(registerError) && !connected;
+      return json(
+        {
+          ok: !failed && registered,
+          registered,
+          alreadyRegistered,
+          status: meta.status,
+          platform_type: meta.platform_type,
+          code_verification_status: meta.code_verification_status,
+          ...(failed && registerError ? registerError : {}),
+        },
+        failed ? 502 : 200,
+      );
     }
 
     if (req.method === "GET" && segments[0] === "templates") {

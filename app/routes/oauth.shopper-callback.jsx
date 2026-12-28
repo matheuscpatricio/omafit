@@ -1,4 +1,9 @@
 import crypto from "node:crypto";
+import {
+  normalizeShopperOrigin,
+  originMatchesShopDomain,
+  verifyShopperOpenerOrigin,
+} from "../shopper-opener-origin.server.js";
 
 const SUPABASE_URL = (
   process.env.VITE_SUPABASE_URL ||
@@ -6,21 +11,16 @@ const SUPABASE_URL = (
   "https://lhkgnirolvbmomeduoaj.supabase.co"
 ).replace(/\/+$/, "");
 
-function parseValidOrigin(raw) {
-  if (typeof raw !== "string" || !raw.trim()) return null;
-  try {
-    const u = new URL(raw.trim());
-    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
-    if (u.origin === "null") return null;
-    return u.origin;
-  } catch {
-    return null;
-  }
+function openerAllowed({ origin, shopDomain, nonce, signature }) {
+  if (verifyShopperOpenerOrigin({ shopDomain, origin, nonce, signature })) return true;
+  // Sem App Proxy (vitrine cujo host já é o domínio cadastrado), o host precisa coincidir.
+  return !signature && originMatchesShopDomain(origin, shopDomain);
 }
 
 export const loader = async ({ request }) => {
   const url = new URL(request.url);
-  const openerOrigin = parseValidOrigin(url.searchParams.get("opener_origin"));
+  const openerOrigin = normalizeShopperOrigin(url.searchParams.get("opener_origin") || "");
+  const openerSignature = String(url.searchParams.get("opener_sig") || "").trim();
   const oauthNonce = String(url.searchParams.get("oauth_nonce") || "").trim();
   const publicId = String(url.searchParams.get("public_id") || "").trim();
   const shopDomain = String(url.searchParams.get("shop_domain") || "").trim();
@@ -28,7 +28,6 @@ export const loader = async ({ request }) => {
   const platform = String(url.searchParams.get("platform") || "shopify").trim();
   const locale = String(url.searchParams.get("locale") || "pt-BR").trim();
   const tryonSessionId = String(url.searchParams.get("tryon_session_id") || "").trim();
-  const agentic = url.searchParams.get("agentic") === "1";
 
   const cspNonce = crypto.randomBytes(16).toString("base64");
   const supabaseOrigin = new URL(SUPABASE_URL).origin;
@@ -43,7 +42,14 @@ export const loader = async ({ request }) => {
     "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${cspNonce}'; style-src 'unsafe-inline'; connect-src ${supabaseOrigin}; frame-ancestors 'none'; base-uri 'none'`,
   };
 
-  if (!openerOrigin || !oauthNonce || oauthNonce.length < 16 || !publicId || !shopDomain || !deviceId) {
+  const allowed = openerAllowed({
+    origin: openerOrigin,
+    shopDomain,
+    nonce: oauthNonce,
+    signature: openerSignature,
+  });
+
+  if (!allowed || !openerOrigin || !oauthNonce || oauthNonce.length < 16 || !publicId || !shopDomain || !deviceId) {
     return new Response(
       `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Omafit</title></head><body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;color:#111827"><p>Sessão de login inválida. Feche esta janela e tente novamente.</p></body></html>`,
       { status: 400, headers: baseHeaders }
@@ -60,7 +66,6 @@ export const loader = async ({ request }) => {
     platform,
     locale,
     tryonSessionId,
-    agentic,
   }).replace(/</g, "\\u003c");
 
   const html = `<!doctype html>
@@ -101,9 +106,6 @@ export const loader = async ({ request }) => {
         const consents = [
           { scope: 'account_profile_storage', status: 'granted', consent_version: 'v1', platform: cfg.platform, source: 'widget' }
         ];
-        if (cfg.agentic) {
-          consents.push({ scope: 'agentic_measurements_share', status: 'granted', consent_version: 'v1', platform: cfg.platform, source: 'widget' });
-        }
 
         const resp = await fetch(cfg.supabaseUrl + '/functions/v1/shopper-account', {
           method: 'POST',

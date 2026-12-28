@@ -3,6 +3,7 @@ import {
   getSupabaseFunctionUrl,
   getSupabaseProjectUrl,
 } from './supabaseFunctions';
+import { getOmafitCatalogRuntimeConfig } from './omafitEnv';
 
 export const SHOPPER_SESSION_STORAGE_KEY = 'omafit_shopper_session_token_v1';
 export const SHOPPER_ACCOUNT_TIMEOUT_MS = 10_000;
@@ -187,7 +188,8 @@ export function writeOpaqueShopperToken(token: string): boolean {
   }
   try {
     if (typeof window !== 'undefined' && window.parent && window.parent !== window) {
-      window.parent.postMessage({ type: 'omafit-shopper-session-sync', token: clean }, '*');
+      const target = resolveShopperOpenerOrigin();
+      if (target) window.parent.postMessage({ type: 'omafit-shopper-session-sync', token: clean }, target);
     }
   } catch {
     // Ignore cross-origin postMessage restrictions
@@ -205,7 +207,8 @@ export function clearOpaqueShopperToken(): void {
   }
   try {
     if (typeof window !== 'undefined' && window.parent && window.parent !== window) {
-      window.parent.postMessage({ type: 'omafit-shopper-session-sync', token: null }, '*');
+      const target = resolveShopperOpenerOrigin();
+      if (target) window.parent.postMessage({ type: 'omafit-shopper-session-sync', token: null }, target);
     }
   } catch {
     // Ignore
@@ -316,6 +319,21 @@ export function resolveShopperOpenerOrigin(shopDomain?: string | null): string {
   return "";
 }
 
+export async function requestShopperOpenerSignature(origin: string, nonce: string): Promise<string | null> {
+  const cfg = getOmafitCatalogRuntimeConfig();
+  if (!cfg.baseUrl || !origin || !nonce) return null;
+  try {
+    const url = `${cfg.baseUrl}/api/widget/shopper-opener-origin?origin=${encodeURIComponent(origin)}&nonce=${encodeURIComponent(nonce)}`;
+    const res = await fetch(url, { method: 'GET', credentials: 'omit' });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    const signature = typeof data?.signature === 'string' ? data.signature.trim() : '';
+    return signature || null;
+  } catch {
+    return null;
+  }
+}
+
 export function generateOAuthNonce(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
@@ -334,6 +352,7 @@ export function buildShopperOAuthPopupUrl(params: {
   tryonSessionId?: string | null;
   openerOrigin?: string;
   oauthNonce?: string;
+  openerSignature?: string | null;
   phoneE164?: string | null;
 }): string {
   const supabaseUrl = getSupabaseProjectUrl().replace(/\/$/, '');
@@ -347,7 +366,7 @@ export function buildShopperOAuthPopupUrl(params: {
   if (params.tryonSessionId) callback.searchParams.set('tryon_session_id', params.tryonSessionId);
   if (params.openerOrigin) callback.searchParams.set('opener_origin', params.openerOrigin);
   if (params.oauthNonce) callback.searchParams.set('oauth_nonce', params.oauthNonce);
-  if (params.phoneE164) callback.searchParams.set('phone_e164', params.phoneE164);
+  if (params.openerSignature) callback.searchParams.set('opener_sig', params.openerSignature);
 
   const authUrl = new URL(`${supabaseUrl}/auth/v1/authorize`);
   authUrl.searchParams.set('provider', params.provider);
@@ -858,6 +877,8 @@ async function attemptGoogleFedCmViaBridge(params: {
 
   const { rawNonce, hashedNonce } = await generateGoogleIdTokenNonce();
   const requestId = generateOAuthNonce();
+  const parentOrigin = resolveShopperOpenerOrigin(params.shopDomain);
+  const openerSignature = parentOrigin ? await requestShopperOpenerSignature(parentOrigin, requestId) : null;
   let settled = false;
 
   const cleanup = () => {
@@ -932,6 +953,9 @@ async function attemptGoogleFedCmViaBridge(params: {
         type: "omafit-google-fedcm-start",
         requestId,
         clientId: params.clientId,
+        shopDomain: params.shopDomain,
+        openerNonce: requestId,
+        ...(openerSignature ? { openerSignature } : {}),
         ...(hashedNonce ? { hashedNonce } : {}),
       },
       bridgeOrigin,

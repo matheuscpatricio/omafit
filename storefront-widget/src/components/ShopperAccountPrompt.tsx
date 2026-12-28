@@ -17,6 +17,7 @@ import {
   normalizeShopperPhoneToE164,
   shouldPromptWhatsappAfterSocialLogin,
   updateShopperPhoneAsync,
+  requestShopperOpenerSignature,
   resolveShopperOpenerOrigin,
   saveShopperEmailAsync,
   writeOpaqueShopperToken,
@@ -374,12 +375,14 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
     );
   }
 
-  const handleOAuthPopup = (provider: 'google' | 'apple') => {
+  const handleOAuthPopup = async (provider: 'google' | 'apple') => {
     setErrorMsg(null);
     const nonce = generateOAuthNonce();
     pendingOAuthNonceRef.current = nonce;
     const optionalPhoneE164 = captureWhatsappEnabled ? normalizeShopperPhoneToE164(whatsapp, language) : null;
     pendingOAuthHadPhoneRef.current = Boolean(optionalPhoneE164);
+    const openerOrigin = resolveShopperOpenerOrigin(shopDomain);
+    const openerSignature = await requestShopperOpenerSignature(openerOrigin, nonce);
     const url = buildShopperOAuthPopupUrl({
       provider,
       shopDomain,
@@ -389,9 +392,9 @@ export const ShopperAccountPrompt: React.FC<ShopperAccountPromptProps> = ({
       locale: language === 'en' ? 'en-US' : language === 'es' ? 'es-ES' : 'pt-BR',
       agenticShareChecked: agenticShare,
       tryonSessionId,
-      openerOrigin: resolveShopperOpenerOrigin(shopDomain),
+      openerOrigin,
       oauthNonce: nonce,
-      phoneE164: optionalPhoneE164,
+      openerSignature,
     });
     const w = 500;
     const h = 640;

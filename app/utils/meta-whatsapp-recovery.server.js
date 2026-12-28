@@ -65,15 +65,15 @@ export function buildRecoveryTemplateComponents({
     },
   ];
 
-  const urlSuffix = extractProductUrlSuffix(productUrl, productHandle);
-  if (urlSuffix) {
-    components.push({
-      type: "button",
-      sub_type: "url",
-      index: "0",
-      parameters: [{ type: "text", text: urlSuffix }],
-    });
-  }
+  // The recovery template has a dynamic URL button ({{1}}); always send its parameter.
+  // Fall back to the store catalog when the lead has no product URL or handle.
+  const urlSuffix = extractProductUrlSuffix(productUrl, productHandle) || "collections/all";
+  components.push({
+    type: "button",
+    sub_type: "url",
+    index: "0",
+    parameters: [{ type: "text", text: urlSuffix }],
+  });
 
   return components;
 }

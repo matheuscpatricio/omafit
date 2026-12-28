@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { validateWidgetKey } from "../_shared/widget-key-auth.ts";
+import { normalizeShopDomainForWidget, validateWidgetKey } from "../_shared/widget-key-auth.ts";
 import { encryptPhoneE164 } from "../_shared/pii-crypto.ts";
 import { maskPhoneE164, normalizePhoneE164 } from "../_shared/merchant-store-auth.ts";
 import {
@@ -70,11 +70,7 @@ function getClientIp(req: Request): string {
 }
 
 function normalizeShopDomain(raw: unknown): string {
-  return String(raw || "")
-    .trim()
-    .toLowerCase()
-    .replace(/^https?:\/\//, "")
-    .replace(/\/.*$/, "");
+  return normalizeShopDomainForWidget(raw == null ? "" : String(raw));
 }
 
 function extractOpaqueToken(req: Request, body: Record<string, unknown>): string {

@@ -37,8 +37,33 @@ const noCoupon = buildRecoveryTemplateComponents({
   productTitle: "Calça Alfaiataria",
   recommendedSize: "M",
 });
-assert.equal(noCoupon.length, 1);
+assert.equal(noCoupon.length, 2);
 assert.ok(!noCoupon[0].parameters[2].text.includes("cupom"));
+
+// 3b. Missing product URL and handle still emits the dynamic URL button with a catalog fallback
+for (const missing of [
+  {},
+  { productUrl: null, productHandle: null },
+  { productUrl: "", productHandle: "" },
+  { productUrl: "   ", productHandle: "  " },
+]) {
+  const comps = buildRecoveryTemplateComponents({
+    productTitle: "Camisa",
+    recommendedSize: "M",
+    ...missing,
+  });
+  const button = comps.find((c) => c.type === "button");
+  assert.ok(button, "dynamic URL button component must always be present");
+  assert.equal(button.sub_type, "url");
+  assert.equal(button.index, "0");
+  assert.deepEqual(button.parameters, [{ type: "text", text: "collections/all" }]);
+}
+
+// 3c. Handle-only leads keep the product path
+{
+  const comps = buildRecoveryTemplateComponents({ productHandle: "camiseta-basica" });
+  assert.equal(comps.find((c) => c.type === "button").parameters[0].text, "products/camiseta-basica");
+}
 
 // 4. Template status normalization
 assert.equal(normalizeTemplateStatus("approved"), "APPROVED");

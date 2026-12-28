@@ -36,6 +36,7 @@ RUN npm ci --omit=dev && npm cache clean --force
 
 # Copia o resultado do build do estágio anterior
 COPY --from=builder /app/build ./build
+COPY --from=builder /app/server.mjs ./server.mjs
 # Prisma precisa do schema para o runtime (migrate deploy / generate)
 COPY --from=builder /app/prisma ./prisma
 # run_recipe.py (pós-processo óculos Rodin no Node — paridade worker trimesh)

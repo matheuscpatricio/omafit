@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link as RouterLink, useFetcher, useLoaderData, useRevalidator, useSearchParams } from "react-router-dom";
 import { redirect } from "react-router";
 import { Buffer } from "node:buffer";
+import process from "node:process";
 import {
   Page,
   Layout,
@@ -106,13 +107,14 @@ export const loader = async ({ request }) => {
 
 export const action = async ({ request }) => {
   const { session } = await authenticate.admin(request);
-  const hasAccess = await shopHasWhatsappMarketingAccess(session.shop);
-  if (!hasAccess) return { ok: false, error: "plan" };
-
-  const form = await request.formData();
-  const intent = String(form.get("intent") || "save");
+  let intent = "save";
 
   try {
+    const hasAccess = await shopHasWhatsappMarketingAccess(session.shop);
+    if (!hasAccess) return { ok: false, error: "plan" };
+
+    const form = await request.formData();
+    intent = String(form.get("intent") || "save");
     if (intent === "save_reengagement") {
       const abandonmentWindowMinutes = Number(form.get("abandonmentWindowMinutes") || 60);
       const result = await saveReengagementSettings(session.shop, {

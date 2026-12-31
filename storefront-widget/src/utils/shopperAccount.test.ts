@@ -537,9 +537,7 @@ describe("Google FedCM Railway bridge", () => {
       credential: "stale-jwt",
     });
 
-    expect(
-      fetchMock.mock.calls.some((call) => String(call[0]).includes("/functions/v1/shopper-account")),
-    ).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
 
     // Valid origin + matching requestId triggers token exchange
     emitMessage("https://omafit-production.up.railway.app", {

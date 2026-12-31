@@ -17,6 +17,7 @@ interface SizeCalculatorProps {
   primaryColor?: string;
   defaultGender?: 'male' | 'female' | 'unisex';
   forcedGender?: 'male' | 'female' | null;
+  initialData?: SizeCalculatorData | null;
   language?: 'pt' | 'es' | 'en';
 }
 
@@ -77,16 +78,22 @@ export function SizeCalculator({
   primaryColor = '#810707',
   defaultGender = 'female',
   forcedGender = null,
+  initialData = null,
   language = 'en',
 }: SizeCalculatorProps) {
   // Usar defaultGender como valor inicial, convertendo 'unisex' para 'female'
-  const initialGender = (forcedGender || (defaultGender === 'unisex' ? 'female' : defaultGender)) as 'male' | 'female';
+  const initialGender = (forcedGender || initialData?.gender || (defaultGender === 'unisex' ? 'female' : defaultGender)) as 'male' | 'female';
+  const initialBodyTypeIndex =
+    typeof initialData?.bodyTypeIndex === 'number' &&
+    (!forcedGender || !initialData?.gender || initialData.gender === forcedGender)
+      ? initialData.bodyTypeIndex
+      : null;
   const [gender, setGender] = useState<'male' | 'female'>(initialGender);
-  const [height, setHeight] = useState<string>('');
-  const [weight, setWeight] = useState<string>('');
-  const [bodyTypeIndex, setBodyTypeIndex] = useState<number | null>(null);
-  const [fitIndex, setFitIndex] = useState<number>(1);
-  const [age, setAge] = useState<string>('');
+  const [height, setHeight] = useState<string>(initialData?.height ? String(initialData.height) : '');
+  const [weight, setWeight] = useState<string>(initialData?.weight ? String(initialData.weight) : '');
+  const [bodyTypeIndex, setBodyTypeIndex] = useState<number | null>(initialBodyTypeIndex);
+  const [fitIndex, setFitIndex] = useState<number>(typeof initialData?.fitIndex === 'number' ? initialData.fitIndex : 1);
+  const [age, setAge] = useState<string>(typeof initialData?.ageYears === 'number' ? String(initialData.ageYears) : '');
   const weightInputRef = useRef<HTMLInputElement>(null);
 
   const t = (key: WidgetTranslationKey) => widgetTranslations[language][key] || widgetTranslations.en[key] || key;
@@ -96,8 +103,12 @@ export function SizeCalculator({
 
   useEffect(() => {
     if (!forcedGender) return;
-    setGender(forcedGender);
-    setBodyTypeIndex(null);
+    setGender((prev) => {
+      if (prev !== forcedGender) {
+        setBodyTypeIndex(null);
+      }
+      return forcedGender;
+    });
   }, [forcedGender]);
 
   useEffect(() => {

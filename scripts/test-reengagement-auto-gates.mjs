@@ -4,15 +4,21 @@ import { Buffer } from "node:buffer";
 import process from "node:process";
 import {
   saveReengagementSettings,
+  sendManualReengagement,
   runAutoWhatsappReengagement,
   parseAutoAllowlist,
   isPhoneAllowedByAutoAllowlist,
 } from "../app/reengagement.server.js";
 import { handleAutoDispatchRequest } from "../app/reengagement-dispatch.server.js";
+import { readFileSync } from "node:fs";
+
+const eq = assert.deepEqual;
 
 const TEST_PII_KEY = crypto.randomBytes(32);
 process.env.SUPABASE_URL = "https://mock.supabase.local";
 process.env.SUPABASE_SERVICE_ROLE_KEY = "mock-service-role-key";
+process.env.OMAFIT_REENGAGEMENT_AUTO_ALLOWLIST = "+5571999991471";
+delete process.env.OMAFIT_REENGAGEMENT_AUTO_OPEN;
 process.env.OMAFIT_PII_ENCRYPTION_KEY = TEST_PII_KEY.toString("base64");
 process.env.PII_ENCRYPTION_KEY_B64 = TEST_PII_KEY.toString("base64");
 process.env.WHATSAPP_PII_ENCRYPTION_KEY_B64 = TEST_PII_KEY.toString("base64");
@@ -397,5 +403,265 @@ await test("auto-dispatch route verifies OMAFIT_REENGAGEMENT_CRON_SECRET via X-O
     global.fetch = origFetch;
   }
 });
+
+
+const LISTED = "+15550000001";
+const UNLISTED = "+15550000002";
+const NO_CONSENT = "+15550000003";
+
+async function withGateEnv(values, fn) {
+  const saved = new Map();
+  for (const key of [
+    "OMAFIT_REENGAGEMENT_AUTO_ALLOWLIST",
+    "OMAFIT_REENGAGEMENT_AUTO_OPEN",
+    "OMAFIT_REENGAGEMENT_CRON_SECRET",
+    "OMAFIT_WHATSAPP_PROXY_SECRET",
+  ]) saved.set(key, process.env[key]);
+  const originalInfo = console.info;
+  const logs = [];
+  console.info = (...args) => logs.push(args);
+  for (const [key, value] of Object.entries(values)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  try {
+    return await fn(logs);
+  } finally {
+    console.info = originalInfo;
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
+function multiCandidateEnv() {
+  const phones = [LISTED, UNLISTED, NO_CONSENT];
+  const abandoned = phones.map((_, i) => ({
+    ...BASE_ABANDONED,
+    id: "multi-ab-" + i,
+    shopper_id: "multi-shopper-" + i,
+  }));
+  const shoppers = phones.map((phone, i) => ({
+    ...BASE_SHOPPER,
+    id: "multi-shopper-" + i,
+    email: "candidate" + i + "@example.com",
+    phone_e164_encrypted: encryptPii(phone),
+  }));
+  const consents = phones.slice(0, 2).map((_, i) => ({
+    ...GRANTED_CONSENT[0],
+    shopper_id: "multi-shopper-" + i,
+  }));
+  const mock = createMockEnv({
+    settingsRows: [{
+      shop_domain: BASE_ABANDONED.shop_domain,
+      enabled: true,
+      whatsapp_auto_enabled: true,
+      abandonment_window_minutes: 60,
+    }],
+    abandonedRows: abandoned,
+    consents,
+  });
+  const fetchImpl = async (url, opts = {}) => {
+    const u = new URL(String(url));
+    if (u.pathname === "/rest/v1/abandoned_tryons" && u.searchParams.has("id")) {
+      const id = u.searchParams.get("id").slice(3);
+      return jsonResp(abandoned.filter((row) => row.id === id));
+    }
+    if (u.pathname === "/rest/v1/shoppers") {
+      const id = u.searchParams.get("id").slice(3);
+      return jsonResp(shoppers.filter((row) => row.id === id));
+    }
+    if (u.pathname === "/rest/v1/shopper_consents") {
+      const id = u.searchParams.get("shopper_id").slice(3);
+      return jsonResp(consents.filter((row) => row.shopper_id === id));
+    }
+    return mock.fetchImpl(url, opts);
+  };
+  return { fetchImpl, calls: mock.calls };
+}
+
+async function checkDispatchMode({ allowlist, open, mode, expected }) {
+  await withGateEnv({
+    OMAFIT_REENGAGEMENT_AUTO_ALLOWLIST: allowlist,
+    OMAFIT_REENGAGEMENT_AUTO_OPEN: open,
+  }, async (logs) => {
+    const nowMs = Date.parse("2026-12-31T10:00:00Z");
+    const dry = multiCandidateEnv();
+    const dryRes = await runAutoWhatsappReengagement({
+      skipSync: true, dryRun: true, nowMs, fetchImpl: dry.fetchImpl,
+    });
+    eq(dryRes.ok, true);
+    eq(dryRes.allowlistMode, mode);
+    eq(dryRes.wouldSend, expected.length);
+    eq(dry.calls.claims.length, 0);
+    eq(dry.calls.meta.length, 0);
+    const emptyDry = await runAutoWhatsappReengagement({
+      skipSync: true, dryRun: true, nowMs, fetchImpl: createMockEnv().fetchImpl,
+    });
+    eq(emptyDry.allowlistMode, mode);
+
+    const live = multiCandidateEnv();
+    const res = await runAutoWhatsappReengagement({
+      skipSync: true, nowMs, fetchImpl: live.fetchImpl,
+    });
+    eq(res.ok, true);
+    eq(res.allowlistMode, mode);
+    eq(res.sent, expected.length);
+    eq(live.calls.meta.map((call) => call.body.to), expected.map((phone) => phone.slice(1)));
+    eq(live.calls.claims.length, expected.length);
+    if (mode === "closed") {
+      eq(res.skipped, 3);
+      const closedLogs = logs.filter((args) => args[1]?.reason === "allowlist_empty_closed");
+      eq(closedLogs.length, 6);
+      const direct = multiCandidateEnv();
+      const skipped = await sendManualReengagement({
+        shopDomain: BASE_ABANDONED.shop_domain,
+        abandonedTryonId: "multi-ab-0",
+        channel: "whatsapp",
+        deliveryMode: "meta",
+        mode: "auto",
+        fetchImpl: direct.fetchImpl,
+      });
+      eq(skipped.error, "allowlist_empty_closed");
+      eq(skipped.skipped, true);
+      eq(direct.calls.claims.length, 0);
+      eq(direct.calls.meta.length, 0);
+    }
+  });
+}
+
+await test("fail-closed: empty, unset, or invalid allowlist sends nothing", async () => {
+  eq(isPhoneAllowedByAutoAllowlist(LISTED, parseAutoAllowlist("")), false);
+  for (const allowlist of [undefined, "", "   ", " , ; ", "invalid"]) {
+    await checkDispatchMode({ allowlist, open: undefined, mode: "closed", expected: [] });
+  }
+});
+
+await test("allowlist set: sends only to listed numbers", async () => {
+  await checkDispatchMode({
+    allowlist: LISTED, open: undefined, mode: "allowlist", expected: [LISTED],
+  });
+  await checkDispatchMode({
+    allowlist: LISTED, open: "false", mode: "allowlist", expected: [LISTED],
+  });
+});
+
+await test("OPEN=true: sends to all eligible shoppers and preserves consent checks", async () => {
+  for (const open of ["true", "TRUE", "True"]) {
+    for (const allowlist of [undefined, LISTED]) {
+      await checkDispatchMode({
+        allowlist, open, mode: "open", expected: [LISTED, UNLISTED],
+      });
+    }
+  }
+});
+
+await test("OPEN=false or garbage with no allowlist remains closed", async () => {
+  for (const open of ["false", "", "1", "yes", "on", "garbage", " true", "true "]) {
+    await checkDispatchMode({ allowlist: undefined, open, mode: "closed", expected: [] });
+  }
+});
+
+await test("auto-dispatch rejects requests when cron and fallback secrets are not configured", async () => {
+  const missing = [undefined, "", "   "];
+  for (const primary of missing) {
+    for (const fallback of missing) {
+      await withGateEnv({
+        OMAFIT_REENGAGEMENT_CRON_SECRET: primary,
+        OMAFIT_WHATSAPP_PROXY_SECRET: fallback,
+        OMAFIT_REENGAGEMENT_AUTO_OPEN: "true",
+      }, async () => {
+        const live = multiCandidateEnv();
+        const originalFetch = global.fetch;
+        let fetchCalls = 0;
+        global.fetch = async (url, opts) => {
+          fetchCalls += 1;
+          return live.fetchImpl(url, opts);
+        };
+        try {
+          for (const dry of [false, true]) {
+            for (const headers of [
+              {},
+              { "X-Omafit-Cron-Secret": "" },
+              { "X-Omafit-Cron-Secret": "anything" },
+              { Authorization: "Bearer anything" },
+            ]) {
+              let runnerCalls = 0;
+              const response = await callRoute({ dry, headers, onRun: () => { runnerCalls += 1; } });
+              eq(response.status, 503);
+              eq(response.body.error, "cron_secret_not_configured");
+              eq(runnerCalls, 0);
+            }
+            const defaultResponse = await callDefaultRoute(dry);
+            eq(defaultResponse.status, 503);
+            eq(defaultResponse.body.error, "cron_secret_not_configured");
+          }
+          eq(fetchCalls, 0);
+          eq(live.calls.meta.length, 0);
+          eq(live.calls.claims.length, 0);
+        } finally {
+          global.fetch = originalFetch;
+        }
+      });
+    }
+  }
+});
+
+await test("auto-dispatch accepts configured primary or fallback secret and rejects invalid credentials", async () => {
+  const configs = [
+    { primary: "primary-secret", fallback: undefined },
+    { primary: "primary-secret", fallback: "fallback-secret" },
+    { primary: undefined, fallback: "fallback-secret" },
+    { primary: "", fallback: "fallback-secret" },
+    { primary: "   ", fallback: "fallback-secret" },
+  ];
+  for (const config of configs) {
+    await withGateEnv({
+      OMAFIT_REENGAGEMENT_CRON_SECRET: config.primary,
+      OMAFIT_WHATSAPP_PROXY_SECRET: config.fallback,
+    }, async () => {
+      const secret = (config.primary || "").trim() || config.fallback;
+      for (const headers of [
+        { "X-Omafit-Cron-Secret": secret },
+        { Authorization: "Bearer " + secret },
+      ]) {
+        let runs = 0;
+        const response = await callRoute({ dry: true, headers, onRun: () => { runs += 1; } });
+        eq(response.status, 200);
+        eq(runs, 1);
+      }
+      for (const headers of [{}, { "X-Omafit-Cron-Secret": "wrong" }, { "X-Omafit-Cron-Secret": "x".repeat(secret.length) }]) {
+        let runs = 0;
+        const response = await callRoute({ dry: false, headers, onRun: () => { runs += 1; } });
+        eq(response.status, 401);
+        eq(runs, 0);
+      }
+    });
+  }
+});
+
+
+
+function gateRequest(dry, headers) {
+  return new Request(
+    "https://example.com/api/reengagement/auto-dispatch" + (dry ? "?dry_run=1" : ""),
+    { method: "POST", headers, body: "{}" },
+  );
+}
+
+async function callRoute({ dry, headers, onRun }) {
+  const response = await handleAutoDispatchRequest(gateRequest(dry, headers), {
+    runner: async () => { onRun(); return { ok: true }; },
+  });
+  return { status: response.status, body: await response.json() };
+}
+
+async function callDefaultRoute(dry) {
+  const route = readFileSync(new URL("../app/routes/api.reengagement.auto-dispatch.jsx", import.meta.url), "utf8");
+  assert.match(route, /return handleAutoDispatchRequest[(]request[)];/);
+  const response = await handleAutoDispatchRequest(gateRequest(dry, {}));
+  return { status: response.status, body: await response.json() };
+}
 
 console.log(`\nAll ${passed} reengagement auto-gate tests passed.`);

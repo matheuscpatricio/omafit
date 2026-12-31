@@ -17,11 +17,9 @@ export async function handleAutoDispatchRequest(
     return Response.json({ error: "method_not_allowed" }, { status: 405 });
   }
 
-  const expectedSecret = String(
-    env.OMAFIT_REENGAGEMENT_CRON_SECRET ||
-      env.OMAFIT_WHATSAPP_PROXY_SECRET ||
-      "",
-  ).trim();
+  const expectedSecret =
+    String(env.OMAFIT_REENGAGEMENT_CRON_SECRET || "").trim() ||
+    String(env.OMAFIT_WHATSAPP_PROXY_SECRET || "").trim();
   if (!expectedSecret) {
     return Response.json({ error: "cron_secret_not_configured" }, { status: 503 });
   }

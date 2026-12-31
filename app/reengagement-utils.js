@@ -285,8 +285,28 @@ export function parseAutoAllowlist(rawValue) {
 }
 
 export function isPhoneAllowedByAutoAllowlist(phoneE164, allowlist) {
-  if (!allowlist || allowlist.size === 0) return true;
+  if (!allowlist || allowlist.size === 0) return false;
   const normalized = normalizePhoneE164(phoneE164);
   if (!normalized) return false;
   return allowlist.has(normalized);
+}
+
+// OPEN=true permits all eligible shoppers and ignores the allowlist.
+// Otherwise only allowlisted numbers can receive automatic messages.
+export function resolveAutoDispatchAllowlist(allowlist = null, env = {}) {
+  const open = env.OMAFIT_REENGAGEMENT_AUTO_OPEN;
+  if (typeof open === "string" && open.toLowerCase() === "true") {
+    return { mode: "open", phones: new Set() };
+  }
+  let phones;
+  if (allowlist instanceof Set) {
+    phones = allowlist;
+  } else {
+    phones = parseAutoAllowlist(
+      allowlist !== null && allowlist !== undefined
+        ? allowlist
+        : env.OMAFIT_REENGAGEMENT_AUTO_ALLOWLIST,
+    );
+  }
+  return { mode: phones.size > 0 ? "allowlist" : "closed", phones };
 }

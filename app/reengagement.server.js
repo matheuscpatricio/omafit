@@ -24,7 +24,7 @@ import {
   isContactUnsubscribed,
   matchShopperByDeviceTimestamp,
   deduplicateReengagementItems,
-  parseAutoAllowlist,
+  resolveAutoDispatchAllowlist,
   isPhoneAllowedByAutoAllowlist,
 } from "./reengagement-utils.js";
 import {
@@ -33,6 +33,8 @@ import {
   createUnsubscribeToken,
   verifyUnsubscribeToken,
 } from "./reengagement-crypto.server.js";
+
+export { parseAutoAllowlist, isPhoneAllowedByAutoAllowlist, resolveAutoDispatchAllowlist } from "./reengagement-utils.js";
 
 export {
   ALLOWED_WINDOW_HOURS,
@@ -51,8 +53,6 @@ export {
   deriveLatestConsentStatus,
   isContactUnsubscribed,
   matchShopperByDeviceTimestamp,
-  parseAutoAllowlist,
-  isPhoneAllowedByAutoAllowlist,
   hashContactValue,
   decryptPiiNode,
   createUnsubscribeToken,
@@ -803,6 +803,28 @@ export async function sendManualReengagement({
 
   const hasContact = channel === "email" ? Boolean(targetEmail) : Boolean(targetPhone);
 
+  if (mode === "auto") {
+    const gate = resolveAutoDispatchAllowlist(allowlist, process.env);
+    if (
+      gate.mode === "closed" ||
+      (gate.mode === "allowlist" && !isPhoneAllowedByAutoAllowlist(targetPhone, gate.phones))
+    ) {
+      const reason = gate.mode === "closed" ? "allowlist_empty_closed" : "allowlist_skipped";
+      console.info(
+        gate.mode === "closed"
+          ? "[reengagement:auto] skipped: allowlist_empty_closed"
+          : "[reengagement:auto] skipped by allowlist",
+        {
+          reason,
+          shop,
+          abandonedTryonId: row.id,
+          phoneMasked: row.phone_masked || null,
+        },
+      );
+      return { ok: false, error: reason, skipped: true };
+    }
+  }
+
   // Verify consent
   const consentScope =
     channel === "email" ? "merchant_reengagement_email" : "merchant_reengagement_whatsapp";
@@ -924,25 +946,6 @@ export async function sendManualReengagement({
 
   if (channel === "whatsapp") {
     if (normalizedDeliveryMode === "meta") {
-      if (sendMode === "auto") {
-        const allowlistSet =
-          allowlist instanceof Set
-            ? allowlist
-            : parseAutoAllowlist(
-                allowlist !== null && allowlist !== undefined
-                  ? allowlist
-                  : process.env.OMAFIT_REENGAGEMENT_AUTO_ALLOWLIST,
-              );
-        if (allowlistSet.size > 0 && !isPhoneAllowedByAutoAllowlist(targetPhone, allowlistSet)) {
-          console.info("[reengagement:auto] skipped by allowlist", {
-            shop,
-            abandonedTryonId: row.id,
-            phoneMasked: row.phone_masked || null,
-          });
-          return { ok: false, error: "allowlist_skipped", skipped: true };
-        }
-      }
-
       const waConn = await loadStoreWhatsappStatus({
         sb: sbCall,
         readBody,
@@ -1339,8 +1342,9 @@ export async function runAutoWhatsappReengagement({
   skipSync = false,
   fetchImpl = fetch,
 } = {}) {
+  const allowlistMode = resolveAutoDispatchAllowlist(allowlist, process.env).mode;
   const { url, key } = serviceConfig();
-  if (!url || !key) return { ok: false, error: "supabase_service_missing" };
+  if (!url || !key) return { ok: false, error: "supabase_service_missing", allowlistMode };
   const sbCall = (path, opts = {}) => sb(path, { ...opts, fetchImpl });
 
   const settingsFilter = shopDomain
@@ -1353,6 +1357,7 @@ export async function runAutoWhatsappReengagement({
     return {
       ok: true,
       dryRun: isDryRun,
+      allowlistMode,
       shopsChecked: 0,
       attempted: 0,
       sent: 0,
@@ -1449,6 +1454,7 @@ export async function runAutoWhatsappReengagement({
   return {
     ok: true,
     dryRun: isDryRun,
+    allowlistMode,
     shopsChecked,
     attempted,
     sent,

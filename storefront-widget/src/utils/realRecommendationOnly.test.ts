@@ -11,15 +11,23 @@ describe('provisional/default size never counts as a cart recommendation (Shopif
     expect(src).not.toMatch(/recommendationMode: \(?(calculatedSize|recommendedSize)/);
   });
 
+  it('cart decisions pass the final size stated by the recommendation text', () => {
+    const finals = src.match(/finalSize: [^,\n]+/g) || [];
+    expect(finals.length).toBeGreaterThanOrEqual(2);
+    for (const f of finals) expect(f).toBe('finalSize: sizeRecommendationRef.current?.finalSize || null');
+  });
+
   it('has no "M" fallback feeding the cart decision or displayed sizes', () => {
     expect(src).not.toContain("sizeResult?.size ?? 'M'");
   });
 
-  it('stored try-on cart lines are only kept for a single real recommendation (no fallback "M")', () => {
+  it('stored try-on cart lines are only kept for a real recommendation with a final size (no fallback "M")', () => {
     const a = src.indexOf('const algoSize = String(');
     expect(a).toBeGreaterThan(-1);
     const block = src.slice(a, src.indexOf(';', src.indexOf(").trim()", a)));
-    expect(block).toContain("sizeRecommendationRef.current?.mode === 'single'");
+    expect(block).toContain("sizeRecommendationRef.current?.mode === 'single' || sizeRecommendationRef.current?.mode === 'between'");
+    expect(block).toContain('sizeRecommendationRef.current.finalSize');
+    expect(block).not.toContain('primarySize');
     expect(block).not.toContain("'M'");
     expect(src).toContain('if (jobCtx && algoSize) {');
   });

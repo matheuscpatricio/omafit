@@ -39,7 +39,7 @@ describe('decideCartSize', () => {
     }
   });
 
-  it('asks the shopper when the recommendation is "between", highlighting the closest sizes', () => {
+  it('asks the shopper when the recommendation is "between" and the text states no final size', () => {
     const d = decideCartSize({
       catalog: shopifyCatalog,
       selectedVariantOptions: { Cor: 'Preto', Tamanho: 'PP' },
@@ -49,6 +49,56 @@ describe('decideCartSize', () => {
     });
     expect(d.action).toBe('choose');
     if (d.action === 'choose') expect(d.suggested).toEqual(['P', 'M']);
+  });
+
+  it('adds the final size when "between" P/M concludes with M and M is available', () => {
+    const d = decideCartSize({
+      catalog: shopifyCatalog,
+      selectedVariantOptions: { Cor: 'Preto', Tamanho: 'PP' },
+      selectedVariantId: '1',
+      recommendationMode: 'between',
+      recommendedSize: 'P',
+      alternateSize: 'M',
+      finalSize: 'M',
+    });
+    expect(d).toEqual({ action: 'add', size: 'M', variantId: '3', source: 'recommendation' });
+  });
+
+  it('does not treat the "between" primary size as a final size', () => {
+    const d = decideCartSize({
+      catalog: shopifyCatalog,
+      selectedVariantOptions: { Cor: 'Preto', Tamanho: 'PP' },
+      recommendationMode: 'between',
+      recommendedSize: 'P',
+      alternateSize: 'M',
+      finalSize: null,
+    });
+    expect(d.action).toBe('choose');
+  });
+
+  it('asks the shopper when the "between" final size has no available variant', () => {
+    const d = decideCartSize({
+      catalog: shopifyCatalog,
+      selectedVariantOptions: { Cor: 'Preto', Tamanho: 'PP' },
+      recommendationMode: 'between',
+      recommendedSize: 'M',
+      alternateSize: 'G',
+      finalSize: 'G',
+    });
+    expect(d.action).toBe('choose');
+  });
+
+  it('ignores a final size when there is no recommendation (none / no_chart)', () => {
+    for (const mode of ['none', 'no_chart', null]) {
+      const d = decideCartSize({
+        catalog: shopifyCatalog,
+        selectedVariantOptions: { Cor: 'Preto', Tamanho: 'PP' },
+        recommendationMode: mode,
+        recommendedSize: 'M',
+        finalSize: 'M',
+      });
+      expect(d.action).toBe('choose');
+    }
   });
 
   it('asks the shopper when the recommended size has no available variant', () => {
@@ -128,5 +178,21 @@ describe('decideCartSize', () => {
       recommendedSize: 'P',
     });
     expect(d).toEqual({ action: 'add', size: 'P', variantId: '2', source: 'recommendation' });
+  });
+});
+
+import { cartSizeChoiceHint } from './cartSizeChoice';
+
+describe('cartSizeChoiceHint', () => {
+  it('uses the softer text when there are suggested sizes', () => {
+    expect(cartSizeChoiceHint('pt', ['P', 'M'])).toBe('Escolha entre os tamanhos mais próximos.');
+    expect(cartSizeChoiceHint('es', ['P'])).toBe('Elige entre las tallas más cercanas.');
+    expect(cartSizeChoiceHint('en-US', ['P'])).toBe('Choose between the closest sizes.');
+  });
+
+  it('keeps the "no safe recommendation" text only when there are no suggestions', () => {
+    expect(cartSizeChoiceHint('pt', [])).toBe('Não conseguimos indicar um tamanho com segurança para esta peça.');
+    expect(cartSizeChoiceHint('es', null)).toBe('No pudimos indicar una talla con seguridad para esta prenda.');
+    expect(cartSizeChoiceHint('en', undefined)).toBe("We couldn't recommend a size with confidence for this item.");
   });
 });

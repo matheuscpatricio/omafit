@@ -1918,7 +1918,8 @@
         dismiss: 'Ahora no',
         success: 'Correo guardado.',
         invalid: 'Escribe un correo válido.',
-        error: 'No se pudo guardar ahora.'
+        error: 'No se pudo guardar ahora.',
+        consentRequired: 'Marca que aceptas recibir correos de la tienda para guardar.'
       },
       en: {
         title: name ? 'Like ' + name + '?' : 'Like this piece?',
@@ -1929,7 +1930,8 @@
         dismiss: 'Not now',
         success: 'Email saved.',
         invalid: 'Enter a valid email.',
-        error: 'Could not save right now.'
+        error: 'Could not save right now.',
+        consentRequired: 'Check that you agree to hear from the store before saving.'
       }
     };
     var pt = {
@@ -1941,7 +1943,8 @@
       dismiss: 'Agora não',
       success: 'E-mail salvo.',
       invalid: 'Digite um e-mail válido.',
-      error: 'Não foi possível salvar agora.'
+      error: 'Não foi possível salvar agora.',
+      consentRequired: 'Marque que você aceita receber e-mails da loja para salvar.'
     };
     return packs[lang] || pt;
   }
@@ -2023,9 +2026,17 @@
       'height:42px;border:0;border-radius:10px;padding:0 14px;background:' + primary +
       ';color:#fff;font:inherit;font-size:14px;font-weight:650;cursor:pointer;white-space:nowrap;';
 
-    var consent = document.createElement('p');
-    consent.textContent = copy.consent;
-    consent.style.cssText = 'margin:8px 0 0;font-size:11px;line-height:1.35;color:#666;';
+    var consent = document.createElement('label');
+    consent.style.cssText = 'display:flex;gap:8px;align-items:flex-start;margin:8px 0 0;font-size:11px;line-height:1.35;color:#666;cursor:pointer;';
+    var consentBox = document.createElement('input');
+    consentBox.type = 'checkbox';
+    consentBox.required = true;
+    consentBox.name = 'consent';
+    consentBox.style.cssText = 'margin-top:2px;';
+    var consentText = document.createElement('span');
+    consentText.textContent = copy.consent;
+    consent.appendChild(consentBox);
+    consent.appendChild(consentText);
 
     var feedback = document.createElement('p');
     feedback.style.cssText = 'margin:8px 0 0;font-size:13px;line-height:1.3;min-height:0;';
@@ -2052,6 +2063,11 @@
         feedback.style.color = '#8a1f11';
         return;
       }
+      if (!consentBox.checked) {
+        feedback.textContent = copy.consentRequired;
+        feedback.style.color = '#8a1f11';
+        return;
+      }
       if (String(trap.value || '').trim()) {
         omafitRememberEmailCapture(localStorage, savedKey);
         closeCard(false);
@@ -2071,7 +2087,8 @@
             product_handle: handle,
             product_title: info && info.productName ? String(info.productName).slice(0, 200) : '',
             product_url: String(window.location.href || '').split('#')[0],
-            company: trap.value || ''
+            company: trap.value || '',
+            consent: consentBox.checked === true
           })
         });
         var payload = await response.json().catch(function () { return {}; });

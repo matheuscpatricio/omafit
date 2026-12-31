@@ -82,8 +82,9 @@ export async function action({ request }) {
       productHandle: payload.productHandle || payload.product_handle,
       productUrl: payload.productUrl || payload.product_url,
       company: payload.company,
+      consent: payload.consent === true,
     });
-    if (!result.ok) return json(result, request, result.error === "invalid_email" ? 400 : 403);
+    if (!result.ok) return json(result, request, result.error === "invalid_email" || result.error === "consent_required" ? 400 : 403);
     return json(result, request);
   } catch (error) {
     console.error("[api.widget.email-capture]", error?.message || error);

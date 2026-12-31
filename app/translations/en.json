@@ -234,7 +234,14 @@
     "collectionElasticityLightFlex": "Light flexibility (up to 3% elastane)",
     "collectionElasticityFlexible": "Flexible (knitwear, stretchy fabrics)",
     "collectionElasticityHighElasticity": "High elasticity (rib knit, very stretchable pieces)",
-    "viewProductMapping": "View product → chart mapping"
+    "viewProductMapping": "View product → chart mapping",
+    "smallMeasureTitle": "Check the circumference measurements",
+    "smallMeasureBody": "Some measurements look small for an adult size chart: {details}. Did you measure the garment laid flat? If so, the value is only the width. Double it to enter the full circumference. If the measurements are correct, you can save as usual.",
+    "smallMeasureChest": "chest/bust",
+    "smallMeasureWaist": "waist",
+    "smallMeasureHip": "hip",
+    "smallMeasureItem": "{measure} {value} cm (size {size})",
+    "smallMeasureItemNoSize": "{measure} {value} cm"
   },
   "sizeChartMapping": {
     "title": "Size chart per product",

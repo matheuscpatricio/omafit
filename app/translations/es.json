@@ -234,7 +234,14 @@
     "collectionElasticityLightFlex": "Ligera flexibilidad (hasta 3% elastano)",
     "collectionElasticityFlexible": "Flexible (tejidos de punto, telas con stretch)",
     "collectionElasticityHighElasticity": "Alta elasticidad (canalé, knit, prendas muy ajustables)",
-    "viewProductMapping": "Ver tabla por producto"
+    "viewProductMapping": "Ver tabla por producto",
+    "smallMeasureTitle": "Revisa las medidas de circunferencia",
+    "smallMeasureBody": "Algunas medidas parecen pequeñas para una tabla de tallas adulta: {details}. ¿Mediste la prenda estirada, en horizontal? En ese caso, el valor es solo el ancho. Multiplícalo por 2 para indicar la vuelta completa (la circunferencia). Si las medidas son correctas, puedes guardar normalmente.",
+    "smallMeasureChest": "pecho/busto",
+    "smallMeasureWaist": "cintura",
+    "smallMeasureHip": "cadera",
+    "smallMeasureItem": "{measure} {value} cm (talle {size})",
+    "smallMeasureItemNoSize": "{measure} {value} cm"
   },
   "sizeChartMapping": {
     "title": "Guía de tallas por producto",

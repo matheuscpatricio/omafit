@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from 'jsr:@supabase/supabase-js@2';
+import { warnMissingTryonPublicId } from '../_shared/tryon-transition-log.ts';
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -33,6 +34,24 @@ Deno.serve(async (req: Request) => {
     if (typeof body.path === 'string' && body.path.length > 0) {
       if (!/^tryon-(models|garments)\/[A-Za-z0-9._-]+$/.test(body.path)) {
         throw new Error('Invalid path');
+      }
+      const signPublicId = String(body?.public_id || '').trim();
+      if (!signPublicId) {
+        // Transition: previously published storefronts re-sign without public_id.
+        // Path validation and the attached-photo check below still apply.
+        warnMissingTryonPublicId(req, 'tryon_upload_url_missing_public_id', body.path);
+      } else {
+        const { data: signWidget, error: signWidgetError } = await supabaseClient
+          .from('widget_keys')
+          .select('id, status')
+          .eq('public_id', signPublicId)
+          .maybeSingle();
+        if (signWidgetError || !signWidget || signWidget.status !== 'active') {
+          return new Response(JSON.stringify({ error: 'Invalid widget' }), {
+            status: 403,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          });
+        }
       }
       if (body.path.startsWith('tryon-models/')) {
         const { data: attached, error: attachedError } = await supabaseClient

@@ -2,6 +2,7 @@ import sharp from "sharp";
 import {
   resolveImageModel,
   resolveVisionModel,
+  usesReasoningModelParams,
 } from "./openai-carousel-models.server.js";
 import { FONT_FAMILY } from "./carousel-fonts.server.js";
 import {
@@ -152,7 +153,8 @@ export async function analyzeReferenceInspiration(referenceBuffer, apiKey, userS
     },
     body: JSON.stringify({
       model: resolveVisionModel(),
-      temperature: 0.4,
+      // gpt-5.5 rejeita temperature diferente do padrão (1).
+      ...(usesReasoningModelParams(resolveVisionModel()) ? {} : { temperature: 0.4 }),
       response_format: { type: "json_object" },
       messages: [
         {

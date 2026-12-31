@@ -2,6 +2,7 @@
 /* global globalThis */
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import {
   COPY_FALLBACK_MODEL,
   DEFAULT_COPY_MODEL,
@@ -117,4 +118,10 @@ test("copy generation calls gpt-5.5 and falls back to gpt-6-luna, never gpt-4o-m
     if (previousImage === undefined) delete process.env.OPENAI_IMAGE_MODEL;
     else process.env.OPENAI_IMAGE_MODEL = previousImage;
   }
+});
+
+test("reference vision call does not send a custom temperature to gpt-5.5", () => {
+  const source = fs.readFileSync(new URL("../app/lib/carousel-image-ai.server.js", import.meta.url), "utf8");
+  assert.equal(source.includes("usesReasoningModelParams(resolveVisionModel())"), true);
+  assert.equal(/^\s*temperature: 0\.4,/m.test(source), false);
 });

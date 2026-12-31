@@ -267,8 +267,9 @@ function recentlySynced(row) {
   return Number.isFinite(timestamp) && Date.now() - timestamp < RESEND_AFTER_MS;
 }
 
-export async function captureWidgetEmail({ shopDomain, email, productTitle, productHandle, productUrl, company }) {
+export async function captureWidgetEmail({ shopDomain, email, productTitle, productHandle, productUrl, company, consent }) {
   if (String(company || "").trim()) return { ok: true, duplicate: true };
+  if (consent !== true) return { ok: false, error: "consent_required" };
 
   const shop = normalizeShopDomain(shopDomain);
   const normalizedEmail = normalizeEmail(email);

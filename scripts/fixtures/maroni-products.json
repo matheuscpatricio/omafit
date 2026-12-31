@@ -1,0 +1,184 @@
+{
+  "products": [
+    {
+      "title": "Sobretudo Maroni Preto",
+      "handle": "sobretudo-maroni-preto",
+      "product_type": "",
+      "vendor": "MARONI",
+      "tags": [],
+      "price_amount": "250.00",
+      "in_stock": true
+    },
+    {
+      "title": "Camisa Maroni Branca",
+      "handle": "camisa-maroni-branca",
+      "product_type": "",
+      "vendor": "MARONI",
+      "tags": [],
+      "price_amount": "200.00",
+      "in_stock": true
+    },
+    {
+      "title": "Calca Alfaiataria Preta",
+      "handle": "calca-alfaiataria-preta",
+      "product_type": "",
+      "vendor": "MARONI",
+      "tags": [],
+      "price_amount": "230.00",
+      "in_stock": true
+    },
+    {
+      "title": "Suéter Maroni Branco",
+      "handle": "sueter-maroni-branco",
+      "product_type": "",
+      "vendor": "MARONI",
+      "tags": [],
+      "price_amount": "140.00",
+      "in_stock": true
+    },
+    {
+      "title": "Camisa Maroni Preta",
+      "handle": "camisa-maroni-preta",
+      "product_type": "",
+      "vendor": "MARONI",
+      "tags": [],
+      "price_amount": "199.00",
+      "in_stock": true
+    },
+    {
+      "title": "òculos Clássico",
+      "handle": "oculos-classico",
+      "product_type": "",
+      "vendor": "Ralph Lauren",
+      "tags": [],
+      "price_amount": "0.00",
+      "in_stock": false
+    },
+    {
+      "title": "Óculos de sol preto",
+      "handle": "oculos-de-sol-preto",
+      "product_type": "",
+      "vendor": "Ralph Lauren",
+      "tags": [],
+      "price_amount": "0.00",
+      "in_stock": false
+    },
+    {
+      "title": "Camisa Social Preta",
+      "handle": "camisa-social-preta",
+      "product_type": "",
+      "vendor": "Ralph Lauren",
+      "tags": [],
+      "price_amount": "0.00",
+      "in_stock": false
+    },
+    {
+      "title": "Camisa social",
+      "handle": "camisa-social",
+      "product_type": "",
+      "vendor": "Ralph Lauren",
+      "tags": [],
+      "price_amount": "0.00",
+      "in_stock": false
+    },
+    {
+      "title": "Calça jeans",
+      "handle": "calca-jeans",
+      "product_type": "",
+      "vendor": "Ralph Lauren",
+      "tags": [],
+      "price_amount": "0.00",
+      "in_stock": false
+    },
+    {
+      "title": "Moletom",
+      "handle": "moletom",
+      "product_type": "",
+      "vendor": "Ralph Lauren",
+      "tags": [],
+      "price_amount": "0.00",
+      "in_stock": false
+    },
+    {
+      "title": "Camisa Polo",
+      "handle": "camisa-polo",
+      "product_type": "",
+      "vendor": "Ralph Lauren",
+      "tags": [],
+      "price_amount": "0.00",
+      "in_stock": false
+    },
+    {
+      "title": "Colar",
+      "handle": "colar",
+      "product_type": "",
+      "vendor": "Ralph Lauren",
+      "tags": [],
+      "price_amount": "0.00",
+      "in_stock": false
+    },
+    {
+      "title": "Calça Alfaitaria",
+      "handle": "calca-alfaitaria",
+      "product_type": "",
+      "vendor": "Ralph Lauren",
+      "tags": [],
+      "price_amount": "0.00",
+      "in_stock": false
+    },
+    {
+      "title": "Pulseira",
+      "handle": "pulseira",
+      "product_type": "",
+      "vendor": "Ralph Lauren",
+      "tags": [],
+      "price_amount": "0.00",
+      "in_stock": false
+    },
+    {
+      "title": "Relógio",
+      "handle": "relogio",
+      "product_type": "",
+      "vendor": "Ralph Lauren",
+      "tags": [],
+      "price_amount": "0.00",
+      "in_stock": false
+    },
+    {
+      "title": "Óculos de sol",
+      "handle": "oculos-de-sol",
+      "product_type": "",
+      "vendor": "Ralph Lauren",
+      "tags": [],
+      "price_amount": "0.00",
+      "in_stock": false
+    },
+    {
+      "title": "Tênis Classic",
+      "handle": "tenis-classic",
+      "product_type": "",
+      "vendor": "Ralph Lauren",
+      "tags": [],
+      "price_amount": "199.00",
+      "in_stock": true
+    },
+    {
+      "title": "Suéter Preto",
+      "handle": "ralph-lauren",
+      "product_type": "",
+      "vendor": "Arrascaneta",
+      "tags": [],
+      "price_amount": "400.00",
+      "in_stock": true
+    },
+    {
+      "title": "Vestido",
+      "handle": "vestido",
+      "product_type": "",
+      "vendor": "Arrascaneta",
+      "tags": [],
+      "price_amount": "0.00",
+      "in_stock": false
+    }
+  ]
+}

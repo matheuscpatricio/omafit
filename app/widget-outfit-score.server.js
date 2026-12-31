@@ -135,6 +135,54 @@ export function classifyGarmentSlot(input, collectionTypeFallback = "") {
   return "unknown";
 }
 
+function normalizeAnchorTags(value) {
+  if (Array.isArray(value)) return value.map((tag) => String(tag || "")).filter(Boolean);
+  if (typeof value === "string") return value.split(",").map((tag) => tag.trim()).filter(Boolean);
+  return [];
+}
+
+export function classifyAnchorGarmentSlot(anchor, collectionTypeFallback = "") {
+  const a = anchor || {};
+  const signals = [
+    { title: a.title },
+    { product_type: a.product_type, productType: a.productType },
+    { handle: a.handle },
+    { tags: normalizeAnchorTags(a.tags) },
+  ];
+  if (Array.isArray(a.collections)) signals.push({ collections: a.collections });
+  for (const signal of signals) {
+    const slot = classifyGarmentSlot(signal);
+    if (slot !== "unknown") return slot;
+  }
+  return classifyGarmentSlot(null, collectionTypeFallback);
+}
+
+const STYLIST_FINAL_CARD_COUNT = 3;
+
+function orderStylistCandidatesBySlot(scored, cap) {
+  const known = scored.filter((row) => row.slot !== "unknown");
+  const unknown = scored.filter((row) => row.slot === "unknown");
+  const groups = new Map();
+  for (const row of known) {
+    if (!groups.has(row.slot)) groups.set(row.slot, []);
+    groups.get(row.slot).push(row);
+  }
+
+  const ordered = [];
+  for (let round = 0; ordered.length < known.length; round++) {
+    for (const group of groups.values()) {
+      if (round < group.length) ordered.push(group[round]);
+    }
+  }
+
+  // Unknown candidates only fill gaps, remaining available when nothing is classified.
+  const fill =
+    known.length === 0
+      ? unknown
+      : unknown.slice(0, Math.max(0, STYLIST_FINAL_CARD_COUNT - known.length));
+  return [...ordered, ...fill].slice(0, cap);
+}
+
 /**
  * Retorna os slots complementares em ordem de prioridade para montar um look coerente.
  */
@@ -246,8 +294,14 @@ function dressCodesForOccasions(ids) {
  */
 export function rankStylistCandidatesWithStatus(candidates, params = {}) {
   const rawList = Array.isArray(candidates) ? candidates : [];
-  const anchorSlot = classifyGarmentSlot(
-    { title: params.product_name || params.productName || "" },
+  const anchorSlot = classifyAnchorGarmentSlot(
+    {
+      title: params.product_name || params.productName || "",
+      handle: String(params.exclude_handle || "").trim().toLowerCase(),
+      product_type: params.product_type || "",
+      productType: params.productType || "",
+      tags: params.product_tags || params.tags || [],
+    },
     params.collection_type || params.collectionType || "upper"
   );
   const complementarySlots = getComplementarySlots(anchorSlot);
@@ -367,7 +421,8 @@ export function rankStylistCandidatesWithStatus(candidates, params = {}) {
       score += 24;
       reasons.push(`complementar_${slot}`);
     } else if (slot === "unknown") {
-      score += 4;
+      score -= 40;
+      reasons.push("slot_unknown_fallback");
     }
 
     if (effectiveStyleIntent === "more_formal") {
@@ -435,16 +490,15 @@ export function rankStylistCandidatesWithStatus(candidates, params = {}) {
     }
 
     return {
-      c: { ...c, score_reason_tags: [...new Set(reasons)] },
+      c: { ...c, garment_slot: slot, score_reason_tags: [...new Set(reasons)] },
+      slot,
       score,
       idx,
     };
   });
 
-  const ranked = scored
-    .sort((a, b) => (b.score !== a.score ? b.score - a.score : a.idx - b.idx))
-    .map((x) => x.c)
-    .slice(0, STYLIST_CANDIDATE_CAP);
+  scored.sort((a, b) => (b.score !== a.score ? b.score - a.score : a.idx - b.idx));
+  const ranked = orderStylistCandidatesBySlot(scored, STYLIST_CANDIDATE_CAP).map((x) => x.c);
 
   return {
     candidates: ranked,

@@ -11,6 +11,7 @@ export type OmafitCatalogCandidate = {
   currency_code?: string | null;
   in_stock?: boolean;
   score_reason_tags?: string[];
+  garment_slot?: string;
 };
 
 export type OmafitCatalogSearchResult = {
@@ -63,6 +64,7 @@ function normalizeCandidateRow(row: unknown): OmafitCatalogCandidate | null {
     currency_code: pickString(o.currency_code ?? o.currencyCode) || null,
     ...(in_stock !== undefined ? { in_stock } : {}),
     ...(reasonTags.length ? { score_reason_tags: reasonTags } : {}),
+    ...(typeof o.garment_slot === 'string' ? { garment_slot: o.garment_slot } : {}),
   };
 }
 

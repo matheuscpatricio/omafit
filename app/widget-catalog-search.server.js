@@ -1,4 +1,4 @@
-import { classifyGarmentSlot, normalizeStyleIntent } from "./widget-outfit-score.server.js";
+import { classifyAnchorGarmentSlot, normalizeStyleIntent } from "./widget-outfit-score.server.js";
 /**
  * Heurísticas de pesquisa para combinações (sem LLM — plano permite LLM opcional depois).
  */
@@ -139,6 +139,9 @@ export function buildCatalogSearchQueries({
   collectionHandles = [],
   searchTermsBoost = "",
   styleIntent = "",
+  anchorHandle = "",
+  productType = "",
+  productTags = [],
 }) {
   const msg = String(userMessage || "").trim();
   const name = String(productName || "").trim();
@@ -174,7 +177,10 @@ export function buildCatalogSearchQueries({
   }
 
   const effectiveStyleIntent = normalizeStyleIntent(styleIntent, msg);
-  const anchorSlot = classifyGarmentSlot({ title: name }, collectionType);
+  const anchorSlot = classifyAnchorGarmentSlot(
+    { title: name, handle: anchorHandle, product_type: productType, tags: productTags },
+    collectionType
+  );
   if (effectiveStyleIntent === "more_formal") {
     const formalBySlot = anchorSlot === "bottom"
       ? ["camisa social", "blazer", "alfaiataria", "tricô fino", "sobretudo"]
@@ -466,6 +472,38 @@ function mapEdgesToCandidates(
   }
   return list;
 }
+
+const ANCHOR_PRODUCT = `#graphql
+  query WidgetCatalogAnchorProduct($handle: String!) {
+    productByHandle(handle: $handle) {
+      title
+      handle
+      productType
+      tags
+    }
+  }
+`;
+
+export async function resolveCatalogAnchorMetadata(admin, anchorHandle) {
+  const handle = String(anchorHandle || "").trim();
+  if (!handle) return null;
+  try {
+    const response = await admin.graphql(ANCHOR_PRODUCT, { variables: { handle } });
+    const json = await response.json();
+    if (graphqlErrors(json).length) return null;
+    const product = json?.data?.productByHandle;
+    if (!product) return null;
+    return {
+      title: product.title || "",
+      product_type: product.productType || "",
+      product_tags: Array.isArray(product.tags) ? product.tags : [],
+    };
+  } catch (err) {
+    console.warn("[catalog-search] anchor product:", err?.message || err);
+    return null;
+  }
+}
+
 
 /**
  * Se o widget não enviar coleções, infere a partir do produto âncora (exclude_handle).

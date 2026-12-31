@@ -3658,8 +3658,15 @@
         return normalizeSize(opt) === wantedSize || normalizeText(opt) === wantedSize;
       });
       if (bySize.length === 0) {
+        if (selection.size_confirmed === true) {
+          // Tamanho confirmado pelo provador não existe neste produto: não cai no tamanho marcado na página.
+          return { variant: null, error: 'Tamanho indisponível. Escolha outro tamanho.' };
+        }
         bySize = variants;
       }
+    }
+    if (selection.size_confirmed === true && sizeOptionIndex >= 0 && !wantedSize) {
+      return { variant: null, error: 'Escolha um tamanho antes de adicionar ao carrinho.' };
     }
 
     var byExplicitOptions = [];
@@ -3945,6 +3952,77 @@
     }
   }
 
+  /**
+   * Atualiza o número do carrinho no cabeçalho do tema. Melhor esforço:
+   * temas sem esses elementos simplesmente não mudam, e erros são ignorados.
+   */
+  function updateThemeCartCountBadges(cart) {
+    try {
+      if (!cart || typeof cart.item_count !== 'number') return 0;
+      var count = cart.item_count;
+      var updated = 0;
+      var textSelectors = [
+        '.cart-count-bubble span[aria-hidden="true"]',
+        '[data-cart-count]',
+        '[data-cart-item-count]',
+        '[data-header-cart-count]',
+        '.cart-count',
+        '.cart-count__count',
+        '.js-cart-count',
+        '.header__cart-count',
+        '.site-header__cart-count',
+        '.cart-link__bubble-num',
+        '#CartCount',
+        '#cart-count',
+        '#CartCount span',
+        '.cart-link__bubble'
+      ];
+      var seen = [];
+      textSelectors.forEach(function (selector) {
+        var nodes;
+        try { nodes = document.querySelectorAll(selector); } catch (_) { return; }
+        Array.prototype.forEach.call(nodes, function (node) {
+          try {
+            if (seen.indexOf(node) !== -1) return;
+            // Não sobrescreve contêineres que têm outros elementos dentro (ícones, etc.).
+            if (node.children && node.children.length > 0 && !node.querySelector('span')) return;
+            if (node.children && node.children.length > 0) return;
+            seen.push(node);
+            node.textContent = String(count);
+            if (count > 0) {
+              node.classList.remove('hidden');
+              node.removeAttribute('hidden');
+              if (node.parentElement && node.parentElement.classList.contains('cart-count-bubble')) {
+                node.parentElement.classList.remove('hidden');
+              }
+            }
+            updated += 1;
+          } catch (_) { /* ignora */ }
+        });
+      });
+
+      // Dawn e temas parecidos: quando o carrinho estava vazio, a bolha não existe no HTML.
+      if (count > 0 && !document.querySelector('.cart-count-bubble')) {
+        var bubbleHost = document.querySelector('#cart-icon-bubble');
+        if (bubbleHost) {
+          var bubble = document.createElement('div');
+          bubble.className = 'cart-count-bubble';
+          var visible = document.createElement('span');
+          visible.setAttribute('aria-hidden', 'true');
+          visible.textContent = String(count);
+          bubble.appendChild(visible);
+          bubbleHost.appendChild(bubble);
+          updated += 1;
+        }
+      }
+      console.log('[OmafitCart] Contador do carrinho atualizado em', updated, 'elemento(s):', count);
+      return updated;
+    } catch (e) {
+      console.warn('[OmafitCart] Não foi possível atualizar o contador do carrinho:', e);
+      return 0;
+    }
+  }
+
   function dispatchCartUpdatedEvents(cart) {
     var detail = { source: 'omafit_tryon', cart: cart || null };
     var eventNames = [
@@ -4086,7 +4164,8 @@
         if (!arRendered) {
           await refreshThemeCartSections();
         }
-        notifyThemeCartUpdate(arUpdatedCart || arAdd.cart || null);
+        updateThemeCartCountBadges(arUpdatedCart || arAdd.cart || null);
+      notifyThemeCartUpdate(arUpdatedCart || arAdd.cart || null);
         dispatchCartUpdatedEvents(arUpdatedCart || arAdd.cart || null);
         arReply(true, '');
       } else {
@@ -4159,7 +4238,8 @@
         if (!renderedBulk) {
           await refreshThemeCartSections();
         }
-        notifyThemeCartUpdate(updatedBulkCart || bulkAddResult.cart || null);
+        updateThemeCartCountBadges(updatedBulkCart || bulkAddResult.cart || null);
+      notifyThemeCartUpdate(updatedBulkCart || bulkAddResult.cart || null);
         dispatchCartUpdatedEvents(updatedBulkCart || bulkAddResult.cart || null);
         openCartDrawerIfRequested(shouldOpenDrawer);
         postResultToIframe(source, origin, {
@@ -4262,6 +4342,7 @@
       if (!renderedByTheme) {
         await refreshThemeCartSections();
       }
+      updateThemeCartCountBadges(updatedCart || addResult.cart || null);
       notifyThemeCartUpdate(updatedCart || addResult.cart || null);
       dispatchCartUpdatedEvents(updatedCart || addResult.cart || null);
       openCartDrawerIfRequested(shouldOpenDrawer);

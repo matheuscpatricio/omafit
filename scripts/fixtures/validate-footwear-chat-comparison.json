@@ -1,0 +1,185 @@
+{
+  "size_chart_cm": {
+    "39": 25,
+    "40": 25.7,
+    "41": 26.3,
+    "42": 27
+  },
+  "cases": [
+    {
+      "id": "footwear-01",
+      "synthetic_foot_cm": 25,
+      "expected_size": 39,
+      "request": {
+        "recommended_size": "BR 39",
+        "recommendation_mode": "single",
+        "intent": "initial_result",
+        "interaction_count": 0,
+        "shop_name": "MARONI",
+        "shop_domain": "arrascaneta-2.myshopify.com",
+        "language": "pt",
+        "product_name": "Tênis Maroni Branco",
+        "product_description": "Tênis casual branco de couro sintético, com solado de borracha e palmilha acolchoada.",
+        "collection_handle": "tenis"
+      }
+    },
+    {
+      "id": "footwear-02",
+      "synthetic_foot_cm": 25.7,
+      "expected_size": 40,
+      "request": {
+        "recommended_size": "BR 40",
+        "recommendation_mode": "single",
+        "intent": "initial_result",
+        "interaction_count": 0,
+        "shop_name": "MARONI",
+        "shop_domain": "arrascaneta-2.myshopify.com",
+        "language": "pt",
+        "product_name": "Tênis Maroni Branco",
+        "product_description": "Tênis casual branco de couro sintético, com solado de borracha e palmilha acolchoada.",
+        "collection_handle": "tenis"
+      }
+    },
+    {
+      "id": "footwear-03",
+      "synthetic_foot_cm": 26.3,
+      "expected_size": 41,
+      "request": {
+        "recommended_size": "BR 41",
+        "recommendation_mode": "single",
+        "intent": "initial_result",
+        "interaction_count": 0,
+        "shop_name": "MARONI",
+        "shop_domain": "arrascaneta-2.myshopify.com",
+        "language": "en",
+        "product_name": "Tênis Maroni Branco",
+        "product_description": "Tênis casual branco de couro sintético, com solado de borracha e palmilha acolchoada.",
+        "collection_handle": "tenis"
+      }
+    },
+    {
+      "id": "footwear-04",
+      "synthetic_foot_cm": 27,
+      "expected_size": 42,
+      "request": {
+        "recommended_size": "BR 42",
+        "recommendation_mode": "single",
+        "intent": "initial_result",
+        "interaction_count": 0,
+        "shop_name": "MARONI",
+        "shop_domain": "arrascaneta-2.myshopify.com",
+        "language": "es",
+        "product_name": "Tênis Maroni Branco",
+        "product_description": "Tênis casual branco de couro sintético, com solado de borracha e palmilha acolchoada.",
+        "collection_handle": "tenis"
+      }
+    },
+    {
+      "id": "footwear-05",
+      "synthetic_foot_cm": 24.9,
+      "expected_size": 39,
+      "request": {
+        "recommended_size": "BR 39",
+        "recommendation_mode": "single",
+        "intent": "custom_message",
+        "user_message": "Esse tênis é confortável para caminhar o dia todo?",
+        "interaction_count": 1,
+        "shop_name": "MARONI",
+        "shop_domain": "arrascaneta-2.myshopify.com",
+        "language": "pt",
+        "product_name": "Tênis Maroni Branco",
+        "product_description": "Tênis casual branco de couro sintético, com solado de borracha e palmilha acolchoada.",
+        "collection_handle": "tenis"
+      }
+    },
+    {
+      "id": "footwear-06",
+      "synthetic_foot_cm": 25.6,
+      "expected_size": 40,
+      "request": {
+        "recommended_size": "BR 40",
+        "recommendation_mode": "single",
+        "intent": "custom_message",
+        "user_message": "Normalmente uso 42. Devo escolher o tamanho recomendado mesmo assim?",
+        "interaction_count": 1,
+        "shop_name": "MARONI",
+        "shop_domain": "arrascaneta-2.myshopify.com",
+        "language": "pt",
+        "product_name": "Tênis Maroni Branco",
+        "product_description": "Tênis casual branco de couro sintético, com solado de borracha e palmilha acolchoada.",
+        "collection_handle": "tenis"
+      }
+    },
+    {
+      "id": "footwear-07",
+      "synthetic_foot_cm": 26.2,
+      "expected_size": 41,
+      "request": {
+        "recommended_size": "BR 41",
+        "recommendation_mode": "single",
+        "intent": "custom_message",
+        "user_message": "Is this sneaker made of leather?",
+        "interaction_count": 1,
+        "shop_name": "MARONI",
+        "shop_domain": "arrascaneta-2.myshopify.com",
+        "language": "en",
+        "product_name": "Tênis Maroni Branco",
+        "product_description": "Tênis casual branco de couro sintético, com solado de borracha e palmilha acolchoada.",
+        "collection_handle": "tenis"
+      }
+    },
+    {
+      "id": "footwear-08",
+      "synthetic_foot_cm": 26.9,
+      "expected_size": 42,
+      "request": {
+        "recommended_size": "BR 42",
+        "recommendation_mode": "single",
+        "intent": "custom_message",
+        "user_message": "¿Cuál es la talla que me recomiendas?",
+        "interaction_count": 1,
+        "shop_name": "MARONI",
+        "shop_domain": "arrascaneta-2.myshopify.com",
+        "language": "es",
+        "product_name": "Tênis Maroni Branco",
+        "product_description": "Tênis casual branco de couro sintético, com solado de borracha e palmilha acolchoada.",
+        "collection_handle": "tenis"
+      }
+    },
+    {
+      "id": "footwear-09",
+      "synthetic_foot_cm": 25.7,
+      "expected_size": 40,
+      "request": {
+        "recommended_size": "BR 40",
+        "recommendation_mode": "single",
+        "intent": "custom_message",
+        "user_message": "Esse modelo combina com calça jeans?",
+        "interaction_count": 1,
+        "shop_name": "MARONI",
+        "shop_domain": "arrascaneta-2.myshopify.com",
+        "language": "pt",
+        "product_name": "Tênis Maroni Branco",
+        "collection_handle": "tenis"
+      }
+    },
+    {
+      "id": "footwear-10",
+      "synthetic_foot_cm": 26.3,
+      "expected_size": 41,
+      "request": {
+        "recommended_size": "BR 41",
+        "recommendation_mode": "single",
+        "intent": "custom_message",
+        "user_message": "Which size should I add to my cart?",
+        "interaction_count": 1,
+        "shop_name": "MARONI",
+        "shop_domain": "arrascaneta-2.myshopify.com",
+        "language": "en",
+        "product_name": "Tênis Maroni Branco",
+        "product_description": "Tênis casual branco de couro sintético, com solado de borracha e palmilha acolchoada.",
+        "collection_handle": "tenis"
+      }
+    }
+  ]
+}

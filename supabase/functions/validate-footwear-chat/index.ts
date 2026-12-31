@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { bindRequestToActiveWidget } from "../_shared/widget-binding.ts";
+import { fetchOpenAIText } from "../_shared/openai-model.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -297,22 +298,14 @@ async function callOpenAI(userPrompt: string, language: string): Promise<GPTResp
     throw new Error('OPENAI_API_KEY not configured');
   }
 
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Authorization": `Bearer ${OPENAI_API_KEY}`,
-    },
-    body: JSON.stringify({
-      model: "gpt-4o-mini",
-      messages: [
-        { role: "system", content: getSystemPrompt(language) },
-        { role: "user", content: userPrompt },
-      ],
-      max_tokens: 220,
-      temperature: 0.5,
-      response_format: { type: "json_object" },
-    }),
+  const response = await fetchOpenAIText(OPENAI_API_KEY, {
+    messages: [
+      { role: "system", content: getSystemPrompt(language) },
+      { role: "user", content: userPrompt },
+    ],
+    max_tokens: 220,
+    temperature: 0.5,
+    response_format: { type: "json_object" },
   });
 
   if (!response.ok) {

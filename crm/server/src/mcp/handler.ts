@@ -202,7 +202,7 @@ export const TOOLS: ToolDef[] = [
     schema: z.object({
       ...dealRef, channel: z.enum(["email", "whatsapp", "call", "meeting", "note"]),
       direction: z.enum(["inbound", "outbound", "internal"]).default("outbound"), subject: z.string().optional(), content: z.string().min(1),
-      metadata: z.record(z.unknown()).optional(),
+      metadata: z.record(z.string(), z.unknown()).optional(),
     }),
     jsonSchema: {
       type: "object",

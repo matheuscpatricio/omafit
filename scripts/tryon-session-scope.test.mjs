@@ -68,7 +68,7 @@ function load(file, context, exports = {}) {
 
 function setup(session) {
   const warnings = [];
-  const state = { handler: null, signed: 0, attached: false };
+  const state = { handler: null, signed: 0, attached: false, queries: [] };
   const context = {
     URL, Response, Request, console: {
       log() {}, error() {},
@@ -83,8 +83,13 @@ function setup(session) {
         const q = {
           select() { return q; },
           eq(k, v) { filters[k] = v; return q; },
-          or() { return q; },
-          async limit() { return { data: state.attached ? [{ id: "attached" }] : [], error: null }; },
+          or(v) { filters.or = v; return q; },
+          gte(k, v) { filters['gte_' + k] = v; return q; },
+          limit(n) { filters.limit = n; return q; },
+          then(resolve, reject) {
+            state.queries.push({ table, ...filters });
+            return Promise.resolve({ data: state.attached ? [{ id: "attached" }] : [], error: null }).then(resolve, reject);
+          },
           async maybeSingle() {
             if (table === "tryon_sessions") return { data: session, error: null };
             if (table === "session_analytics") return { data: null, error: null };
@@ -166,7 +171,7 @@ async function uploadCall(body, attached = false) {
   const res = await t.state.handler(new Request("https://example.test/functions/v1/tryon-upload-url", {
     method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body),
   }));
-  return { res, warnings: t.warnings, signed: t.state.signed };
+  return { res, warnings: t.warnings, signed: t.state.signed, queries: JSON.parse(JSON.stringify(t.state.queries)) };
 }
 
 {
@@ -201,6 +206,42 @@ async function uploadCall(body, attached = false) {
   assert.equal(newUpload.res.status, 400);
   const authorizedUpload = await uploadCall({ mimeType: "image/jpeg", public_id: "wgt_pub_owner" });
   assert.equal(authorizedUpload.res.status, 200);
+}
+
+{
+  const timed = "tryon-models/1798459600523-abcdef.jpg";
+  const filter = (path) => "model_image.ilike.%" + path + "%,result_image.ilike.%" + path + "%";
+  for (const public_id of ["wgt_pub_owner", undefined]) {
+    const body = public_id ? { path: timed, public_id } : { path: timed };
+    const ok = await uploadCall(body);
+    assert.equal(ok.res.status, 200);
+    assert.deepEqual(ok.queries, [{
+      table: "tryon_sessions",
+      or: filter(timed),
+      limit: 1,
+      gte_created_at: new Date(1798459600523 - 60 * 60 * 1000).toISOString(),
+    }]);
+    assert.equal(ok.warnings.length, public_id ? 0 : 1);
+
+    const attached = await uploadCall(body, true);
+    assert.equal(attached.res.status, 403);
+    assert.equal(attached.signed, 0);
+  }
+
+  for (const path of ["tryon-models/legacy-photo.jpg", "tryon-models/123456789-abcdef.jpg", "tryon-models/17984596005234-abcdef.jpg"]) {
+    const legacy = await uploadCall({ path, public_id: "wgt_pub_owner" });
+    assert.equal(legacy.res.status, 200);
+    assert.deepEqual(legacy.queries, [{ table: "tryon_sessions", or: filter(path), limit: 1 }]);
+    assert.equal((await uploadCall({ path, public_id: "wgt_pub_owner" }, true)).res.status, 403);
+  }
+
+  const invalid = await uploadCall({ path: timed, public_id: "wgt_pub_unknown" });
+  assert.equal(invalid.res.status, 403);
+  assert.deepEqual(invalid.queries, []);
+
+  const garment = await uploadCall({ path: "tryon-garments/1798459600523-abcdef.jpg", public_id: "wgt_pub_owner" });
+  assert.equal(garment.res.status, 200);
+  assert.deepEqual(garment.queries, []);
 }
 
 console.log("tryon-session-scope.test.mjs: OK");

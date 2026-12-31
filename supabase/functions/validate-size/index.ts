@@ -18,6 +18,7 @@ import {
   sanitizeUntrustedDataText,
 } from "../_shared/stylist-security.ts";
 import { bindRequestToActiveWidget } from "../_shared/widget-binding.ts";
+import { fetchOpenAIText } from "../_shared/openai-model.ts";
 import {
   defaultSuggestedFromCandidates,
   inferSuggestedFromExplicacao,
@@ -1249,22 +1250,14 @@ async function callOpenAISingle(
   }
   const systemPrompt = [getSystemPrompt(language), opts.systemExtra].filter(Boolean).join("\n\n");
 
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Authorization": `Bearer ${OPENAI_API_KEY}`,
-    },
-    body: JSON.stringify({
-      model: "gpt-4o-mini",
-      messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userPrompt },
-      ],
-      max_tokens: opts.maxTokens,
-      temperature: opts.temperature ?? 0.55,
-      response_format: { type: "json_object" },
-    }),
+  const response = await fetchOpenAIText(OPENAI_API_KEY, {
+    messages: [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: userPrompt },
+    ],
+    max_tokens: opts.maxTokens,
+    temperature: opts.temperature ?? 0.55,
+    response_format: { type: "json_object" },
   });
 
   if (!response.ok) {
@@ -2114,22 +2107,14 @@ Return JSON:
     if (!OPENAI_API_KEY) {
       return { is_appropriate: true, response_message: "" };
     }
-    const response = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${OPENAI_API_KEY}`,
-      },
-      body: JSON.stringify({
-        model: "gpt-4o-mini",
-        messages: [
-          { role: "system", content: "You are a content moderation assistant." },
-          { role: "user", content: validationPrompt[language as keyof typeof validationPrompt] || validationPrompt['en'] },
-        ],
-        max_tokens: 90,
-        temperature: 0.3,
-        response_format: { type: "json_object" },
-      }),
+    const response = await fetchOpenAIText(OPENAI_API_KEY, {
+      messages: [
+        { role: "system", content: "You are a content moderation assistant." },
+        { role: "user", content: validationPrompt[language as keyof typeof validationPrompt] || validationPrompt['en'] },
+      ],
+      max_tokens: 90,
+      temperature: 0.3,
+      response_format: { type: "json_object" },
     });
 
     const data = await response.json();

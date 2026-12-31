@@ -108,7 +108,7 @@ export interface McpToolDefinition<TInput = unknown> {
   name: string;
   title: string;
   description: string;
-  inputSchema: z.ZodType<TInput, z.ZodTypeDef, unknown>;
+  inputSchema: z.ZodType<TInput, unknown>;
   annotations: McpToolAnnotations;
   handler: (input: TInput, auth: McpAuthContext) => Promise<McpToolResult>;
 }

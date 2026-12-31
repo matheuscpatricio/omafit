@@ -48,6 +48,25 @@ export function decryptPiiNode(ciphertext, keyBase64Override) {
   }
 }
 
+
+export function encryptPiiNode(plaintext, keyBase64Override) {
+  const value = String(plaintext ?? "");
+  if (!value) return null;
+  const rawKey = String(keyBase64Override ?? process.env.OMAFIT_PII_ENCRYPTION_KEY ?? "").trim();
+  if (!rawKey) return null;
+  try {
+    const keyBuf = Buffer.from(rawKey, "base64");
+    if (keyBuf.length !== 32) return null;
+    const iv = crypto.randomBytes(PII_IV_BYTES);
+    const cipher = crypto.createCipheriv("aes-256-gcm", keyBuf, iv);
+    const encrypted = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    return PII_PREFIX + Buffer.concat([iv, encrypted, tag]).toString("base64");
+  } catch {
+    return null;
+  }
+}
+
 function toBase64Url(input) {
   return Buffer.from(input, "utf8")
     .toString("base64")

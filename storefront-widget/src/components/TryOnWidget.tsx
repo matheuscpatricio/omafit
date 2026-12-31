@@ -39,6 +39,7 @@ import {
   type OmafitCatalogCandidate,
 } from '../utils/omafitCatalogClient';
 import { diversifyStylistCards } from '../utils/diversifyStylistCards';
+import { resolvePriorTryOnBaseUrl, wantsStylistProductSuggestions } from '../utils/stylistIntent';
 import { getOmafitCatalogRuntimeConfig } from '../utils/omafitEnv';
 import { pickSuggestedHandleFromUserText, userWantsTryOnGeneration } from '../utils/chatTryOnIntent';
 import { productLooksLikeNonGarmentForTryOn } from '../utils/nonGarmentProduct';
@@ -2748,17 +2749,22 @@ const handleSubmit = async (
      * MediaPipe recalcula medidas na nova imagem; validação de foto mais permissiva (render sintético).
      */
     priorTryOnOutputAsPerson?: boolean;
+    priorTryOnOutputUrl?: string | null;
   }
 ) => {
   let modelFile: File | null = modelFileOverride ?? modelImage ?? null;
 
+  const priorTryOnUrl = resolvePriorTryOnBaseUrl(
+    tryOnOpts?.priorTryOnOutputUrl ?? chainTryOnOutputUrlRef.current,
+    resultImage,
+  );
   const usePriorTryOnOutput =
-    Boolean(tryOnOpts?.priorTryOnOutputAsPerson) && Boolean(chainTryOnOutputUrlRef.current?.trim());
+    Boolean(tryOnOpts?.priorTryOnOutputAsPerson) && Boolean(priorTryOnUrl);
 
-  if (usePriorTryOnOutput && chainTryOnOutputUrlRef.current) {
+  if (usePriorTryOnOutput && priorTryOnUrl) {
     invalidatePreparedModelAssets();
     try {
-      modelFile = await fetchUrlAsTryOnModelFile(chainTryOnOutputUrlRef.current);
+      modelFile = await fetchUrlAsTryOnModelFile(priorTryOnUrl);
     } catch (fetchErr) {
       console.error('❌ Imagem encadeada do try-on:', fetchErr);
       const chainErr =
@@ -3670,7 +3676,8 @@ const handleSubmit = async (
     const h = String(handle || '').trim();
     if (!h) return;
 
-    if (options?.autoSubmitTryOn && !modelImage && !chainTryOnOutputUrlRef.current?.trim()) {
+    const priorBaseUrl = resolvePriorTryOnBaseUrl(chainTryOnOutputUrlRef.current, resultImage);
+    if (options?.autoSubmitTryOn && !modelImage && !priorBaseUrl) {
       setChatMessages((prev) => [
         ...prev,
         { role: 'assistant', content: t('tryOnNeedsPhoto'), timestamp: Date.now() },
@@ -3788,7 +3795,8 @@ const handleSubmit = async (
             overrideProductId: pid,
             overrideProductName: pname,
             overrideCollectionType: inferredCollectionType,
-            priorTryOnOutputAsPerson: Boolean(chainTryOnOutputUrlRef.current?.trim()),
+            priorTryOnOutputAsPerson: Boolean(priorBaseUrl),
+            priorTryOnOutputUrl: priorBaseUrl,
           });
         }, 80);
       } else {
@@ -4204,7 +4212,14 @@ const handleSubmit = async (
       }
       const collectionHandlesLine = shopifyCollectionHandles.join(', ');
 
-      if (stylistEnabled && intention === 'custom' && customMessage && canOmafitSearch) {
+      const allowStylistCards = wantsStylistProductSuggestions({
+        message: customMessage,
+        styleIntent: explicitStyleIntent,
+        intencaoUsuario: intention === 'add_to_cart' ? 'consultor_outfit_inicial' : 'custom_message',
+        interactionCount,
+      });
+
+      if (stylistEnabled && intention === 'custom' && customMessage && canOmafitSearch && allowStylistCards) {
         const ctx = collectionHandlesLine ? ` | coleções Shopify: ${collectionHandlesLine}` : '';
         const enrichedQuery = [customMessage, localProductName, localProductDescription]
           .filter((s) => String(s || '').trim())
@@ -4460,7 +4475,7 @@ const handleSubmit = async (
         }
 
         let suggestedProductsBlock: ChatMessage['suggestedProducts'];
-        if (stylistEnabled && candidate_products?.length) {
+        if (stylistEnabled && allowStylistCards && candidate_products?.length) {
           const cmap = new Map(candidate_products.map((c) => [c.handle.toLowerCase(), c]));
           const resolveCardCandidate = (token: string) => {
             const raw = String(token || '').trim();
@@ -5373,7 +5388,7 @@ const handleSubmit = async (
           {/* Chat Messages — uma coluna; imagens de try-on vêm nas bolhas da loja */}
           <div
             className={`flex min-h-0 flex-1 flex-col space-y-3 overflow-y-auto ${
-              embed ? 'px-3 pb-2 pt-3 pl-14 md:px-4 md:pb-2 md:pt-3 md:pl-14' : 'p-3'
+              embed ? 'px-2.5 pb-2 pt-12 md:px-4 md:pb-2 md:pt-12' : 'px-2.5 pb-2 pt-12 md:p-4'
             }`}
           >
             {!isSidebarLayout && localStoreLogo && localStoreLogo.trim() !== '' && (
@@ -5398,14 +5413,14 @@ const handleSubmit = async (
               return (
               <motion.div
                 key={`${message.timestamp}-${index}`}
-                className={`flex gap-2 ${message.role === 'assistant' ? 'justify-start' : 'justify-end'}`}
+                className={`flex gap-1.5 md:gap-2 ${message.role === 'assistant' ? 'justify-start' : 'justify-end'}`}
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
               >
                 {message.role === 'assistant' && localStoreLogo && (
-                  <div className="flex-shrink-0 w-8 h-8 rounded-full overflow-hidden bg-white shadow-sm flex items-center justify-center p-1">
+                  <div className="flex-shrink-0 w-6 h-6 md:w-7 md:h-7 rounded-full overflow-hidden bg-white shadow-sm flex items-center justify-center p-0.5">
                     <img
                       src={localStoreLogo}
                       alt={localStoreName}
@@ -5414,10 +5429,10 @@ const handleSubmit = async (
                   </div>
                 )}
                 <div
-                  className={`max-w-[80%] rounded-2xl p-4 ${
+                  className={`rounded-2xl px-3.5 py-3 md:p-4 ${
                     message.role === 'assistant'
-                      ? 'bg-gray-100 text-gray-900'
-                      : 'text-white'
+                      ? 'max-w-[90%] md:max-w-[85%] bg-gray-100 text-gray-900'
+                      : 'max-w-[82%] text-white'
                   }`}
                   style={message.role === 'user' ? { backgroundColor: localPrimaryColor, color: getContrastTextColor(localPrimaryColor) } : {}}
                 >

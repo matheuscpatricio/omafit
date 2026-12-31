@@ -3358,15 +3358,15 @@ const handleSubmit = async (
 
             chainTryOnOutputUrlRef.current = String(imageUrl || '').trim() || chainTryOnOutputUrlRef.current;
 
-            const algoSize =
-              String(
-                tryOnAlgorithmSizeRef.current ||
-                  calculatedSizeRef.current ||
-                  recommendedSizeRef.current ||
-                  '',
-              ).trim() || 'M';
+            // Linha guardada só com recomendação única real; sem ela (ou fallback "M"),
+            // o produto não entra no carrinho por aqui.
+            const algoSize = String(
+              sizeRecommendationRef.current?.mode === 'single'
+                ? sizeRecommendationRef.current.primarySize || ''
+                : '',
+            ).trim();
 
-            if (jobCtx) {
+            if (jobCtx && algoSize) {
               const vid = resolveWidgetCartVariantId({
                 catalog: jobCtx.catalogSnapshot,
                 selectedVariantOptions: jobCtx.selectedVariantOptionsSnapshot,

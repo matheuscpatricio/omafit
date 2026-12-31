@@ -147,7 +147,7 @@ import {
   resolveWidgetCartVariantId,
   safeDecodeUriComponent,
 } from '../services/tryonProductContext';
-import { decideCartSize, cartSizeChoiceCopy, type SizeChoice } from '../utils/cartSizeChoice';
+import { decideCartSize, cartSizeChoiceCopy, cartSizeChoiceHint, type SizeChoice } from '../utils/cartSizeChoice';
 export function TryOnWidget({
   garmentImage,
   productId = 'unknown',
@@ -3361,11 +3361,11 @@ const handleSubmit = async (
 
             chainTryOnOutputUrlRef.current = String(imageUrl || '').trim() || chainTryOnOutputUrlRef.current;
 
-            // Linha guardada só com recomendação única real; sem ela (ou fallback "M"),
+            // Linha guardada só com recomendação real (única, ou 'entre' com tamanho final); sem ela (ou fallback "M"),
             // o produto não entra no carrinho por aqui.
             const algoSize = String(
-              sizeRecommendationRef.current?.mode === 'single'
-                ? sizeRecommendationRef.current.primarySize || ''
+              sizeRecommendationRef.current?.mode === 'single' || sizeRecommendationRef.current?.mode === 'between'
+                ? sizeRecommendationRef.current.finalSize || ''
                 : '',
             ).trim();
 
@@ -3886,6 +3886,7 @@ const handleSubmit = async (
         recommendationMode: sizeRecommendationRef.current?.mode || null,
         recommendedSize: sizeRecommendationRef.current?.primarySize || null,
         alternateSize: sizeRecommendationRef.current?.alternateSize || null,
+        finalSize: sizeRecommendationRef.current?.finalSize || null,
         shopperSelectedSize: shopperSize || null,
       });
 
@@ -4650,6 +4651,7 @@ const handleSubmit = async (
       recommendationMode: sizeRecommendationRef.current?.mode || null,
       recommendedSize: sizeRecommendationRef.current?.primarySize || null,
       alternateSize: sizeRecommendationRef.current?.alternateSize || null,
+      finalSize: sizeRecommendationRef.current?.finalSize || null,
       shopperSelectedSize: shopperChosenSize,
     });
 
@@ -5694,7 +5696,7 @@ const handleSubmit = async (
               {pendingSizeChoice && (
                 <div className="mb-3 rounded-xl border border-black/10 bg-white p-3" role="group" aria-label={cartSizeChoiceCopy(currentLanguage).title}>
                   <p className="text-sm font-semibold text-center text-gray-800">{cartSizeChoiceCopy(currentLanguage).title}</p>
-                  <p className="text-xs text-center text-gray-500 mt-1 mb-2">{cartSizeChoiceCopy(currentLanguage).hint}</p>
+                  <p className="text-xs text-center text-gray-500 mt-1 mb-2">{cartSizeChoiceHint(currentLanguage, pendingSizeChoice.suggested)}</p>
                   {pendingSizeChoice.choices.length > 0 ? (
                     <div className="flex flex-wrap justify-center gap-2">
                       {pendingSizeChoice.choices.map((choice) => {

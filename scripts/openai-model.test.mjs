@@ -11,6 +11,9 @@ const compiled = ts.transpileModule(source, {
 const { buildOpenAITextBody, fetchOpenAIText, resolveOpenAITextModel, resolveOpenAIFallbackModel, shouldFallbackOpenAI } =
   await import("data:text/javascript;base64," + Buffer.from(compiled).toString("base64"));
 
+// Keep expected model-response logs out of the test output.
+console.log = () => {};
+
 const request = {
     messages: [
         { role: "system", content: "Return JSON." },
@@ -256,5 +259,71 @@ test("throws after both models time out", async () => {
         assert.equal(count, 2);
     } finally {
         console.warn = originalWarn;
+    }
+});
+
+test("uses 12 s for primary and 20 s for fallback by default", async () => {
+    const { resolveOpenAITimeouts } = await import("data:text/javascript;base64," + Buffer.from(compiled).toString("base64"));
+    const names = ["OMAFIT_OPENAI_TEXT_TIMEOUT_MS", "OMAFIT_OPENAI_TEXT_FALLBACK_TIMEOUT_MS"];
+    const previous = names.map(n => process.env[n]);
+    const originalSetTimeout = globalThis.setTimeout;
+    const originalWarn = console.warn;
+    const delays = [];
+    try {
+        for (const n of names) delete process.env[n];
+        assert.deepEqual(resolveOpenAITimeouts(), { primaryMs: 12000, fallbackMs: 20000 });
+
+        let calls = 0;
+        globalThis.setTimeout = (fn, ms, ...args) => {
+            delays.push(ms);
+            return originalSetTimeout(fn, 0, ...args);
+        };
+        console.warn = () => {};
+        await assert.rejects(fetchOpenAIText("test-key", request, {
+            model: "gpt-6-luna",
+            fallbackModel: "gpt-5.6-luna",
+            fetch: async () => {
+                calls++;
+                return new Promise(() => {});
+            },
+        }), { name: "TimeoutError" });
+        globalThis.setTimeout = originalSetTimeout;
+        assert.equal(calls, 2);
+        assert.deepEqual(delays, [12000, 20000]);
+
+        process.env.OMAFIT_OPENAI_TEXT_TIMEOUT_MS = " 8000 ";
+        process.env.OMAFIT_OPENAI_TEXT_FALLBACK_TIMEOUT_MS = "15000";
+        assert.deepEqual(resolveOpenAITimeouts(), { primaryMs: 8000, fallbackMs: 15000 });
+
+        for (const invalid of ["", "0", "-1", "abc", "1.5", "Infinity", "999999999999"]) {
+            process.env.OMAFIT_OPENAI_TEXT_TIMEOUT_MS = invalid;
+            process.env.OMAFIT_OPENAI_TEXT_FALLBACK_TIMEOUT_MS = invalid;
+            assert.deepEqual(resolveOpenAITimeouts(), { primaryMs: 12000, fallbackMs: 20000 });
+        }
+    } finally {
+        globalThis.setTimeout = originalSetTimeout;
+        console.warn = originalWarn;
+        names.forEach((n, i) => {
+            if (previous[i] === undefined) delete process.env[n];
+            else process.env[n] = previous[i];
+        });
+    }
+});
+
+test("logs which model responded without logging request content", async () => {
+    const originalLog = console.log;
+    const logs = [];
+    console.log = (...args) => logs.push(args);
+    try {
+        await scenario([json({ ok: true })], "gpt-6-luna");
+        assert.equal(logs.length, 1);
+        assert.equal(logs[0][0], "[openai-model] response");
+        assert.equal(logs[0][1].model, "gpt-6-luna");
+        assert.equal(logs[0][1].attempt, "primary");
+        assert.equal(logs[0][1].status, 200);
+        assert.ok(!JSON.stringify(logs).includes("test-key"));
+        assert.ok(!JSON.stringify(logs).includes(request.messages[1].content));
+    } finally {
+        console.log = originalLog;
     }
 });

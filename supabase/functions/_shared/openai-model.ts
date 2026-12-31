@@ -88,7 +88,23 @@ export function shouldFallbackOpenAI(status: number, errorBody: unknown): boolea
   return /(?:is|are) not supported with this model|does not support .* with this model/.test(message);
 }
 
-const OPENAI_TIMEOUT_MS = 30_000;
+const OPENAI_PRIMARY_TIMEOUT_MS = 12_000;
+const OPENAI_FALLBACK_TIMEOUT_MS = 20_000;
+
+function readTimeout(name: string, defaultMs: number): number {
+  const raw = readEnv(name)?.trim();
+  if (!raw || !/^\d+$/.test(raw)) return defaultMs;
+  const value = Number(raw);
+  // Node and Deno timers overflow above 2,147,483,647 ms.
+  return Number.isSafeInteger(value) && value > 0 && value <= 2_147_483_647 ? value : defaultMs;
+}
+
+export function resolveOpenAITimeouts(): { primaryMs: number; fallbackMs: number } {
+  return {
+    primaryMs: readTimeout("OMAFIT_OPENAI_TEXT_TIMEOUT_MS", OPENAI_PRIMARY_TIMEOUT_MS),
+    fallbackMs: readTimeout("OMAFIT_OPENAI_TEXT_FALLBACK_TIMEOUT_MS", OPENAI_FALLBACK_TIMEOUT_MS),
+  };
+}
 
 class OpenAITimeoutError extends Error {
   constructor() {
@@ -104,14 +120,18 @@ function logFallback(from: string, to: string, status: number | null, code: stri
 export async function fetchOpenAIText(
   apiKey: string,
   request: OpenAITextRequest,
-  options: { model?: string; fallbackModel?: string; fetch?: typeof fetch; timeoutMs?: number } = {},
+  options: { model?: string; fallbackModel?: string; fetch?: typeof fetch; timeoutMs?: number; fallbackTimeoutMs?: number } = {},
 ): Promise<Response> {
   const primary = options.model ?? resolveOpenAITextModel();
   const fallback = options.fallbackModel?.trim() || resolveOpenAIFallbackModel();
   const doFetch = options.fetch ?? fetch;
-  const timeoutMs = options.timeoutMs ?? OPENAI_TIMEOUT_MS;
+  const timeouts = resolveOpenAITimeouts();
+  const primaryTimeoutMs = options.timeoutMs ?? timeouts.primaryMs;
+  const fallbackTimeoutMs = options.fallbackTimeoutMs ?? options.timeoutMs ?? timeouts.fallbackMs;
 
-  const send = async (model: string): Promise<Response> => {
+  const send = async (model: string, attempt: "primary" | "fallback"): Promise<Response> => {
+    const timeoutMs = attempt === "primary" ? primaryTimeoutMs : fallbackTimeoutMs;
+    const started = Date.now();
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_, reject) => {
@@ -134,6 +154,12 @@ export async function fetchOpenAIText(
           });
           // Include reading the response body in the timeout.
           const text = await response.text();
+          console.log("[openai-model] response", {
+            model,
+            attempt,
+            status: response.status,
+            durationMs: Date.now() - started,
+          });
           const noBody = response.status === 204 || response.status === 205 || response.status === 304;
           return new Response(noBody ? null : text, {
             status: response.status,
@@ -148,22 +174,22 @@ export async function fetchOpenAIText(
     }
   };
 
-  if (primary === fallback) return await send(primary);
+  if (primary === fallback) return await send(primary, "primary");
 
   let response: Response;
   try {
-    response = await send(primary);
+    response = await send(primary, "primary");
   } catch (error) {
     if (!(error instanceof OpenAITimeoutError)) throw error;
     logFallback(primary, fallback, null, "timeout");
-    return await send(fallback);
+    return await send(fallback, "fallback");
   }
   if (response.ok) return response;
 
   if (response.status >= 500 && response.status <= 599) {
     logFallback(primary, fallback, response.status, "server_error");
     await response.body?.cancel().catch(() => {});
-    return await send(fallback);
+    return await send(fallback, "fallback");
   }
 
   const text = await response.clone().text();
@@ -180,5 +206,5 @@ export async function fetchOpenAIText(
     : undefined;
   logFallback(primary, fallback, response.status, typeof error?.code === "string" ? error.code : null);
   await response.body?.cancel().catch(() => {});
-  return await send(fallback);
+  return await send(fallback, "fallback");
 }

@@ -27,6 +27,10 @@ import {
   resolveCandidateHandleFromGptToken,
   sanitizeSuggestedProducts,
 } from "../_shared/stylist-suggested-products.ts";
+import {
+  buildConciseOpeningSizeLine,
+  wantsStylistProductSuggestions,
+} from "../_shared/stylist-intent.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -863,6 +867,14 @@ function stripSingleSizeClaims(text: string): string {
     .trim();
 }
 
+function stripLeadingSizeSentence(text: string): string {
+  return String(text || '')
+    .replace(/^\s*(?:Seu tamanho|Tu talla|Your size)\s*[:\-][^.!?\n]+[.!?]?\s*/iu, '')
+    .replace(/^\s*(?:Para\s+(?:o|a|el|la)\s+[^,]+,\s*)?(?:seu tamanho ideal|tu talla ideal|your ideal size)\s+(?:é|es|is)\s+[^.!?\n]+[.!?]?\s*/iu, '')
+    .replace(/^\s*For\s+[^,]+,\s*your\s+ideal\s+size\s+is\s+[^.!?\n]+[.!?]?\s*/iu, '')
+    .trim();
+}
+
 function withAuthoritativeRecommendation(
   gptResponse: GPTResponse,
   data: ValidateSizeRequest
@@ -876,17 +888,18 @@ function withAuthoritativeRecommendation(
   const tamanho = String(data.tamanho_calculado_algoritmo || '').trim();
   const language = data.language === 'es' || data.language === 'en' ? data.language : 'pt';
   const shopperFirstName = sanitizeStylistShopperFirstName(data.shopper_first_name);
-  if ((data.interaction_count ?? 0) === 0 && mode !== 'single') {
-    return {
-      ...gptResponse,
-      tamanho_final: tamanho,
-      explicacao: prependShopperFirstNameGreeting(authoritative, shopperFirstName, language),
-      confianca: confidence,
-    };
-  }
-  const body = mode === 'single' ? stripSingleSizeClaims(gptResponse.explicacao) : stripSingleSizeClaims(gptResponse.explicacao);
-  const already = body.includes(authoritative.slice(0, Math.min(40, authoritative.length)));
-  const combined = already ? body : `${authoritative} ${body}`.trim();
+
+  const conciseSizeLine = buildConciseOpeningSizeLine({
+    language,
+    mode,
+    primarySize: tamanho || gptResponse.tamanho_final,
+    recommendationText: data.recommendation_text,
+    fitBreakdown: data.fit_breakdown,
+  });
+
+  const body = stripLeadingSizeSentence(stripSingleSizeClaims(gptResponse.explicacao));
+  const lead = conciseSizeLine || authoritative;
+  const combined = body ? `${lead}\n\n${body}`.trim() : lead;
   const finalExplicacao =
     (data.interaction_count ?? 0) === 0
       ? prependShopperFirstNameGreeting(combined, shopperFirstName, language)
@@ -2044,13 +2057,13 @@ function buildBaseStylistConsultantPrompt(data: ValidateSizeRequest, language: s
   const isFollowUpChatTurn = isStylistFollowUpTurn(data);
   const openingRuleEs = isFollowUpChatTurn
     ? "TURNO DE SEGUIMIENTO: NO repitas la talla recomendada, las medidas ni la frase 'Para el/la PRODUCTO, tu talla ideal es...' ni 'ya llevas esta prenda'. Responde directo y natural al pedido de estilo."
-    : 'OBLIGATORIO — primera frase de explicacao: debe ser exactamente del tipo: "Para el/la NOMBRE_DEL_PRODUCTO, tu talla ideal es TALLA" (elige "el" o "la" según el nombre) usando el nombre del producto del contexto y exactamente el valor tamanho_final (debe coincidir con la talla recomendada del contexto).\nOBLIGATORIO — texto tras esa primera frase: la siguiente frase debe dejar claro que el cliente ya lleva esa prenda (nombre del producto en contexto) y solo entonces sugerir 1–3 complementos de los CANDIDATOS.';
+    : 'OBLIGATORIO — mensaje inicial: empieza con UNA sola línea corta y directa de talla (ej.: "Tu talla: P, más ajustada en el pecho.") SIN repetir análisis por región ni frases dubitativas ("puede quedar bien... pero puede quedar holgado...").\nOBLIGATORIO — foco principal (3–4 frases cortas): habla sobre la PRENDA actual (caída/corte, tejido/estructura, ocasión de uso) y con qué combinaciones funciona mejor. NO devuelvas tarjetas en suggested_products en este primer mensaje (usa "suggested_products": []).';
   const openingRuleEn = isFollowUpChatTurn
     ? "FOLLOW-UP TURN: Do NOT repeat the size recommendation, measurement breakdown, 'For PRODUCT_NAME, your ideal size is...', or 'You are already wearing...'. Answer the shopper's style request directly and naturally."
-    : 'MANDATORY — first sentence of explicacao: must follow exactly: "For PRODUCT_NAME, your ideal size is SIZE" using the product name from context and exactly tamanho_final (must match recommended size in context).\nMANDATORY — text after that first sentence: the next sentence must state clearly the shopper is already wearing that product (same name), then suggest 1–3 complements from CANDIDATES.';
+    : 'MANDATORY — opening message: start with ONE short direct size line (e.g. "Your size: S, slightly snugger at the chest.") with NO per-region breakdown and NO hedging ("may feel good... might feel loose...").\nMANDATORY — main focus (3–4 short sentences): talk about the GARMENT itself (fit/drape, fabric/structure, occasion) and what it pairs well with. Do NOT push unsolicited product cards on this opening message (return "suggested_products": []).';
   const openingRulePt = isFollowUpChatTurn
     ? "TURNO DE CONTINUAÇÃO: NÃO repita o tamanho recomendado, a análise de medidas, 'Para o/a PRODUTO, seu tamanho ideal é...' nem 'você já está vestindo...'. Responda de forma direta e natural ao pedido de estilo do cliente."
-    : 'OBRIGATÓRIO — primeira frase da explicacao: deve seguir exatamente o formato: "Para o/a NOME_DO_PRODUTO, seu tamanho ideal é TAMANHO" (use "o" ou "a" antes do nome, conforme for natural — ex.: "o Suéter …", "a Calça …") usando o nome do produto do contexto e exatamente tamanho_final (deve coincidir com o tamanho recomendado no contexto).\nOBRIGATÓRIO — texto após essa primeira frase: a seguinte frase deve deixar claro que o cliente já está com essa peça (nome do produto) e só então sugerir 1–3 complementos dos CANDIDATOS.';
+    : 'OBRIGATÓRIO — mensagem inicial: comece com UMA única linha curta e direta de tamanho (ex.: "Seu tamanho: P, mais ajustado no peito.") SEM repetir análise por região e SEM texto hesitante ("pode ficar bom... mas pode ficar folgado...").\nOBRIGATÓRIO — foco principal (3–4 frases curtas): fale sobre a ROUPA atual (caimento, tecido/estrutura, ocasião) e com quais combinações ela funciona bem. NÃO envie cards em suggested_products nesta mensagem inicial (retorne "suggested_products": []).';
 
   if (language === "es") {
     return `El cliente escribió:\n"${msg}"\n\nPrenda que está probando: ${data.product_name || "producto actual"}\nCategoría (colección / silueta): ${data.categoria} ${catHintEs}\nTalla recomendada (contexto): ${data.tamanho_calculado_algoritmo}${storeContext}\n${genderCtx}${productCatalogContext}\n${chatHistoryText}${briefCtx}\nCANDIDATOS (solo puedes recomendar estos handles):\n${lines || "(vacío)"}\n\nTú decides la curación: elige los 1–3 handles que mejor respondan al mensaje (el orden de la lista no es ranking final).\n\nResponda como estilista ("tú", "para ti", "en tu caso"); explicacion clara — unas 3 a 5 frases cortas; evite superar ~650 caracteres.\n${openingRuleEs}\nRespeta el perfil de género (ej.: perfil masculino — nunca menciones faldas/vestidos; sugiere vaqueros, pantalón de vestir, bermuda).\nREGLA DE COHERENCIA Y HONESTIDAD: solo recomienda prendas complementarias que realmente encajen con la prenda actual y con la intención de estilo solicitada (more_formal = sastrería/social, nunca sudadera/bermuda; more_casual = jeans/camiseta/casual, nunca camisa de vestir/traje/gala; other_style = estética distinta sin repetir handles excluidos). Nunca llames a una prenda formal/estructurada (como un abrigo/sobretudo o blazer) "casual para el día a día". Si CANDIDATOS está vacío o la tienda tiene un catálogo más formal/estructurado (style_match_status=closest_available o no_match), dilo con honestidad y sugiere solo la alternativa más relajada que realmente exista (o devuelve "suggested_products": []). En el JSON, "suggested_products" solo puede contener handles exactos de CANDIDATOS.\nDevuelve JSON con tamanho_final, explicacao, coerencia, confianca y suggested_products.`;
@@ -2190,6 +2203,7 @@ REGRAS IMPORTANTES:
 6. Respeite o CONTEXTO DE GÉNERO (perfil masculino: nunca mencione saias/vestidos na explicacao)
 7. Priorize o produto atual (nome no contexto): ancoral o conselho nele antes de só destacar outras peças.
 8. Só vestuário na explicacao: não sugira calçados nem acessórios (óculos, relógio, bolsa, cinto, boné, etc.).
+9. NÃO sugira nem recomende outra peça/produto se o cliente fez apenas uma pergunta sobre tamanho, caimento, tecido ou sobre a peça atual; responda somente à pergunta e retorne "suggested_products": [].
 9. ${catalogHardRules}
 
 Retorne no formato JSON:
@@ -2218,6 +2232,7 @@ REGLAS IMPORTANTES:
 5. Respeta el CONTEXTO DE GÉNERO en las combinaciones (perfil masculino: nunca menciones faldas/vestidos en explicacao)
 6. Prioriza el producto actual (nombre en contexto): ancla el consejo en él antes de destacar solo otras prendas.
 7. Solo ropa en explicacao: no sugieras calzado ni accesorios (gafas, reloj, bolso, cinturón, gorra, etc.).
+8. NO sugieras ni recomiendes otra prenda si el cliente solo hizo una pregunta sobre talla, ajuste, tejido o sobre la prenda actual; responde únicamente a la pregunta y devuelve "suggested_products": [].
 8. ${catalogHardRules}
 
 Retorna en formato JSON:
@@ -2246,6 +2261,7 @@ IMPORTANT RULES:
 5. Follow GENDER CONTEXT for outfit pairings (male profile: never mention skirts/dresses in explicacao)
 6. Prioritize the current product (name in context): anchor advice on it before only highlighting other pieces.
 7. Clothing only in explicacao: do not suggest footwear or accessories (sunglasses, watch, bag, belt, hat, etc.).
+8. Do NOT suggest or pitch another product when the shopper only asked a question about size, fit, fabric, or the current piece; answer the question directly and return "suggested_products": [].
 8. ${catalogHardRules}
 
 Return in JSON format:
@@ -2750,11 +2766,20 @@ Deno.serve(async (req: Request) => {
           );
         }
       }
-      userPrompt = (hasCandidateProducts || hasExplicitStyleIntent)
-        ? buildStylistConsultantPrompt(data, language)
-        : data.intencao_usuario === "consultor_outfit_inicial"
-          ? buildGrowthConsultantOpeningPrompt(data, language)
-          : buildCustomMessagePrompt(data, language);
+      const allowProductSuggestionsForPrompt = wantsStylistProductSuggestions({
+        message: data.custom_message,
+        styleIntent: data.style_intent || data.stylist_brief?.style_intent,
+        intencaoUsuario: data.intencao_usuario,
+        interactionCount,
+      });
+      userPrompt =
+        data.intencao_usuario === "consultor_outfit_inicial"
+          ? hasCandidateProducts
+            ? buildStylistConsultantPrompt(data, language)
+            : buildGrowthConsultantOpeningPrompt(data, language)
+          : allowProductSuggestionsForPrompt && (hasCandidateProducts || hasExplicitStyleIntent)
+            ? buildStylistConsultantPrompt(data, language)
+            : buildCustomMessagePrompt(data, language);
     } else if (data.intencao_usuario === "sugerir_combinacoes") {
       userPrompt = buildComplementaryPrompt(data, language);
     } else if (data.intencao_usuario === "induzir_adicionar_carrinho") {
@@ -2843,7 +2868,19 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    if (hasCandidateProducts && data.candidate_products) {
+    const allowProductSuggestions = wantsStylistProductSuggestions({
+      message: data.custom_message,
+      styleIntent: data.style_intent || data.stylist_brief?.style_intent,
+      intencaoUsuario: data.intencao_usuario,
+      interactionCount,
+    });
+
+    if (!allowProductSuggestions) {
+      gptResponse = {
+        ...gptResponse,
+        suggested_products: [],
+      };
+    } else if (hasCandidateProducts && data.candidate_products) {
       let suggested = sanitizeSuggestedProducts(
         gptResponse.suggested_products,
         data.candidate_products,

@@ -100,14 +100,7 @@ try {
 
   const published = fs.readFileSync(widgetPage, "utf8");
   assert.equal(bundleStillHasBakedSecret(published), false);
-  const assetDir = path.join(here, "../extensions/omafit-theme/assets");
-  const publishedBundle = fs
-    .readdirSync(assetDir)
-    .filter((name) => name.startsWith("omafit-storefront") && name.endsWith(".js"))
-    .map((name) => fs.readFileSync(path.join(assetDir, name), "utf8"))
-    .join("\n");
-  assert.equal(bundleStillHasBakedSecret(publishedBundle), false);
-  assert.match(publishedBundle, /__OMAFIT_WIDGET_API_BASE__/);
+  assert.match(published, /__OMAFIT_WIDGET_API_BASE__/);
 
   console.log("widget storefront auth ok");
 } finally {

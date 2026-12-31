@@ -28,7 +28,7 @@ export async function loader({ request }) {
     return new Response(null, { status: 204, headers: getWidgetCatalogCorsHeaders(request) });
   }
   const shopDomain = shopFromPayload({}, request);
-  const limited = enforceWidgetRateLimit(request, shopDomain, {
+  const limited = enforceWidgetRateLimit(request, "", {
     shopLimit: { scope: "email-read", limit: 30 },
     ipLimit: { scope: "email-read", limit: 60 },
   });
@@ -36,6 +36,11 @@ export async function loader({ request }) {
 
   const auth = authorizeEmailCapture(request, shopDomain);
   if (!auth.ok) return json({ enabled: false, error: auth.error }, request, auth.status);
+  const shopLimited = enforceWidgetRateLimit(request, auth.shopDomain, {
+    shopLimit: { scope: "email-read", limit: 30 },
+    ipLimit: { scope: "email-read-shop", limit: 1000 },
+  });
+  if (!shopLimited.ok) return json({ enabled: false, error: "rate_limited" }, request, 429);
 
   const enabled = await isWidgetEmailCaptureEnabled(auth.shopDomain);
   return json({ enabled: Boolean(enabled) }, request);
@@ -55,7 +60,7 @@ export async function action({ request }) {
   }
 
   const shopDomain = shopFromPayload(payload, request);
-  const limited = enforceWidgetRateLimit(request, shopDomain, {
+  const limited = enforceWidgetRateLimit(request, "", {
     shopLimit: { scope: "email", limit: 20 },
     ipLimit: { scope: "email", limit: 10 },
   });
@@ -63,6 +68,11 @@ export async function action({ request }) {
 
   const auth = authorizeEmailCapture(request, shopDomain);
   if (!auth.ok) return json({ ok: false, error: auth.error }, request, auth.status);
+  const shopLimited = enforceWidgetRateLimit(request, auth.shopDomain, {
+    shopLimit: { scope: "email", limit: 20 },
+    ipLimit: { scope: "email-shop", limit: 1000 },
+  });
+  if (!shopLimited.ok) return json({ ok: false, error: "rate_limited" }, request, 429);
 
   try {
     const result = await captureWidgetEmail({

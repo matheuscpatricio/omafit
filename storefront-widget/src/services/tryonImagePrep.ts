@@ -111,7 +111,7 @@ export async function uploadTryOnModelImage(
     headers: getSupabaseFunctionHeaders({
       'Content-Type': 'application/json',
     }),
-    body: JSON.stringify({ path: uploadPath }),
+    body: JSON.stringify({ path: uploadPath, public_id: options.publicId.trim() }),
   });
   const signedParsed = await readHttpJsonResponse<{ signedUrl?: string; error?: string }>(signResponse);
   if (signedParsed.ok && signedParsed.data?.signedUrl) {

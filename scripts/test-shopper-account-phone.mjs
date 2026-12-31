@@ -15,10 +15,11 @@ assert.ok(
 assert.ok(src.includes("phone_e164_encrypted: phoneEncrypted"), "save-email must persist phone_e164_encrypted");
 assert.ok(src.includes("phone_masked: phoneMasked"), "save-email must persist & return phone_masked");
 
-// 3. merchant_reengagement_whatsapp consent is recorded whenever phone_e164 is provided
-assert.ok(
+// 3. WhatsApp marketing consent is recorded only when the client sends that scope
+assert.equal(
   src.includes('scope: "merchant_reengagement_whatsapp"'),
-  "shopper-account must ensure merchant_reengagement_whatsapp consent on phone capture",
+  false,
+  "shopper-account must not grant WhatsApp consent just because a phone was stored",
 );
 
 // 4. OAuth callback HTML forwards phone_e164 when present

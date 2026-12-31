@@ -13,6 +13,7 @@ import {
   toLegacyAbandonmentWindowHours,
   DEFAULT_REENGAGEMENT_SETTINGS,
   normalizeShopDomain,
+  isShopifyShopDomain,
   normalizeEmail,
   normalizePhoneE164,
   maskEmail,
@@ -24,6 +25,8 @@ import {
   isContactUnsubscribed,
   matchShopperByDeviceTimestamp,
   deduplicateReengagementItems,
+  resolveAutoDispatchAllowlist,
+  isPhoneAllowedByAutoAllowlist,
 } from "./reengagement-utils.js";
 import {
   hashContactValue,
@@ -31,6 +34,8 @@ import {
   createUnsubscribeToken,
   verifyUnsubscribeToken,
 } from "./reengagement-crypto.server.js";
+
+export { parseAutoAllowlist, isPhoneAllowedByAutoAllowlist, resolveAutoDispatchAllowlist } from "./reengagement-utils.js";
 
 export {
   ALLOWED_WINDOW_HOURS,
@@ -61,7 +66,7 @@ function serviceConfig() {
   return { url, key };
 }
 
-async function sb(path, { method = "GET", body, prefer } = {}) {
+async function sb(path, { method = "GET", body, prefer, fetchImpl = fetch } = {}) {
   const { url, key } = serviceConfig();
   if (!url || !key) {
     const error = new Error("supabase_service_missing");
@@ -74,7 +79,7 @@ async function sb(path, { method = "GET", body, prefer } = {}) {
   };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (prefer) headers.Prefer = prefer;
-  return fetch(`${url}${path}`, {
+  return fetchImpl(`${url}${path}`, {
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -127,10 +132,11 @@ function toSettingsView(row) {
   };
 }
 
-export async function getReengagementSettings(shopDomain) {
+export async function getReengagementSettings(shopDomain, { fetchImpl = fetch } = {}) {
   const shop = normalizeShopDomain(shopDomain);
   const response = await sb(
     `/rest/v1/reengagement_settings?shop_domain=eq.${encodeURIComponent(shop)}&limit=1`,
+    { fetchImpl },
   );
   const body = await readBody(response);
   if (isMissingTable(response, body)) {
@@ -146,8 +152,11 @@ export async function getReengagementSettings(shopDomain) {
   return toSettingsView(Array.isArray(body) ? body[0] : null);
 }
 
-export async function saveReengagementSettings(shopDomain, input = {}) {
+export async function saveReengagementSettings(shopDomain, input = {}, { fetchImpl = fetch } = {}) {
   const shop = normalizeShopDomain(shopDomain);
+  if (!shop) {
+    return { ok: false, error: "invalid_shop" };
+  }
   const abandonmentWindowMinutes = normalizeAbandonmentWindowMinutes(
     input.abandonmentWindowMinutes,
     input.abandonmentWindowHours,
@@ -155,10 +164,12 @@ export async function saveReengagementSettings(shopDomain, input = {}) {
   const abandonmentWindowHours = toLegacyAbandonmentWindowHours(abandonmentWindowMinutes);
   const maxPer7d = Math.min(3, Math.max(1, Number(input.maxPer7d || 1)));
   const maxPer30d = Math.min(10, Math.max(maxPer7d, Number(input.maxPer30d || 3)));
+  const whatsappAutoEnabled = Boolean(input.whatsappAutoEnabled);
+  const enabled = input.enabled !== undefined ? Boolean(input.enabled) : whatsappAutoEnabled;
 
   const row = {
     shop_domain: shop,
-    enabled: Boolean(input.enabled),
+    enabled,
     abandonment_window_hours: abandonmentWindowHours,
     abandonment_window_minutes: abandonmentWindowMinutes,
     coupon_code: String(input.couponCode || "").trim().slice(0, 64) || null,
@@ -167,7 +178,7 @@ export async function saveReengagementSettings(shopDomain, input = {}) {
     whatsapp_message: String(input.whatsappMessage || DEFAULT_REENGAGEMENT_SETTINGS.whatsappMessage)
       .trim()
       .slice(0, 1000),
-    whatsapp_auto_enabled: Boolean(input.whatsappAutoEnabled),
+    whatsapp_auto_enabled: whatsappAutoEnabled,
     capture_email_enabled: input.captureEmailEnabled !== false,
     capture_whatsapp_enabled: input.captureWhatsappEnabled !== false,
     max_per_7d: maxPer7d,
@@ -179,6 +190,7 @@ export async function saveReengagementSettings(shopDomain, input = {}) {
     method: "POST",
     prefer: "resolution=merge-duplicates,return=representation",
     body: row,
+    fetchImpl,
   });
   if (!response.ok) {
     const firstBody = await readBody(response.clone ? response.clone() : response);
@@ -200,6 +212,7 @@ export async function saveReengagementSettings(shopDomain, input = {}) {
         method: "POST",
         prefer: "resolution=merge-duplicates,return=representation",
         body: fallbackRow,
+        fetchImpl,
       });
     }
   }
@@ -208,7 +221,9 @@ export async function saveReengagementSettings(shopDomain, input = {}) {
     return { ok: false, error: "schema_missing" };
   }
   if (!response.ok) {
-    return { ok: false, error: "save_failed" };
+    const detail = (typeof body === "string" ? body : JSON.stringify(body || "")).slice(0, 300);
+    console.error("[reengagement] saveReengagementSettings failed:", response.status, detail);
+    return { ok: false, error: "save_failed", detail };
   }
   const saved = Array.isArray(body) ? body[0] : row;
   return { ok: true, settings: toSettingsView(saved) };
@@ -750,14 +765,17 @@ export async function sendManualReengagement({
   sentBy = "merchant",
   appUrl = "",
   mode = "manual",
+  dryRun = false,
+  allowlist = null,
   fetchImpl = fetch,
 }) {
   const shop = normalizeShopDomain(shopDomain);
   if (!abandonedTryonId || (channel !== "email" && channel !== "whatsapp")) {
     return { ok: false, error: "invalid_request" };
   }
+  const sbCall = (path, opts = {}) => sb(path, { ...opts, fetchImpl });
 
-  const rowRes = await sb(
+  const rowRes = await sbCall(
     `/rest/v1/abandoned_tryons?id=eq.${encodeURIComponent(abandonedTryonId)}&shop_domain=eq.${encodeURIComponent(shop)}&limit=1`,
   );
   const rowBody = await readBody(rowRes);
@@ -765,12 +783,14 @@ export async function sendManualReengagement({
   const row = Array.isArray(rowBody) ? rowBody[0] : null;
   if (!row) return { ok: false, error: "not_found" };
 
-  const settings = await getReengagementSettings(shop).catch(() => ({ ...DEFAULT_REENGAGEMENT_SETTINGS }));
+  const settings = await getReengagementSettings(shop, { fetchImpl }).catch(() => ({
+    ...DEFAULT_REENGAGEMENT_SETTINGS,
+  }));
 
   // Resolve shopper & real contact server-side (never sent to browser table)
   let shopper = null;
   if (row.shopper_id) {
-    const shRes = await sb(
+    const shRes = await sbCall(
       `/rest/v1/shoppers?id=eq.${encodeURIComponent(row.shopper_id)}&deleted_at=is.null&select=id,email,phone_e164_encrypted,phone_masked&limit=1`,
     );
     const shBody = await readBody(shRes);
@@ -784,12 +804,34 @@ export async function sendManualReengagement({
 
   const hasContact = channel === "email" ? Boolean(targetEmail) : Boolean(targetPhone);
 
+  if (mode === "auto") {
+    const gate = resolveAutoDispatchAllowlist(allowlist, process.env);
+    if (
+      gate.mode === "closed" ||
+      (gate.mode === "allowlist" && !isPhoneAllowedByAutoAllowlist(targetPhone, gate.phones))
+    ) {
+      const reason = gate.mode === "closed" ? "allowlist_empty_closed" : "allowlist_skipped";
+      console.info(
+        gate.mode === "closed"
+          ? "[reengagement:auto] skipped: allowlist_empty_closed"
+          : "[reengagement:auto] skipped by allowlist",
+        {
+          reason,
+          shop,
+          abandonedTryonId: row.id,
+          phoneMasked: row.phone_masked || null,
+        },
+      );
+      return { ok: false, error: reason, skipped: true };
+    }
+  }
+
   // Verify consent
   const consentScope =
     channel === "email" ? "merchant_reengagement_email" : "merchant_reengagement_whatsapp";
   let hasOptIn = false;
   if (row.shopper_id) {
-    const cRes = await sb(
+    const cRes = await sbCall(
       `/rest/v1/shopper_consents?shopper_id=eq.${encodeURIComponent(row.shopper_id)}&scope=eq.${encodeURIComponent(consentScope)}&select=shopper_id,scope,status,shop_domain,created_at&order=created_at.asc`,
     );
     const cBody = await readBody(cRes);
@@ -798,12 +840,12 @@ export async function sendManualReengagement({
     }
   }
 
-  // Verify unsubscribe (shop or global)
-  const uRes = await sb(
+  // Verify unsubscribe (shop or global) + WhatsApp profile-level opt-out (whatsapp-opt-out sets marketing_whatsapp_revoked_at)
+  const uRes = await sbCall(
     `/rest/v1/reengagement_unsubscribes?or=(scope.eq.global,shop_domain.eq.${encodeURIComponent(shop)})&select=shopper_id,contact_email_hash,contact_phone_hash,channel,scope,shop_domain`,
   );
   const uBody = uRes.ok ? (await readBody(uRes)) || [] : [];
-  const unsubscribed = isContactUnsubscribed(uBody, {
+  let unsubscribed = isContactUnsubscribed(uBody, {
     shopperId: row.shopper_id,
     emailHash: row.contact_email_hash,
     phoneHash: row.contact_phone_hash,
@@ -811,21 +853,36 @@ export async function sendManualReengagement({
     channel,
   });
 
-  // Check frequency limits & prior sends
+  if (!unsubscribed && channel === "whatsapp" && row.shopper_id) {
+    const pRes = await sbCall(
+      `/rest/v1/shopper_shop_profiles?shop_domain=eq.${encodeURIComponent(shop)}&shopper_id=eq.${encodeURIComponent(row.shopper_id)}&select=id,marketing_whatsapp_revoked_at,consent_revoked_at&limit=5`,
+    );
+    const pBody = pRes.ok ? (await readBody(pRes)) || [] : [];
+    if (
+      Array.isArray(pBody) &&
+      pBody.some((p) => Boolean(p?.marketing_whatsapp_revoked_at || p?.consent_revoked_at))
+    ) {
+      unsubscribed = true;
+    }
+  }
+
+  // Check frequency limits (30d/7d) & full idempotency for this abandoned_tryon_id (any mode, any age)
   const since30dIso = new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString();
   const since7dIso = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
   const sFilter = row.shopper_id
-    ? `shop_domain=eq.${encodeURIComponent(shop)}&channel=eq.${encodeURIComponent(channel)}&sent_at=gte.${encodeURIComponent(since30dIso)}&or=(shopper_id.eq.${encodeURIComponent(row.shopper_id)},abandoned_tryon_id.eq.${encodeURIComponent(row.id)})`
+    ? `shop_domain=eq.${encodeURIComponent(shop)}&channel=eq.${encodeURIComponent(channel)}&or=(abandoned_tryon_id.eq.${encodeURIComponent(row.id)},and(shopper_id.eq.${encodeURIComponent(row.shopper_id)},sent_at.gte.${encodeURIComponent(since30dIso)}))`
     : `shop_domain=eq.${encodeURIComponent(shop)}&channel=eq.${encodeURIComponent(channel)}&abandoned_tryon_id=eq.${encodeURIComponent(row.id)}`;
 
-  const sRes = await sb(`/rest/v1/reengagement_sends?${sFilter}&select=id,abandoned_tryon_id,channel,status,sent_at`);
+  const sRes = await sbCall(`/rest/v1/reengagement_sends?${sFilter}&select=id,abandoned_tryon_id,channel,mode,status,sent_at`);
   const sBody = sRes.ok ? (await readBody(sRes)) || [] : [];
-  const successful30d = Array.isArray(sBody) ? sBody.filter((s) => s.status !== "failed") : [];
+  const nonFailed = Array.isArray(sBody) ? sBody.filter((s) => s.status !== "failed") : [];
+  const successful30d = nonFailed.filter((s) => String(s.sent_at || "") >= since30dIso);
   const successful7d = successful30d.filter((s) => String(s.sent_at || "") >= since7dIso);
   const sendsForAbandonment = Array.isArray(sBody)
     ? sBody.filter((s) => s.abandoned_tryon_id === row.id)
     : [];
 
+  const sendModeCheck = mode === "auto" ? "auto" : "manual";
   const check = evaluateReengagementEligibility({
     status: row.status,
     channel,
@@ -836,7 +893,7 @@ export async function sendManualReengagement({
     sendsLast7d: successful7d.length,
     sendsLast30d: successful30d.length,
     settings,
-    confirmResend: Boolean(confirmResend),
+    confirmResend: sendModeCheck === "auto" ? false : Boolean(confirmResend),
   });
 
   if (!check.eligible) {
@@ -891,7 +948,7 @@ export async function sendManualReengagement({
   if (channel === "whatsapp") {
     if (normalizedDeliveryMode === "meta") {
       const waConn = await loadStoreWhatsappStatus({
-        sb,
+        sb: sbCall,
         readBody,
         storePlatform: "shopify",
         storeKey: shop,
@@ -908,6 +965,22 @@ export async function sendManualReengagement({
       }
 
       const effectiveCoupon = String(couponCode || settings.couponCode || "").trim().slice(0, 64);
+      if (dryRun) {
+        return {
+          ok: true,
+          dryRun: true,
+          wouldSend: true,
+          channel: "whatsapp",
+          deliveryMode: "meta",
+          shopDomain: shop,
+          abandonedTryonId: row.id,
+          shopperId: row.shopper_id || null,
+          phoneMasked: row.phone_masked || null,
+          productTitle: row.product_title || "",
+          tryonAt: row.tryon_at || null,
+        };
+      }
+
       const components = buildRecoveryTemplateComponents({
         productTitle: row.product_title,
         recommendedSize: row.recommended_size,
@@ -915,6 +988,38 @@ export async function sendManualReengagement({
         productUrl: row.product_url,
         productHandle: row.product_handle,
       });
+
+      const effectiveSentBy = String(sentBy || (sendMode === "auto" ? "auto_cron" : "merchant")).slice(0, 120);
+      let claimId = null;
+      if (sendMode === "auto") {
+        const claimRes = await sbCall(`/rest/v1/reengagement_sends`, {
+          method: "POST",
+          prefer: "return=representation",
+          body: {
+            shop_domain: shop,
+            abandoned_tryon_id: row.id,
+            shopper_id: row.shopper_id || null,
+            channel: "whatsapp",
+            mode: "auto",
+            template: DEFAULT_RECOVERY_TEMPLATE_NAME,
+            message_preview: finalMessage.slice(0, 500),
+            coupon_code: effectiveCoupon || null,
+            status: "pending",
+            sent_by: effectiveSentBy,
+            sent_at: new Date().toISOString(),
+          },
+        });
+        const claimBody = await readBody(claimRes);
+        if (!claimRes.ok) {
+          const errText = typeof claimBody === "string" ? claimBody : JSON.stringify(claimBody || "");
+          if (claimRes.status === 409 || errText.includes("23505") || errText.toLowerCase().includes("duplicate")) {
+            return { ok: false, error: "already_claimed", skipped: true };
+          }
+          console.error("[reengagement:auto] claim insert failed:", claimRes.status, errText.slice(0, 300));
+          return { ok: false, error: "claim_failed", detail: errText.slice(0, 300) };
+        }
+        claimId = Array.isArray(claimBody) ? claimBody[0]?.id || null : claimBody?.id || null;
+      }
 
       const metaRes = await sendMetaRecoveryTemplate({
         phoneNumberId: waConn.phoneNumberId,
@@ -928,23 +1033,31 @@ export async function sendManualReengagement({
 
       const nowIso = new Date().toISOString();
       if (!metaRes.ok) {
-        await sb(`/rest/v1/reengagement_sends`, {
-          method: "POST",
-          body: {
-            shop_domain: shop,
-            abandoned_tryon_id: row.id,
-            shopper_id: row.shopper_id || null,
-            channel: "whatsapp",
-            mode: sendMode,
-            template: DEFAULT_RECOVERY_TEMPLATE_NAME,
-            message_preview: finalMessage.slice(0, 500),
-            coupon_code: effectiveCoupon || null,
-            status: "failed",
-            error_detail: String(metaRes.detail || metaRes.error || "meta_send_failed").slice(0, 300),
-            sent_by: String(sentBy || (sendMode === "auto" ? "auto_cron" : "merchant")).slice(0, 120),
-            sent_at: nowIso,
-          },
-        }).catch(() => {});
+        const errDetail = String(metaRes.detail || metaRes.error || "meta_send_failed").slice(0, 300);
+        if (claimId) {
+          await sbCall(`/rest/v1/reengagement_sends?id=eq.${encodeURIComponent(claimId)}`, {
+            method: "PATCH",
+            body: { status: "failed", error_detail: errDetail, sent_at: nowIso },
+          }).catch(() => {});
+        } else {
+          await sbCall(`/rest/v1/reengagement_sends`, {
+            method: "POST",
+            body: {
+              shop_domain: shop,
+              abandoned_tryon_id: row.id,
+              shopper_id: row.shopper_id || null,
+              channel: "whatsapp",
+              mode: sendMode,
+              template: DEFAULT_RECOVERY_TEMPLATE_NAME,
+              message_preview: finalMessage.slice(0, 500),
+              coupon_code: effectiveCoupon || null,
+              status: "failed",
+              error_detail: errDetail,
+              sent_by: effectiveSentBy,
+              sent_at: nowIso,
+            },
+          }).catch(() => {});
+        }
         return {
           ok: false,
           channel: "whatsapp",
@@ -954,24 +1067,30 @@ export async function sendManualReengagement({
         };
       }
 
-      const logRes = await sb(`/rest/v1/reengagement_sends`, {
-        method: "POST",
-        prefer: "return=representation",
-        body: {
-          shop_domain: shop,
-          abandoned_tryon_id: row.id,
-          shopper_id: row.shopper_id || null,
-          channel: "whatsapp",
-          mode: sendMode,
-          template: DEFAULT_RECOVERY_TEMPLATE_NAME,
-          message_preview: finalMessage.slice(0, 500),
-          coupon_code: effectiveCoupon || null,
-          status: "sent",
-          provider_message_id: metaRes.wamid,
-          sent_by: String(sentBy || (sendMode === "auto" ? "auto_cron" : "merchant")).slice(0, 120),
-          sent_at: nowIso,
-        },
-      });
+      const logRes = claimId
+        ? await sbCall(`/rest/v1/reengagement_sends?id=eq.${encodeURIComponent(claimId)}`, {
+            method: "PATCH",
+            prefer: "return=representation",
+            body: { status: "sent", provider_message_id: metaRes.wamid, sent_at: nowIso },
+          })
+        : await sbCall(`/rest/v1/reengagement_sends`, {
+            method: "POST",
+            prefer: "return=representation",
+            body: {
+              shop_domain: shop,
+              abandoned_tryon_id: row.id,
+              shopper_id: row.shopper_id || null,
+              channel: "whatsapp",
+              mode: sendMode,
+              template: DEFAULT_RECOVERY_TEMPLATE_NAME,
+              message_preview: finalMessage.slice(0, 500),
+              coupon_code: effectiveCoupon || null,
+              status: "sent",
+              provider_message_id: metaRes.wamid,
+              sent_by: effectiveSentBy,
+              sent_at: nowIso,
+            },
+          });
       if (!logRes.ok) {
         return { ok: false, error: "log_failed", wamid: metaRes.wamid };
       }
@@ -1219,38 +1338,55 @@ export async function runAutoWhatsappReengagement({
   shopDomain = null,
   nowMs = Date.now(),
   limitPerShop = 50,
+  dryRun = false,
+  allowlist = null,
+  skipSync = false,
   fetchImpl = fetch,
 } = {}) {
+  const allowlistMode = resolveAutoDispatchAllowlist(allowlist, process.env).mode;
   const { url, key } = serviceConfig();
-  if (!url || !key) return { ok: false, error: "supabase_service_missing" };
+  if (!url || !key) return { ok: false, error: "supabase_service_missing", allowlistMode };
+  const sbCall = (path, opts = {}) => sb(path, { ...opts, fetchImpl });
 
   const settingsFilter = shopDomain
     ? `shop_domain=eq.${encodeURIComponent(normalizeShopDomain(shopDomain))}`
-    : "or=(whatsapp_auto_enabled.eq.true,enabled.eq.true)";
-  const settingsRes = await sb(`/rest/v1/reengagement_settings?${settingsFilter}&limit=200`);
+    : "enabled=eq.true&whatsapp_auto_enabled=eq.true";
+  const settingsRes = await sbCall(`/rest/v1/reengagement_settings?${settingsFilter}&shop_domain=like.*.myshopify.com&limit=200`);
   const settingsRows = settingsRes.ok ? (await readBody(settingsRes)) || [] : [];
+  const isDryRun = Boolean(dryRun);
   if (!Array.isArray(settingsRows) || settingsRows.length === 0) {
-    return { ok: true, shopsChecked: 0, attempted: 0, sent: 0, skipped: 0, failed: 0 };
+    return {
+      ok: true,
+      dryRun: isDryRun,
+      allowlistMode,
+      shopsChecked: 0,
+      attempted: 0,
+      sent: 0,
+      wouldSend: 0,
+      skipped: 0,
+      failed: 0,
+      ...(isDryRun ? { candidates: [] } : {}),
+    };
   }
 
   let shopsChecked = 0;
   let attempted = 0;
   let sent = 0;
+  let wouldSend = 0;
   let skipped = 0;
   let failed = 0;
+  const candidates = [];
 
   for (const row of settingsRows) {
     const shop = normalizeShopDomain(row.shop_domain);
-    if (!shop) continue;
-    const autoOn =
-      row.whatsapp_auto_enabled !== undefined
-        ? Boolean(row.whatsapp_auto_enabled)
-        : Boolean(row.enabled);
-    if (!autoOn) continue;
+    const storedShop = String(row.shop_domain || "").trim().toLowerCase();
+    if (!isShopifyShopDomain(storedShop)) continue;
+    // Safety gate: require BOTH enabled AND whatsapp_auto_enabled to be true
+    if (!row.enabled || !row.whatsapp_auto_enabled) continue;
     shopsChecked += 1;
 
     const waConn = await loadStoreWhatsappStatus({
-      sb,
+      sb: sbCall,
       readBody,
       storePlatform: "shopify",
       storeKey: shop,
@@ -1261,13 +1397,15 @@ export async function runAutoWhatsappReengagement({
     }
 
     const settings = toSettingsView(row);
-    await syncAbandonedTryonsForShop(shop, {
-      windowMinutes: settings.abandonmentWindowMinutes,
-    }).catch(() => {});
+    if (!isDryRun && !skipSync) {
+      await syncAbandonedTryonsForShop(shop, {
+        windowMinutes: settings.abandonmentWindowMinutes,
+      }).catch(() => {});
+    }
     const cutoffIso = new Date(nowMs - settings.abandonmentWindowMinutes * 60 * 1000).toISOString();
     const minWindowIso = new Date(nowMs - 14 * 24 * 3600 * 1000).toISOString();
 
-    const abRes = await sb(
+    const abRes = await sbCall(
       `/rest/v1/abandoned_tryons?shop_domain=eq.${encodeURIComponent(shop)}&status=eq.abandoned&phone_masked=not.is.null&tryon_at=lte.${encodeURIComponent(cutoffIso)}&tryon_at=gte.${encodeURIComponent(minWindowIso)}&order=tryon_at.asc&limit=${Math.min(100, Math.max(1, Number(limitPerShop) || 50))}`,
     );
     const abRows = abRes.ok ? (await readBody(abRes)) || [] : [];
@@ -1284,13 +1422,28 @@ export async function runAutoWhatsappReengagement({
         confirmResend: false,
         sentBy: "auto_cron",
         mode: "auto",
+        dryRun: isDryRun,
+        allowlist,
         fetchImpl,
       });
       if (res.ok) {
-        sent += 1;
+        if (isDryRun) {
+          wouldSend += 1;
+          candidates.push({
+            shopDomain: shop,
+            abandonedTryonId: ab.id,
+            shopperId: res.shopperId || ab.shopper_id || null,
+            phoneMasked: res.phoneMasked || ab.phone_masked || null,
+            productTitle: res.productTitle || ab.product_title || "",
+            tryonAt: res.tryonAt || ab.tryon_at || null,
+          });
+        } else {
+          sent += 1;
+        }
       } else if (
         res.error === "meta_send_failed" ||
         res.error === "log_failed" ||
+        res.error === "claim_failed" ||
         res.error === "whatsapp_token_unavailable"
       ) {
         failed += 1;
@@ -1300,5 +1453,16 @@ export async function runAutoWhatsappReengagement({
     }
   }
 
-  return { ok: true, shopsChecked, attempted, sent, skipped, failed };
+  return {
+    ok: true,
+    dryRun: isDryRun,
+    allowlistMode,
+    shopsChecked,
+    attempted,
+    sent,
+    wouldSend,
+    skipped,
+    failed,
+    ...(isDryRun ? { candidates } : {}),
+  };
 }

@@ -135,7 +135,7 @@ export const action = async ({ request }) => {
           ? String(form.get("captureWhatsappEnabled")) === "1"
           : true,
       });
-      return { ok: Boolean(result.ok), error: result.error || null, intent };
+      return { ok: Boolean(result.ok), error: result.error || null, detail: result.detail || "", intent };
     }
 
     if (intent === "send_manual") {
@@ -305,6 +305,27 @@ export default function TryOnMarketingPage() {
     }
   }, [data.hasAccess, refreshWaStatus]);
 
+  useEffect(() => {
+    const s = data.reengagement?.settings;
+    if (!s) return;
+    setReengEnabled(Boolean(s.enabled));
+    const mins = Number(
+      s.abandonmentWindowMinutes ??
+        s.abandonment_window_minutes ??
+        (s.abandonmentWindowHours ? Number(s.abandonmentWindowHours) * 60 : 60),
+    );
+    setWindowMinutes(String(Number.isFinite(mins) && mins > 0 ? mins : 60));
+    setCouponCode(s.couponCode || "");
+    setEmailSubject(s.emailSubject || "");
+    setEmailMessage(s.emailMessage || "");
+    setWhatsappMessage(s.whatsappMessage || "");
+    setMaxPer7d(String(s.maxPer7d || 1));
+    setMaxPer30d(String(s.maxPer30d || 3));
+    setWhatsappAutoEnabled(Boolean(s.whatsappAutoEnabled ?? s.whatsapp_auto_enabled));
+    setCaptureEmailEnabled((s.captureEmailEnabled ?? s.capture_email_enabled) !== false);
+    setCaptureWhatsappEnabled((s.captureWhatsappEnabled ?? s.capture_whatsapp_enabled) !== false);
+  }, [data.reengagement?.settings]);
+
   const waRecoveryMode = getWhatsappRecoveryMode(waStatus);
   const metaApiReady = waRecoveryMode === "meta";
 
@@ -391,16 +412,32 @@ export default function TryOnMarketingPage() {
   }
 
   function submitReengagementSettings(overrides = {}) {
+    const isPlainOverride =
+      overrides &&
+      typeof overrides === "object" &&
+      !("nativeEvent" in overrides) &&
+      !("currentTarget" in overrides);
     const resolved =
       typeof overrides === "boolean"
         ? { whatsappAutoEnabled: overrides }
-        : overrides || {};
+        : isPlainOverride
+          ? overrides
+          : {};
     const nextWhatsappAuto = resolved.whatsappAutoEnabled ?? whatsappAutoEnabled;
+    const nextEnabled =
+      resolved.enabled !== undefined
+        ? Boolean(resolved.enabled)
+        : nextWhatsappAuto
+          ? true
+          : reengEnabled;
+    if (nextEnabled !== reengEnabled) {
+      setReengEnabled(nextEnabled);
+    }
     const nextCaptureEmail = resolved.captureEmailEnabled ?? captureEmailEnabled;
     const nextCaptureWhatsapp = resolved.captureWhatsappEnabled ?? captureWhatsappEnabled;
     const form = new FormData();
     form.set("intent", "save_reengagement");
-    form.set("reengagementEnabled", reengEnabled ? "1" : "0");
+    form.set("reengagementEnabled", nextEnabled ? "1" : "0");
     form.set("abandonmentWindowMinutes", windowMinutes);
     form.set("abandonmentWindowHours", String(Math.max(1, Math.round(Number(windowMinutes || 60) / 60))));
     form.set("couponCode", couponCode);
@@ -603,7 +640,8 @@ export default function TryOnMarketingPage() {
         const detail = result.detail ? ` (${result.detail})` : "";
         return translated !== key ? `${translated}${detail}` : `${t("tryOnMarketing.reengagement.errors.send_failed")}${detail}`;
       }
-      return t(`tryOnMarketing.errors.${result.error}`);
+      const detail = result.detail ? ` (${result.detail})` : "";
+      return `${t(`tryOnMarketing.errors.${result.error}`)}${detail}`;
     }
     if (data.serviceMissing || reeng?.serviceMissing) {
       return t("tryOnMarketing.errors.supabase_service_missing");
@@ -806,7 +844,10 @@ export default function TryOnMarketingPage() {
                       }
                       checked={whatsappAutoEnabled}
                       disabled={!metaApiReady}
-                      onChange={setWhatsappAutoEnabled}
+                      onChange={(checked) => {
+                        setWhatsappAutoEnabled(checked);
+                        if (checked) setReengEnabled(true);
+                      }}
                     />
                     <InlineStack gap="300" wrap>
                       <div style={{ minWidth: 180 }}>
@@ -886,7 +927,7 @@ export default function TryOnMarketingPage() {
                     />
 
                     <InlineStack>
-                      <Button variant="primary" loading={busy} onClick={submitReengagementSettings}>
+                      <Button variant="primary" loading={busy} onClick={() => submitReengagementSettings()}>
                         {t("tryOnMarketing.reengagement.saveSettings")}
                       </Button>
                     </InlineStack>

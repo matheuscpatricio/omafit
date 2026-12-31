@@ -26,6 +26,7 @@ import {
 import { SearchIcon } from '@shopify/polaris-icons';
 import { getShopDomain } from '../utils/getShopDomain';
 import { useAppI18n } from '../contexts/AppI18n';
+import { findSuspiciouslySmallCircumferences } from '../lib/sizeChartMeasurementWarning';
 import TutorialDocBanner from '../components/TutorialDocBanner';
 import { authenticate } from '../shopify.server';
 import { redirect } from "react-router";
@@ -535,6 +536,9 @@ export default function SizeChartPage() {
   const selectedCollectionType = getCollectionType(selectedHandle);
   const isFootwearSelected = isFootwearCollectionType(selectedCollectionType);
   const currentChart = getChart(selectedHandle, currentGender);
+  const smallMeasurementFindings = currentChart.enabled && !isFootwearCollectionType(getCollectionType(selectedHandle))
+    ? findSuspiciouslySmallCircumferences([currentChart])
+    : [];
   const selectedDisplayLabel =
     selectedScope === 'product'
       ? (shopifyProducts[selectedProductIndex]?.title || selectedHandle || t('sizeChart.product'))
@@ -933,6 +937,30 @@ export default function SizeChartPage() {
                               </Box>
                             ))}
                           </InlineStack>
+                        )}
+
+                        {smallMeasurementFindings.length > 0 && (
+                          <Banner tone="warning" title={t('sizeChart.smallMeasureTitle')}>
+                            <Text variant="bodyMd" as="p">
+                              {t('sizeChart.smallMeasureBody', {
+                                details: smallMeasurementFindings
+                                  .map((f) => {
+                                    const measure = t(
+                                      f.kind === 'chest'
+                                        ? 'sizeChart.smallMeasureChest'
+                                        : f.kind === 'waist'
+                                          ? 'sizeChart.smallMeasureWaist'
+                                          : 'sizeChart.smallMeasureHip'
+                                    );
+                                    const value = String(f.value).replace('.', ',');
+                                    return f.size
+                                      ? t('sizeChart.smallMeasureItem', { measure, value, size: f.size })
+                                      : t('sizeChart.smallMeasureItemNoSize', { measure, value });
+                                  })
+                                  .join('; ')
+                              })}
+                            </Text>
+                          </Banner>
                         )}
 
                         {currentChart.sizes.length === 0 ? (

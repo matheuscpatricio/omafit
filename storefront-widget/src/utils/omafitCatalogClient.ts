@@ -514,14 +514,16 @@ export async function fetchOmafitProductByHandle(params: {
 
   const signature = await hmacSha256Hex(params.secret, canonical);
 
-  const u = new URL(`${params.baseUrl.replace(/\/$/, '')}/api/widget/product-by-handle`);
-  u.searchParams.set('shop_domain', shop_domain);
-  u.searchParams.set('public_id', public_id);
-  u.searchParams.set('handle', handle);
-  u.searchParams.set('timestamp', timestamp);
-  u.searchParams.set('signature', signature);
+  const qs = new URLSearchParams({
+    shop_domain,
+    public_id,
+    handle,
+    timestamp,
+    signature,
+  });
+  const url = `${params.baseUrl.replace(/\/$/, '')}/api/widget/product-by-handle?${qs.toString()}`;
 
-  const res = await fetch(u.toString(), { method: 'GET' });
+  const res = await fetch(url, { method: 'GET' });
   const json = (await res.json().catch(() => ({}))) as {
     product?: {
       id: string;

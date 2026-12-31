@@ -560,7 +560,7 @@ Deno.serve(async (req: Request) => {
     const immediateBodyMeasurements = buildImmediateBodyMeasurements(user_measurements, detected_measurements);
     const dedupeTtlDays = Number(Deno.env.get('TRYON_DEDUPE_TTL_DAYS') || '7');
     const dedupeKey = await buildTryOnDedupeKey({
-      scopeKey: resolvedShopDomain || widgetKeyShopDomain || public_id,
+      scopeKey: widgetKeyShopDomain || public_id,
       photoHash: authoritativePhotoHash,
       productId: product_id,
       garmentImageUrl,
@@ -593,7 +593,7 @@ Deno.serve(async (req: Request) => {
           if (!/^https?:\/\//i.test(cachedOutputUrl)) {
             const { data: signedData } = await supabaseClient.storage
               .from('tryon-images')
-              .createSignedUrl(cachedOutputUrl, 86400);
+              .createSignedUrl(cachedOutputUrl, 1800);
             if (signedData?.signedUrl) {
               cachedOutputUrl = signedData.signedUrl;
             }
@@ -609,6 +609,7 @@ Deno.serve(async (req: Request) => {
             fashn_status: 'completed',
             fashn_prediction_id: cacheRequestId,
             dedupe_key: dedupeKey,
+            public_id,
             session_start_time: sessionStartTime,
             processing_start_time: sessionStartTime,
             processing_end_time: sessionStartTime,
@@ -677,6 +678,7 @@ Deno.serve(async (req: Request) => {
       fashn_status: 'processing',
       session_start_time: sessionStartTime,
       processing_start_time: sessionStartTime,
+      public_id,
       ...(dedupeKey && dedupeColumnAvailable ? { dedupe_key: dedupeKey } : {}),
     };
 

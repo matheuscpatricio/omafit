@@ -234,7 +234,14 @@
     "collectionElasticityLightFlex": "Leve flexibilidade (até 3% elastano)",
     "collectionElasticityFlexible": "Flexível (malha, tecidos com stretch)",
     "collectionElasticityHighElasticity": "Alta elasticidade (ribana, knit, peças muito ajustáveis)",
-    "viewProductMapping": "Ver tabela por produto"
+    "viewProductMapping": "Ver tabela por produto",
+    "smallMeasureTitle": "Confira as medidas de circunferência",
+    "smallMeasureBody": "Algumas medidas parecem pequenas para uma tabela adulta: {details}. Você mediu a peça esticada, na horizontal? Nesse caso, o valor é só a largura. Multiplique por 2 para informar a volta completa (a circunferência). Se as medidas estiverem certas, pode salvar normalmente.",
+    "smallMeasureChest": "peito/busto",
+    "smallMeasureWaist": "cintura",
+    "smallMeasureHip": "quadril",
+    "smallMeasureItem": "{measure} {value} cm (tamanho {size})",
+    "smallMeasureItemNoSize": "{measure} {value} cm"
   },
   "sizeChartMapping": {
     "title": "Tabela de medidas por produto",

@@ -58,11 +58,11 @@ export async function action({ request }) {
   }
 
   const claimedShop = String(params.shop_domain || "").trim();
-  const limited = enforceWidgetRateLimit(request, claimedShop, {
+  const ipLimited = enforceWidgetRateLimit(request, "", {
     shopLimit: { scope: "catalog", limit: 30 },
     ipLimit: { scope: "catalog", limit: 60 },
   });
-  if (!limited.ok) {
+  if (!ipLimited.ok) {
     return corsHeaders({ candidates: [], error: "rate_limited" }, 429);
   }
 
@@ -83,6 +83,14 @@ export async function action({ request }) {
     if (!v.ok) {
       return corsHeaders({ candidates: [], error: v.reason || "unauthorized" }, 401);
     }
+  }
+
+  const shopLimited = enforceWidgetRateLimit(request, v.shopDomain, {
+    shopLimit: { scope: "catalog", limit: 30 },
+    ipLimit: { scope: "catalog-shop", limit: 1000 },
+  });
+  if (!shopLimited.ok) {
+    return corsHeaders({ candidates: [], error: "rate_limited" }, 429);
   }
 
   const publicIdOk = await publicIdMatchesShop(v.publicId, v.shopDomain);

@@ -13,6 +13,7 @@ import {
   resolveCatalogSearchTargetGender,
   parseCollectionHandlesInput,
   resolveCollectionHandlesForCatalog,
+  resolveCatalogAnchorMetadata,
 } from "../widget-catalog-search.server";
 import prisma from "../db.server";
 import { rankCandidatesByLearnedBoost } from "../widget-suggestion-learn.server";
@@ -142,6 +143,7 @@ export async function action({ request }) {
       String(params.search_terms_boost || "").trim().toLowerCase(),
       String(params.store_audience || "").trim().toLowerCase(),
       String(params.price_band || "").trim().toLowerCase(),
+      JSON.stringify([params.product_type || params.productType || "", params.product_tags || params.tags || []]),
     ].join("|");
 
     const { value: resultPayload, status: cacheStatus } = await storefrontCache.getOrLoad(
@@ -177,9 +179,20 @@ export async function action({ request }) {
       userMessage
     );
 
+    const anchorMetadata = await resolveCatalogAnchorMetadata(admin, excludeHandle);
+    const anchorProductName = productName || anchorMetadata?.title || "";
+    const anchorProductType =
+      anchorMetadata?.product_type || String(params.product_type || params.productType || "");
+    const anchorProductTags = anchorMetadata?.product_tags?.length
+      ? anchorMetadata.product_tags
+      : params.product_tags || params.tags || [];
+
     const queries = buildCatalogSearchQueries({
+      anchorHandle: excludeHandle,
+      productType: anchorProductType,
+      productTags: anchorProductTags,
       userMessage,
-      productName,
+      productName: anchorProductName,
       collectionType: safeCollection,
       titleLooksDark: titleLooksDark(productName),
       shopperGender,
@@ -211,7 +224,9 @@ export async function action({ request }) {
 
     const ranked = rankCandidatesForStylist(filtered, {
       ...params,
-      product_name: productName,
+      product_name: anchorProductName,
+      product_type: anchorProductType,
+      product_tags: anchorProductTags,
       collection_type: safeCollection,
       effective_search_gender: effectiveSearchGender,
       style_intent: effectiveStyleIntent || "",

@@ -1,5 +1,6 @@
 import { shopHasWhatsappMarketingAccess } from "./shop-whatsapp-marketing-access.server.js";
 import { pushEmailToKlaviyo, testKlaviyoConnection } from "./klaviyo.server.js";
+import { decryptPiiNode, encryptPiiNode } from "./reengagement-crypto.server.js";
 
 const LEAD_LIMIT = 50;
 const RESEND_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
@@ -82,6 +83,25 @@ function isMissingTable(response, body) {
   );
 }
 
+
+function readStoredKlaviyoKey(stored) {
+  const value = String(stored || "").trim();
+  if (!value) return "";
+  if (!value.startsWith("enc:v1:")) return value;
+  const decrypted = decryptPiiNode(value);
+  return decrypted ? String(decrypted) : "";
+}
+
+function storedKlaviyoKeyForWrite(plain, existingStored) {
+  const value = String(plain || "").trim();
+  if (!value) return "";
+  const existing = String(existingStored || "").trim();
+  if (existing.startsWith("enc:v1:") && readStoredKlaviyoKey(existing) === value) {
+    return existing;
+  }
+  return encryptPiiNode(value) || "";
+}
+
 function maskKey(apiKey) {
   const key = String(apiKey || "");
   if (key.length < 4) return "";
@@ -120,7 +140,7 @@ function toAdminSettings(row) {
     connected: true,
     enabled: row.enabled !== false,
     listId: row.list_id || "",
-    keyLast4: maskKey(row.private_api_key),
+    keyLast4: maskKey(readStoredKlaviyoKey(row.private_api_key)),
     accountName: row.account_name || "",
   };
 }
@@ -162,7 +182,7 @@ export async function isWidgetEmailCaptureEnabled(shopDomain) {
     const allowed = await shopHasWhatsappMarketingAccess(shop);
     if (!allowed) return false;
     const connection = await getConnection(shop);
-    return Boolean(connection?.enabled && connection?.private_api_key);
+    return Boolean(connection?.enabled && readStoredKlaviyoKey(connection?.private_api_key));
   } catch {
     return false;
   }
@@ -182,7 +202,8 @@ function cleanListId(value) {
 export async function saveKlaviyoSettings(shopDomain, { apiKey, listId, enabled }) {
   const shop = normalizeShopDomain(shopDomain);
   const existing = await getConnection(shop);
-  const nextKey = String(apiKey || "").trim() || existing?.private_api_key || "";
+  const submittedKey = String(apiKey || "").trim();
+  const nextKey = submittedKey || readStoredKlaviyoKey(existing?.private_api_key);
   const nextList = cleanListId(listId);
   const nextEnabled = Boolean(enabled);
 
@@ -203,12 +224,15 @@ export async function saveKlaviyoSettings(shopDomain, { apiKey, listId, enabled 
   const now = new Date().toISOString();
   const payload = {
     shop_domain: shop,
-    private_api_key: nextKey,
+    private_api_key: storedKlaviyoKeyForWrite(nextKey, submittedKey ? "" : existing?.private_api_key),
     list_id: nextList || null,
     enabled: nextEnabled,
     account_name: accountName || null,
     updated_at: now,
   };
+  if (nextKey && !storedKlaviyoKeyForWrite(nextKey, submittedKey ? "" : existing?.private_api_key)) {
+    return { ok: false, error: "save_failed" };
+  }
   const response = await sb("/rest/v1/shop_klaviyo_connections?on_conflict=shop_domain", {
     method: "POST",
     prefer: "resolution=merge-duplicates,return=minimal",
@@ -223,7 +247,7 @@ export async function saveKlaviyoSettings(shopDomain, { apiKey, listId, enabled 
 export async function testStoredOrNewKlaviyo(shopDomain, { apiKey, listId }) {
   const shop = normalizeShopDomain(shopDomain);
   const existing = await getConnection(shop);
-  const key = String(apiKey || "").trim() || existing?.private_api_key || "";
+  const key = String(apiKey || "").trim() || readStoredKlaviyoKey(existing?.private_api_key);
   if (!key) return { ok: false, error: "missing_key" };
   return testKlaviyoConnection(key, cleanListId(listId));
 }
@@ -259,7 +283,8 @@ export async function captureWidgetEmail({ shopDomain, email, productTitle, prod
   } catch (error) {
     return { ok: false, error: error?.code || "save_failed" };
   }
-  if (!connection?.enabled || !connection.private_api_key) {
+  const storedKey = readStoredKlaviyoKey(connection?.private_api_key);
+  if (!connection?.enabled || !storedKey) {
     return { ok: false, error: "not_enabled" };
   }
 
@@ -280,7 +305,7 @@ export async function captureWidgetEmail({ shopDomain, email, productTitle, prod
   if (recentlySynced(existing)) return { ok: true, duplicate: true };
 
   const pushed = await pushEmailToKlaviyo({
-    apiKey: connection.private_api_key,
+    apiKey: storedKey,
     listId: connection.list_id,
     email: normalizedEmail,
     productTitle: title,

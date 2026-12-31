@@ -6,12 +6,14 @@ import { action as catalogAction, loader as catalogLoader } from "./api.widget.c
 import { action as eventsAction, loader as eventsLoader } from "./api.widget.suggestion-events";
 import { loader as productLoader } from "./api.widget.product-by-handle";
 import { action as emailAction, loader as emailLoader } from "./api.widget.email-capture";
+import { loader as openerOriginLoader } from "./api.widget.shopper-opener-origin";
 
 const routes = {
   "api/widget/catalog-search": { action: catalogAction, loader: catalogLoader },
   "api/widget/suggestion-events": { action: eventsAction, loader: eventsLoader },
   "api/widget/product-by-handle": { loader: productLoader },
   "api/widget/email-capture": { action: emailAction, loader: emailLoader },
+  "api/widget/shopper-opener-origin": { loader: openerOriginLoader },
 };
 
 function routeFor(params) {

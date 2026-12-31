@@ -19,6 +19,7 @@ import { decryptPhoneE164, decryptWhatsappConnectionRow } from "../_shared/pii-c
 import {
   normalizeImageStorageReference,
   resolveMarketingImageMediaId,
+  signSupabaseStorageObjectUrlIfNeeded,
 } from "./_live_shared/supabase-storage-sign.ts";
 
 import { runPool } from "../_shared/worker-pool.ts";

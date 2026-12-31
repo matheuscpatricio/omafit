@@ -13,6 +13,7 @@ import {
   toLegacyAbandonmentWindowHours,
   DEFAULT_REENGAGEMENT_SETTINGS,
   normalizeShopDomain,
+  isShopifyShopDomain,
   normalizeEmail,
   normalizePhoneE164,
   maskEmail,
@@ -1350,7 +1351,7 @@ export async function runAutoWhatsappReengagement({
   const settingsFilter = shopDomain
     ? `shop_domain=eq.${encodeURIComponent(normalizeShopDomain(shopDomain))}`
     : "enabled=eq.true&whatsapp_auto_enabled=eq.true";
-  const settingsRes = await sbCall(`/rest/v1/reengagement_settings?${settingsFilter}&limit=200`);
+  const settingsRes = await sbCall(`/rest/v1/reengagement_settings?${settingsFilter}&shop_domain=like.*.myshopify.com&limit=200`);
   const settingsRows = settingsRes.ok ? (await readBody(settingsRes)) || [] : [];
   const isDryRun = Boolean(dryRun);
   if (!Array.isArray(settingsRows) || settingsRows.length === 0) {
@@ -1378,7 +1379,8 @@ export async function runAutoWhatsappReengagement({
 
   for (const row of settingsRows) {
     const shop = normalizeShopDomain(row.shop_domain);
-    if (!shop || shop.startsWith("nuvemshop/")) continue;
+    const storedShop = String(row.shop_domain || "").trim().toLowerCase();
+    if (!isShopifyShopDomain(storedShop)) continue;
     // Safety gate: require BOTH enabled AND whatsapp_auto_enabled to be true
     if (!row.enabled || !row.whatsapp_auto_enabled) continue;
     shopsChecked += 1;

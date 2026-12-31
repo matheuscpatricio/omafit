@@ -36,11 +36,19 @@ export const DEFAULT_REENGAGEMENT_SETTINGS = Object.freeze({
 });
 
 export function normalizeShopDomain(value) {
-  return String(value || "")
+  const raw = String(value || "")
     .trim()
     .toLowerCase()
-    .replace(/^https?:\/\//, "")
-    .replace(/\/.*$/, "");
+    .replace(/^https?:\/\//, "");
+  if (raw.startsWith("nuvemshop/")) {
+    const storeId = raw.slice("nuvemshop/".length).split(/[/?#]/)[0].trim();
+    return storeId ? "nuvemshop/" + storeId : "nuvemshop";
+  }
+  return raw.replace(/\/.*$/, "");
+}
+
+export function isShopifyShopDomain(value) {
+  return typeof value === "string" && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.myshopify\.com$/.test(value);
 }
 
 export function normalizeEmail(value) {

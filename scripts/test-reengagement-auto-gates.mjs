@@ -11,6 +11,11 @@ import {
 } from "../app/reengagement.server.js";
 import { handleAutoDispatchRequest } from "../app/reengagement-dispatch.server.js";
 import { readFileSync } from "node:fs";
+import {
+  normalizeShopDomain,
+  isShopifyShopDomain,
+  deriveLatestConsentStatus,
+} from "../app/reengagement-utils.js";
 
 const eq = assert.deepEqual;
 
@@ -663,5 +668,111 @@ async function callDefaultRoute(dry) {
   const response = await handleAutoDispatchRequest(gateRequest(dry, {}));
   return { status: response.status, body: await response.json() };
 }
+
+
+await test("normalizeShopDomain preserves Nuvemshop store IDs and existing Shopify normalization", async () => {
+  assert.equal(normalizeShopDomain("nuvemshop/6994912"), "nuvemshop/6994912");
+  assert.equal(normalizeShopDomain(" NUVEMSHOP/6994912/products/x "), "nuvemshop/6994912");
+  assert.equal(normalizeShopDomain("https://nuvemshop/6994912"), "nuvemshop/6994912");
+  assert.equal(normalizeShopDomain("nuvemshop/"), "nuvemshop");
+  assert.equal(normalizeShopDomain("https://LOJA.myshopify.com/products/x"), "loja.myshopify.com");
+  assert.equal(normalizeShopDomain(null), "");
+  assert.equal(isShopifyShopDomain("loja.myshopify.com"), true);
+  for (const value of [
+    "nuvemshop/6994912", "nuvemshop", "myshopify.com", ".myshopify.com",
+    "loja.myshopify.com.evil.com", "evil.com/loja.myshopify.com", "loja.example.com", "", null,
+  ]) {
+    assert.equal(isShopifyShopDomain(value), false, String(value));
+  }
+  assert.equal(deriveLatestConsentStatus(
+    [{ shopper_id: "s1", scope: "merchant_reengagement_whatsapp", status: "granted", shop_domain: "nuvemshop/1", created_at: "2026-12-30T00:00:00Z" }],
+    "s1", "merchant_reengagement_whatsapp", "nuvemshop/2",
+  ), false);
+});
+
+await test("Shopify auto-dispatch only considers myshopify.com stores", async () => {
+  const excluded = [
+    "nuvemshop/6994912",
+    "nuvemshop/123",
+    "nuvemshop",
+    "wix/site-1",
+    "loja.example.com",
+    "evil.myshopify.com.example.com",
+  ];
+  const settings = (shop_domain) => ({
+    shop_domain, enabled: true, whatsapp_auto_enabled: true, abandonment_window_minutes: 60,
+  });
+
+  await withGateEnv({
+    OMAFIT_REENGAGEMENT_AUTO_ALLOWLIST: "+5571999991471",
+    OMAFIT_REENGAGEMENT_AUTO_OPEN: undefined,
+  }, async () => {
+    for (const dryRun of [true, false]) {
+      const mock = createMockEnv({
+        settingsRows: [...excluded, "loja.myshopify.com"].map(settings),
+        abandonedRows: [BASE_ABANDONED],
+        shopper: BASE_SHOPPER,
+        consents: GRANTED_CONSENT,
+      });
+      const requests = [];
+      const fetchImpl = async (url, opts = {}) => {
+        requests.push(new URL(String(url)));
+        // Return every settings row to verify the code-level filter as well.
+        return mock.fetchImpl(url, opts);
+      };
+      const res = await runAutoWhatsappReengagement({
+        skipSync: true,
+        dryRun,
+        nowMs: Date.parse("2026-12-31T10:00:00Z"),
+        fetchImpl,
+      });
+      assert.equal(res.ok, true);
+      assert.equal(res.shopsChecked, 1);
+      assert.equal(res.attempted, 1);
+      assert.equal(res.skipped, 0);
+      assert.equal(res.wouldSend, dryRun ? 1 : 0);
+      assert.equal(res.sent, dryRun ? 0 : 1);
+      assert.equal(mock.calls.meta.length, dryRun ? 0 : 1);
+
+      const query = requests.find((u) => u.pathname === "/rest/v1/reengagement_settings");
+      assert.ok(query.searchParams.getAll("shop_domain").includes("like.*.myshopify.com"));
+      assert.equal(query.searchParams.get("enabled"), "eq.true");
+      assert.equal(query.searchParams.get("whatsapp_auto_enabled"), "eq.true");
+      const connections = requests.filter((u) => u.pathname === "/rest/v1/shop_whatsapp_connections");
+      assert.ok(connections.length > 0);
+      for (const u of connections) {
+        assert.ok(u.search.includes("loja.myshopify.com"), u.search);
+      }
+      for (const claim of mock.calls.claims) {
+        assert.equal(claim.shop_domain, "loja.myshopify.com");
+      }
+    }
+
+    const mock = createMockEnv({
+      settingsRows: [settings("nuvemshop/6994912")],
+      abandonedRows: [BASE_ABANDONED],
+      shopper: BASE_SHOPPER,
+      consents: GRANTED_CONSENT,
+    });
+    const requests = [];
+    const res = await runAutoWhatsappReengagement({
+      shopDomain: "nuvemshop/6994912",
+      skipSync: true,
+      dryRun: true,
+      fetchImpl: async (url, opts) => {
+        requests.push(new URL(String(url)));
+        return mock.fetchImpl(url, opts);
+      },
+    });
+    assert.equal(res.shopsChecked, 0);
+    assert.equal(res.wouldSend, 0);
+    assert.equal(mock.calls.meta.length, 0);
+    assert.equal(requests.length, 1);
+    assert.deepEqual(requests[0].searchParams.getAll("shop_domain"), [
+      "eq.nuvemshop/6994912",
+      "like.*.myshopify.com",
+    ]);
+  });
+});
 
 console.log(`\nAll ${passed} reengagement auto-gate tests passed.`);

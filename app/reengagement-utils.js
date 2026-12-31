@@ -129,7 +129,7 @@ export function evaluateReengagementEligibility({
         String(cur.sent_at || "") > String(acc.sent_at || "") ? cur : acc,
       )
     : null;
-  const alreadySentAt = latestSend?.sent_at || null;
+  const alreadySentAt = latestSend?.sent_at || (latestSend ? "claimed" : null);
 
   if (status === "recovered") {
     return { eligible: false, canResendWithConfirm: false, reason: "recovered", alreadySentAt };
@@ -271,4 +271,22 @@ export function deduplicateReengagementItems(items) {
 
   result.sort((a, b) => String(b.tryonAt || "").localeCompare(String(a.tryonAt || "")));
   return result;
+}
+
+export function parseAutoAllowlist(rawValue) {
+  const set = new Set();
+  const raw = String(rawValue || "").trim();
+  if (!raw) return set;
+  for (const part of raw.split(/[\s,;]+/)) {
+    const normalized = normalizePhoneE164(part);
+    if (normalized) set.add(normalized);
+  }
+  return set;
+}
+
+export function isPhoneAllowedByAutoAllowlist(phoneE164, allowlist) {
+  if (!allowlist || allowlist.size === 0) return true;
+  const normalized = normalizePhoneE164(phoneE164);
+  if (!normalized) return false;
+  return allowlist.has(normalized);
 }

@@ -58,7 +58,7 @@ Deno.serve(async (req: Request) => {
     console.log('📡 Fetching session from database...');
     const { data: sessionData, error: sessionError } = await supabase
       .from('tryon_sessions')
-      .select('id, product_id, fashn_status, result_image, public_id')
+      .select('id, product_id, fashn_status, result_image, public_id, created_at')
       .eq('fashn_prediction_id', predictionId)
       .maybeSingle();
 
@@ -89,7 +89,44 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    if (String(sessionData.public_id || '') !== publicId) {
+    const sessionPublicId = String(sessionData.public_id || '').trim();
+    let publicIdMatches = sessionPublicId === publicId;
+
+    // Legacy sessions created before the public_id column existed can still be
+    // NULL when session_analytics had no public_id to backfill. Those keep the
+    // pre-#113 behavior (prediction id only). A NULL public_id on a session
+    // created at or after the migration is treated as a mismatch.
+    if (!sessionPublicId) {
+      // The previous tryon function records the widget on session_analytics
+      // (unique tryon_session_id) but not on tryon_sessions. Sessions created
+      // between the migration and the tryon deploy are bound through that row.
+      const { data: analytics, error: analyticsError } = await supabase
+        .from('session_analytics')
+        .select('public_id')
+        .eq('tryon_session_id', sessionData.id)
+        .maybeSingle();
+      const analyticsPublicId = analyticsError ? '' : String(analytics?.public_id || '').trim();
+      if (analyticsPublicId) {
+        publicIdMatches = analyticsPublicId === publicId;
+      }
+
+      const { data: rollout, error: rolloutError } = await supabase
+        .from('tryon_session_public_id_rollout')
+        .select('enforced_from')
+        .eq('id', true)
+        .maybeSingle();
+      const sessionCreatedAt = sessionData.created_at ? Date.parse(String(sessionData.created_at)) : NaN;
+      const enforcedFrom = rollout?.enforced_from ? Date.parse(String(rollout.enforced_from)) : NaN;
+      if (!analyticsPublicId) {
+        publicIdMatches = !analyticsError
+          && !rolloutError
+          && Number.isFinite(sessionCreatedAt)
+          && Number.isFinite(enforcedFrom)
+          && sessionCreatedAt < enforcedFrom;
+      }
+    }
+
+    if (!publicIdMatches) {
       return new Response(JSON.stringify({
         error: 'Session not found'
       }), {

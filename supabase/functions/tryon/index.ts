@@ -609,6 +609,7 @@ Deno.serve(async (req: Request) => {
             fashn_status: 'completed',
             fashn_prediction_id: cacheRequestId,
             dedupe_key: dedupeKey,
+            public_id,
             session_start_time: sessionStartTime,
             processing_start_time: sessionStartTime,
             processing_end_time: sessionStartTime,
@@ -677,6 +678,7 @@ Deno.serve(async (req: Request) => {
       fashn_status: 'processing',
       session_start_time: sessionStartTime,
       processing_start_time: sessionStartTime,
+      public_id,
       ...(dedupeKey && dedupeColumnAvailable ? { dedupe_key: dedupeKey } : {}),
     };
 

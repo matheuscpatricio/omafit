@@ -397,7 +397,7 @@ export function TryOnWidget({
   const [selectedColorHex, setSelectedColorHex] = useState<string>(primaryColor);
   const [isAddingToCart, setIsAddingToCart] = useState(false);
   /** Escolha de tamanho pendente quando não há recomendação única. */
-  const [pendingSizeChoice, setPendingSizeChoice] = useState<{ choices: SizeChoice[]; suggested: string[] } | null>(null);
+  const [pendingSizeChoice, setPendingSizeChoice] = useState<{ choices: SizeChoice[]; suggested: string[]; suggestedHandle?: string; suggestedOptions?: { stylistImpressionId?: string; stylistAnchorHandle?: string } } | null>(null);
   const shopperChosenSizeRef = useRef<string | null>(null);
   const [addToCartFeedback, setAddToCartFeedback] = useState('');
   const [productCatalog, setProductCatalog] = useState<ProductCatalog>(() => normalizeProductCatalog(initialProductCatalog));
@@ -3799,6 +3799,7 @@ const handleSubmit = async (
       stylistImpressionId?: string;
       stylistAnchorHandle?: string;
     },
+    shopperSize?: string,
   ) => {
     if (!stylistEnabled) return;
     const { baseUrl: base, secret, isReady } = getOmafitCatalogRuntimeConfig();
@@ -3863,46 +3864,50 @@ const handleSubmit = async (
       }
 
       const catalog = normalizeProductCatalog(product.catalog);
-      const firstAvailable =
-        product.catalog.variants.find((v: { available?: boolean }) => v && v.available) ||
-        product.catalog.variants[0];
-      const variantOptions = firstAvailable
-        ? normalizeSelectedVariantOptions(firstAvailable.selectedOptions)
-        : {};
       const mainImg =
         (product.images?.length ? product.images[0] : product.image_url) || product.image_url || '';
 
-      const algoSize =
-        String(tryOnAlgorithmSizeRef.current || calculatedSize || recommendedSize || '').trim();
-      const variantId = resolveWidgetCartVariantId({
+      // Mesma regra do botão principal: sem recomendação única (ou tamanho recomendado
+      // indisponível), o cliente escolhe o tamanho antes de ir ao carrinho.
+      const sizeDecision = decideCartSize({
         catalog,
-        selectedVariantOptions: variantOptions,
-        selectedVariantId: firstAvailable ? String(firstAvailable.id) : '',
-        selectedProductImage: safeDecodeUriComponent(mainImg),
-        selectedColorHex: selectedColorHex,
-        algorithmSize: algoSize,
+        selectedVariantOptions: {},
+        recommendationMode: sizeRecommendationRef.current?.mode || null,
+        recommendedSize: sizeRecommendationRef.current?.primarySize || null,
+        alternateSize: sizeRecommendationRef.current?.alternateSize || null,
+        shopperSelectedSize: shopperSize || null,
       });
 
+      if (sizeDecision.action === 'choose') {
+        setPendingSizeChoice({
+          choices: sizeDecision.choices,
+          suggested: sizeDecision.suggested,
+          suggestedHandle: h,
+          suggestedOptions: options,
+        });
+        setIsAddingToCart(false);
+        setAddToCartFeedback('');
+        return;
+      }
+      setPendingSizeChoice(null);
+
       const requestId = `cart_suggested_${sessionId}_${Date.now()}`;
+      const recommendedCartSize = normalizeOptionValue(sizeDecision.size || '');
       const sizeOptionName =
-        Object.keys(variantOptions).find((optionName) => detectOptionKind(optionName) === 'size') ||
-        'Tamanho';
-      const selectedOptions = { ...variantOptions };
-      const baseRecommendedSize = normalizeOptionValue(algoSize);
-      const recommendedToken = normalizeSizeToken(baseRecommendedSize);
-      const catalogSizes = catalog.sizes || [];
-      const matchedCatalogSize =
-        catalogSizes.find((sizeLabel) => normalizeSizeToken(sizeLabel) === recommendedToken) ||
-        catalogSizes.find(
-          (sizeLabel) =>
-            normalizeSizeToken(sizeLabel).includes(recommendedToken) ||
-            recommendedToken.includes(normalizeSizeToken(sizeLabel)),
-        ) ||
-        '';
-      const recommendedCartSize = normalizeOptionValue(matchedCatalogSize || baseRecommendedSize);
+        (catalog.variants || [])
+          .flatMap((v) => Object.keys((v && v.selectedOptions) || {}))
+          .find((optionName) => detectOptionKind(optionName) === 'size') || 'Tamanho';
+      const selectedOptions: Record<string, string> = {};
       if (recommendedCartSize) {
         selectedOptions[sizeOptionName] = recommendedCartSize;
       }
+      // Só usa uma variante do produto sugerido quando ele não tem tamanhos.
+      const noSizeVariant =
+        sizeDecision.source === 'no_size_option'
+          ? (catalog.variants.find((v) => v && v.available !== false) || catalog.variants[0])
+          : null;
+      const variantId =
+        sizeDecision.variantId || (noSizeVariant && noSizeVariant.id != null ? String(noSizeVariant.id) : null);
 
       const cartPayload = {
         type: 'omafit-add-to-cart-request',
@@ -3921,6 +3926,8 @@ const handleSubmit = async (
           variant_option_name: sizeOptionName,
           selected_options: selectedOptions,
           selected_variant_id: variantId,
+          size_confirmed: sizeDecision.source !== 'no_size_option',
+          size_source: sizeDecision.source,
         },
         quantity: 1,
         shop_domain: effectiveShopDomain,
@@ -3933,6 +3940,7 @@ const handleSubmit = async (
           suggested_handle: h,
           stylist_impression_id: meta?.impressionId || null,
           stylist_anchor_handle: meta?.anchorHandle || null,
+          size_source: sizeDecision.source,
         },
       };
 
@@ -5681,7 +5689,15 @@ const handleSubmit = async (
                           <button
                             key={choice.label}
                             type="button"
-                            onClick={() => handleAddToCart(choice.label)}
+                            onClick={() =>
+                              pendingSizeChoice.suggestedHandle
+                                ? void handleSuggestedProductAddToCart(
+                                    pendingSizeChoice.suggestedHandle,
+                                    pendingSizeChoice.suggestedOptions,
+                                    choice.label,
+                                  )
+                                : handleAddToCart(choice.label)
+                            }
                             className={"min-w-[44px] rounded-lg border px-3 py-2 text-sm font-semibold transition-colors " + (suggested ? 'border-black bg-black text-white' : 'border-gray-300 bg-white text-gray-800 hover:bg-gray-100')}
                           >
                             {choice.label}

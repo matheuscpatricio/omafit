@@ -3608,6 +3608,27 @@
     return map[h] || [];
   }
 
+  var OMAFIT_SIZE_MESSAGES = {
+    pt: {
+      unavailable: 'Tamanho indisponível. Escolha outro tamanho.',
+      choose: 'Escolha um tamanho antes de adicionar ao carrinho.'
+    },
+    es: {
+      unavailable: 'Talla no disponible. Elige otra talla.',
+      choose: 'Elige una talla antes de agregar al carrito.'
+    },
+    en: {
+      unavailable: 'Size unavailable. Please choose another size.',
+      choose: 'Choose a size before adding to cart.'
+    }
+  };
+
+  function omafitSizeMessage(key, language) {
+    var lang = String(language || '').trim().toLowerCase().split(/[-_]/)[0];
+    var dict = OMAFIT_SIZE_MESSAGES[lang] || OMAFIT_SIZE_MESSAGES.pt;
+    return dict[key];
+  }
+
   function resolveVariantFromSelection(productDataOrArg, selectionArg) {
     var productData = productDataOrArg;
     var selection = selectionArg;
@@ -3619,6 +3640,9 @@
       return { variant: null, error: 'Produto sem variantes' };
     }
     selection = selection || {};
+    var sizeMessageLanguage = productDataOrArg && typeof productDataOrArg === 'object' && productDataOrArg.language
+      ? productDataOrArg.language
+      : (selection.language || '');
     var variants = productData.variants;
     var options = productData.options || [];
     var currentVariantContext = getSelectedVariantContext(productData);
@@ -3660,13 +3684,13 @@
       if (bySize.length === 0) {
         if (selection.size_confirmed === true) {
           // Tamanho confirmado pelo provador não existe neste produto: não cai no tamanho marcado na página.
-          return { variant: null, error: 'Tamanho indisponível. Escolha outro tamanho.' };
+          return { variant: null, error: omafitSizeMessage('unavailable', sizeMessageLanguage) };
         }
         bySize = variants;
       }
     }
     if (selection.size_confirmed === true && sizeOptionIndex >= 0 && !wantedSize) {
-      return { variant: null, error: 'Escolha um tamanho antes de adicionar ao carrinho.' };
+      return { variant: null, error: omafitSizeMessage('choose', sizeMessageLanguage) };
     }
 
     var byExplicitOptions = [];
@@ -4290,7 +4314,15 @@
       return;
     }
 
-    var resolved = resolveVariantFromSelection({ productData: productData, selection: selection });
+    var resolved = resolveVariantFromSelection({
+      productData: productData,
+      selection: selection,
+      language:
+        normalizeLanguageTag(metadata.language) ||
+        normalizeLanguageTag(OMAFIT_CONFIG.adminLocale) ||
+        normalizeLanguageTag(detectStoreLanguage()) ||
+        ''
+    });
     if (resolved.error || !resolved.variant) {
       postResultToIframe(source, origin, {
         requestId: requestId,

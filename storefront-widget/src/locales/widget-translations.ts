@@ -121,6 +121,8 @@ export const widgetTranslations = {
     tryOnNeedsPhoto: 'Para gerar o try-on com a peça sugerida, precisamos da sua foto. Use o + ao lado do campo ou volte atrás e envie uma imagem.',
     loadingSuggestedProduct: 'A carregar produto…',
     suggestedProductLoadError: 'Não foi possível carregar este produto. Tente outra sugestão.',
+    layeredTryOnLoading: 'Montando o look em camadas…',
+    layeredTryOnError: 'Não conseguimos montar o look com as duas peças juntas. Tente novamente em instantes.',
     embeddedSuggestionTryOnCaption:
       'Adorei como {suggestedProduct} combina com {anchorProduct}: proporções harmônicas e um conjunto coeso no espelho virtual. Se faz sentido para o seu estilo, siga para adicionar ao carrinho e finalize o pedido.',
     tryOnServiceUnavailable: 'O provador está temporariamente indisponível. Tente novamente em instantes.',
@@ -278,6 +280,8 @@ export const widgetTranslations = {
     tryOnNeedsPhoto: 'Para generar el try-on con la prenda sugerida necesitamos tu foto. Usa el + junto al campo o vuelve atrás y sube una imagen.',
     loadingSuggestedProduct: 'Cargando producto…',
     suggestedProductLoadError: 'No se pudo cargar este producto. Prueba otra sugerencia.',
+    layeredTryOnLoading: 'Armando el look en capas…',
+    layeredTryOnError: 'No pudimos armar el look con las dos prendas juntas. Inténtalo de nuevo en unos instantes.',
     embeddedSuggestionTryOnCaption:
       'Me encanta cómo {suggestedProduct} funciona con {anchorProduct}: proporciones equilibradas y un conjunto muy armónico en el probador. Si te convence, añádelo al carrito y termina tu compra.',
     tryOnServiceUnavailable: 'El probador no está disponible en este momento. Inténtalo de nuevo en unos instantes.',
@@ -435,6 +439,8 @@ export const widgetTranslations = {
     tryOnNeedsPhoto: 'To generate a try-on with the suggested item we need your photo. Use the + next to the field or go back and upload an image.',
     loadingSuggestedProduct: 'Loading product…',
     suggestedProductLoadError: 'Could not load this product. Try another suggestion.',
+    layeredTryOnLoading: 'Building the layered look…',
+    layeredTryOnError: 'We could not put both pieces together in one look. Please try again in a moment.',
     embeddedSuggestionTryOnCaption:
       'I love how {suggestedProduct} pairs with {anchorProduct} — balanced proportions and a cohesive outfit in the mirror. If it feels right, add to cart and complete your order.',
     tryOnServiceUnavailable: 'The try-on service is temporarily unavailable. Please try again in a moment.',

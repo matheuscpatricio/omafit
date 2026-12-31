@@ -90,6 +90,13 @@ export interface SizeRecommendation {
   mode: RecommendationMode;
   primarySize: string | null;
   alternateSize: string | null;
+  /**
+   * Tamanho final que o texto mostrado ao cliente indica: em 'single', o próprio
+   * tamanho; em 'between', o tamanho com que a frase final conclui (ex.: "M equilibra
+   * melhor as regiões"). É este o tamanho que vai para o carrinho. null quando o
+   * texto não indica um tamanho final.
+   */
+  finalSize: string | null;
   highConfidence: boolean;
   askForPhoto: boolean;
   headline: string;
@@ -304,6 +311,25 @@ function headlineFor(mode: RecommendationMode, primary: string | null, alternate
   return 'Nenhum tamanho desta tabela cobre suas medidas.';
 }
 
+/**
+ * Tamanho com que a frase final do modo 'between' conclui, conforme a preferência
+ * de caimento: solto -> o maior; justo -> o menor; na medida -> o que tem mais
+ * regiões "bom" (empate fica com o menor). Fonte única para o texto e para o carrinho.
+ */
+function betweenFinalSize(
+  shown: string[],
+  fitIndex: number | null | undefined,
+  regionsBySize: Record<string, RegionFit[]>,
+): string | null {
+  if (shown.length < 2) return null;
+  const [first, second] = shown;
+  const preference = fitPreferenceId(fitIndex);
+  if (preference === 'loose') return second;
+  if (preference === 'tight') return first;
+  const bomCount = (size: string) => (regionsBySize[size] ?? []).filter((region) => region.ease === 'bom').length;
+  return bomCount(second) > bomCount(first) ? second : first;
+}
+
 function hintFor(
   mode: RecommendationMode,
   shown: string[],
@@ -312,23 +338,22 @@ function hintFor(
   locale: MeasurementLocale
 ): string | null {
   if (mode !== 'between' || shown.length < 2) return null;
-  const [first, second] = shown;
   const preference = fitPreferenceId(fitIndex);
-  const bomCount = (size: string) => (regionsBySize[size] ?? []).filter((region) => region.ease === 'bom').length;
-  const balanced = bomCount(second) > bomCount(first) ? second : first;
+  const finalSize = betweenFinalSize(shown, fitIndex, regionsBySize);
+  if (!finalSize) return null;
   if (preference === 'loose') {
-    if (locale === 'es') return `Si prefieres más holgado, elige ${second}.`;
-    if (locale === 'en') return `If you prefer a looser fit, choose ${second}.`;
-    return `Se prefere mais soltinho, escolha ${second}.`;
+    if (locale === 'es') return `Si prefieres más holgado, elige ${finalSize}.`;
+    if (locale === 'en') return `If you prefer a looser fit, choose ${finalSize}.`;
+    return `Se prefere mais soltinho, escolha ${finalSize}.`;
   }
   if (preference === 'tight') {
-    if (locale === 'es') return `Si prefieres más ajustado, elige ${first}.`;
-    if (locale === 'en') return `If you prefer a closer fit, choose ${first}.`;
-    return `Se prefere mais justo, escolha ${first}.`;
+    if (locale === 'es') return `Si prefieres más ajustado, elige ${finalSize}.`;
+    if (locale === 'en') return `If you prefer a closer fit, choose ${finalSize}.`;
+    return `Se prefere mais justo, escolha ${finalSize}.`;
   }
-  if (locale === 'es') return `Para el ajuste normal, ${balanced} equilibra mejor las zonas.`;
-  if (locale === 'en') return `For a regular fit, ${balanced} balances the areas better.`;
-  return `Para o ajuste na medida, ${balanced} equilibra melhor as regiões.`;
+  if (locale === 'es') return `Para el ajuste normal, ${finalSize} equilibra mejor las zonas.`;
+  if (locale === 'en') return `For a regular fit, ${finalSize} balances the areas better.`;
+  return `Para o ajuste na medida, ${finalSize} equilibra melhor as regiões.`;
 }
 
 function askPhotoSentence(locale: MeasurementLocale): string {
@@ -360,6 +385,7 @@ export function recommendSize(input: RecommendSizeInput): SizeRecommendation {
       mode,
       primarySize: null,
       alternateSize: null,
+      finalSize: null,
       highConfidence: false,
       askForPhoto,
       headline,
@@ -449,6 +475,12 @@ export function recommendSize(input: RecommendSizeInput): SizeRecommendation {
     .filter(Boolean)
     .join(' ');
   const hint = hintFor(mode, shown, input.fitIndex, regionsBySize, locale);
+  const finalSize =
+    mode === 'single'
+      ? best.size
+      : mode === 'between' && hint
+        ? betweenFinalSize(shown, input.fitIndex, regionsBySize)
+        : null;
   const askForPhoto = input.estimate.method === 'imc_only' && mode !== 'single';
   const fullText = [
     input.photoAttemptFailed ? input.estimate.quality.retakeMessage : null,
@@ -462,6 +494,7 @@ export function recommendSize(input: RecommendSizeInput): SizeRecommendation {
     mode,
     primarySize: mode === 'single' ? best.size : primarySize,
     alternateSize,
+    finalSize,
     highConfidence: mode === 'single',
     askForPhoto,
     headline,

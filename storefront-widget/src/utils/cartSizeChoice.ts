@@ -1,8 +1,12 @@
 /**
  * Decisão de tamanho ao adicionar ao carrinho pelo provador.
  *
- * Regra: só adiciona direto quando existe uma recomendação de tamanho única
- * (mode === 'single') que corresponde a uma variante disponível do produto.
+ * Regra: adiciona direto quando o texto da recomendação indica um tamanho final
+ * ao cliente e esse tamanho corresponde a uma variante disponível do produto:
+ * - mode === 'single': o tamanho recomendado;
+ * - mode === 'between': o tamanho final com que o texto conclui (finalSize, ex.:
+ *   "Entre P e M… M equilibra melhor as regiões" -> M). Sem tamanho final, o
+ *   cliente escolhe. O primarySize do modo 'between' (o menor dos dois) não conta.
  * Caso contrário, o cliente precisa escolher o tamanho antes. Nunca usa o
  * tamanho que já está marcado na página como se fosse escolha do cliente.
  */
@@ -171,6 +175,8 @@ export function decideCartSize(params: {
   recommendationMode?: string | null;
   recommendedSize?: string | null;
   alternateSize?: string | null;
+  /** Tamanho final indicado pelo texto da recomendação (SizeRecommendation.finalSize). */
+  finalSize?: string | null;
   shopperSelectedSize?: string | null;
 }): CartSizeDecision {
   const catalog = params.catalog || {};
@@ -196,6 +202,12 @@ export function decideCartSize(params: {
     if (hit) return { action: 'add', size: hit.label, variantId: hit.variantId, source: 'recommendation' };
   }
 
+  const finalSize = clean(params.finalSize);
+  if (params.recommendationMode === 'between' && finalSize) {
+    const hit = findChoice(choices, finalSize);
+    if (hit) return { action: 'add', size: hit.label, variantId: hit.variantId, source: 'recommendation' };
+  }
+
   const suggested: string[] = [];
   if (params.recommendationMode === 'between') {
     for (const s of [params.recommendedSize, params.alternateSize]) {
@@ -212,6 +224,7 @@ export const CART_SIZE_CHOICE_COPY = {
     title: 'Escolha o tamanho para adicionar ao carrinho',
     hint: 'Não conseguimos indicar um tamanho com segurança para esta peça.',
     suggested: 'Tamanhos mais próximos',
+    suggestedHint: 'Escolha entre os tamanhos mais próximos.',
     cancel: 'Cancelar',
     unavailable: 'Este produto não tem tamanhos disponíveis no momento.',
   },
@@ -219,6 +232,7 @@ export const CART_SIZE_CHOICE_COPY = {
     title: 'Elige la talla para agregar al carrito',
     hint: 'No pudimos indicar una talla con seguridad para esta prenda.',
     suggested: 'Tallas más cercanas',
+    suggestedHint: 'Elige entre las tallas más cercanas.',
     cancel: 'Cancelar',
     unavailable: 'Este producto no tiene tallas disponibles en este momento.',
   },
@@ -226,6 +240,7 @@ export const CART_SIZE_CHOICE_COPY = {
     title: 'Choose a size to add to cart',
     hint: "We couldn't recommend a size with confidence for this item.",
     suggested: 'Closest sizes',
+    suggestedHint: 'Choose between the closest sizes.',
     cancel: 'Cancel',
     unavailable: 'This product has no sizes available right now.',
   },
@@ -236,4 +251,14 @@ export function cartSizeChoiceCopy(language: string | null | undefined) {
   if (lang.startsWith('es')) return CART_SIZE_CHOICE_COPY.es;
   if (lang.startsWith('en')) return CART_SIZE_CHOICE_COPY.en;
   return CART_SIZE_CHOICE_COPY.pt;
+}
+
+/**
+ * Texto de apoio do seletor de tamanho. Quando há tamanhos sugeridos (destacados),
+ * usa um texto mais leve; o aviso de que não foi possível indicar um tamanho só
+ * aparece quando não há nenhuma sugestão.
+ */
+export function cartSizeChoiceHint(language: string | null | undefined, suggested: readonly string[] | null | undefined): string {
+  const copy = cartSizeChoiceCopy(language);
+  return suggested && suggested.length > 0 ? copy.suggestedHint : copy.hint;
 }

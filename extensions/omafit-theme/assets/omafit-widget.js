@@ -3868,24 +3868,10 @@
     return new Promise(function (resolve) { setTimeout(resolve, ms); });
   }
 
-  function renderThemeCartFromResponse(addResponse) {
-    if (!addResponse || !addResponse.sections) return false;
-    var cartUi = document.querySelector('cart-drawer') || document.querySelector('cart-notification');
-    if (!cartUi || typeof cartUi.renderContents !== 'function') return false;
-    try {
-      cartUi.renderContents(addResponse);
-      console.log('[OmafitCart] UI de carrinho atualizada via renderContents do tema.');
-      return true;
-    } catch (e) {
-      console.warn('[OmafitCart] Falha ao usar renderContents do tema:', e);
-      return false;
-    }
-  }
-
   async function fetchUpdatedCart() {
     for (var attempt = 0; attempt < 3; attempt += 1) {
       try {
-        var url = '/cart.js?_=' + Date.now() + '_' + attempt;
+        var url = cartSectionRoot() + 'cart.js?_=' + Date.now() + '_' + attempt;
         var res = await fetch(url, {
           method: 'GET',
           credentials: 'same-origin',
@@ -3908,54 +3894,142 @@
     return null;
   }
 
-  function replaceSectionInDom(sectionId, sectionHtml) {
-    if (!sectionHtml) return false;
+  function cartSectionRoot() {
+    try {
+      var root = window.Shopify && window.Shopify.routes && window.Shopify.routes.root;
+      if (typeof root === 'string' && root) return root.charAt(root.length - 1) === '/' ? root : root + '/';
+    } catch (_) {}
+    return '/';
+  }
+
+  /**
+   * Sections do carrinho presentes na página: ids fixos conhecidos + qualquer
+   * elemento id="shopify-section-..." cujo id contenha "cart" (temas com grupos de
+   * sections usam ids como "sections--123__cart-drawer").
+   */
+  function discoverCartSectionIds() {
+    var ids = [];
+    function push(id) {
+      if (id && ids.indexOf(id) === -1) ids.push(id);
+    }
+    OMAFIT_CART_SECTION_IDS.forEach(push);
+    try {
+      var nodes = document.querySelectorAll('[id^="shopify-section-"]');
+      Array.prototype.forEach.call(nodes, function (node) {
+        var id = String(node.id || '').slice('shopify-section-'.length);
+        if (/cart/i.test(id)) push(id);
+      });
+    } catch (_) {}
+    return ids;
+  }
+
+  function sectionInnerHtml(sectionHtml, sectionId) {
     var parser = new DOMParser();
     var doc = parser.parseFromString(sectionHtml, 'text/html');
-    var sectionSelector = '#shopify-section-' + sectionId;
-    var currentSection = document.querySelector(sectionSelector);
-    var newSection = doc.querySelector(sectionSelector);
+    var wrapper = doc.getElementById('shopify-section-' + sectionId);
+    if (wrapper) return { inner: wrapper.innerHTML, wrapper: wrapper, doc: doc };
+    return { inner: (doc.body && doc.body.innerHTML) ? doc.body.innerHTML : sectionHtml, wrapper: null, doc: doc };
+  }
 
-    if (currentSection && newSection) {
-      currentSection.replaceWith(newSection);
+  function replaceSectionInDom(sectionId, sectionHtml) {
+    if (!sectionHtml || typeof sectionHtml !== 'string') return false;
+    try {
+      var parsed = sectionInnerHtml(sectionHtml, sectionId);
+      var currentSection = document.getElementById('shopify-section-' + sectionId);
+      if (currentSection) {
+        currentSection.innerHTML = parsed.inner;
+        return true;
+      }
+
+      // Fallback para temas que retornam snippet sem wrapper da section.
+      var fallbackTargets = {
+        'cart-icon-bubble': '#cart-icon-bubble, .cart-count-bubble, [data-cart-icon-bubble]',
+        'cart-live-region-text': '#cart-live-region-text, [data-cart-live-region-text]',
+        'cart-drawer': 'cart-drawer, #CartDrawer, .drawer--cart, [data-cart-drawer]'
+      };
+      var targetSelector = fallbackTargets[sectionId];
+      if (!targetSelector) return false;
+      var target = document.querySelector(targetSelector);
+      if (!target) return false;
+      target.innerHTML = parsed.inner;
       return true;
+    } catch (e) {
+      console.warn('[OmafitCart] Falha ao atualizar a section', sectionId, e);
+      return false;
     }
+  }
 
-    // Fallback para temas que retornam snippet sem wrapper da section.
-    var fallbackTargets = {
-      'cart-icon-bubble': '#cart-icon-bubble, .cart-count-bubble, [data-cart-icon-bubble]',
-      'cart-live-region-text': '#cart-live-region-text, [data-cart-live-region-text]',
-      'cart-drawer': 'cart-drawer, #CartDrawer, .drawer--cart, [data-cart-drawer]'
-    };
-    var targetSelector = fallbackTargets[sectionId];
-    if (!targetSelector) return false;
-    var target = document.querySelector(targetSelector);
-    if (!target) return false;
-    var bodyHtml = (doc.body && doc.body.innerHTML) ? doc.body.innerHTML : sectionHtml;
-    target.innerHTML = bodyHtml;
-    return true;
+  async function fetchCartSections(sectionIds) {
+    var sections = {};
+    var root = cartSectionRoot();
+    // A API de Section Rendering aceita no máximo 5 sections por pedido.
+    for (var i = 0; i < sectionIds.length; i += 5) {
+      var chunk = sectionIds.slice(i, i + 5);
+      try {
+        var sectionsParam = chunk.map(function (id) { return encodeURIComponent(id); }).join(',');
+        var res = await fetch(root + '?sections=' + sectionsParam + '&_=' + Date.now(), {
+          method: 'GET',
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: { 'Accept': 'application/json' }
+        });
+        if (!res.ok) {
+          console.warn('[OmafitCart] Falha ao buscar sections do carrinho:', res.status);
+          continue;
+        }
+        var data = await res.json();
+        if (data && typeof data === 'object') {
+          chunk.forEach(function (id) {
+            if (typeof data[id] === 'string') sections[id] = data[id];
+          });
+        }
+      } catch (e) {
+        console.warn('[OmafitCart] Erro ao buscar sections do carrinho:', e);
+      }
+    }
+    return sections;
+  }
+
+  /**
+   * Dawn e temas parecidos: entrega as sections ao cart-drawer / cart-notification,
+   * que também religa os eventos internos do drawer.
+   */
+  function renderThemeCartSections(sections) {
+    try {
+      if (!sections || typeof sections !== 'object') return false;
+      var cartUi = document.querySelector('cart-drawer') || document.querySelector('cart-notification');
+      if (!cartUi || typeof cartUi.renderContents !== 'function') return false;
+      var payload = {};
+      Object.keys(sections).forEach(function (id) { payload[id] = sections[id]; });
+      // Os componentes do Dawn procuram as sections pelos nomes padrão.
+      ['cart-drawer', 'cart-icon-bubble', 'cart-notification-product', 'cart-notification-button'].forEach(function (name) {
+        if (payload[name]) return;
+        var match = Object.keys(payload).filter(function (id) { return id !== name && id.slice(-(name.length + 2)) === '__' + name; })[0];
+        if (match) payload[name] = payload[match];
+      });
+      if (!payload['cart-drawer'] && !payload['cart-notification-product']) return false;
+      // O Dawn lê as sections em parsedState.sections; a resposta do /cart/add.js já vem assim.
+      cartUi.renderContents(sections.sections && typeof sections.sections === 'object' ? sections : { sections: payload });
+      console.log('[OmafitCart] UI de carrinho atualizada via renderContents do tema.');
+      return true;
+    } catch (e) {
+      console.warn('[OmafitCart] Falha ao usar renderContents do tema:', e);
+      return false;
+    }
+  }
+
+  function renderThemeCartFromResponse(addResponse) {
+    if (!addResponse || !addResponse.sections) return false;
+    return renderThemeCartSections(addResponse.sections);
   }
 
   async function refreshThemeCartSections() {
-    var sectionIds = OMAFIT_CART_SECTION_IDS;
     try {
-      var sectionsParam = sectionIds.map(function (id) { return encodeURIComponent(id); }).join(',');
-      var res = await fetch('/?sections=' + sectionsParam + '&_=' + Date.now(), {
-        method: 'GET',
-        credentials: 'same-origin',
-        cache: 'no-store',
-        headers: { 'Accept': 'application/json' }
-      });
-      if (!res.ok) {
-        console.warn('[OmafitCart] Falha ao buscar sections do carrinho:', res.status);
-        return null;
-      }
-      var sections = await res.json();
-      if (!sections || typeof sections !== 'object') return null;
-
+      var sectionIds = discoverCartSectionIds();
+      var sections = await fetchCartSections(sectionIds);
       var replacedCount = 0;
       sectionIds.forEach(function (id) {
-        if (replaceSectionInDom(id, sections[id])) replacedCount += 1;
+        if (sections[id] && replaceSectionInDom(id, sections[id])) replacedCount += 1;
       });
       console.log('[OmafitCart] Section Rendering aplicado. Sections atualizadas:', replacedCount);
       return sections;
@@ -3963,6 +4037,35 @@
       console.warn('[OmafitCart] Erro ao aplicar Section Rendering API:', e);
       return null;
     }
+  }
+
+  /**
+   * Atualiza contador do cabeçalho e drawer depois de adicionar. Melhor esforço:
+   * sempre busca /cart.js e as sections do carrinho, mesmo quando o tema já
+   * renderizou pela resposta do /cart/add.js. Nunca lança erro.
+   */
+  async function refreshThemeCartAfterAdd(addResponse) {
+    var cart = null;
+    try {
+      try {
+        renderThemeCartFromResponse(addResponse);
+      } catch (_) {}
+      try {
+        cart = await fetchUpdatedCart();
+      } catch (_) {
+        cart = null;
+      }
+      var sections = await refreshThemeCartSections();
+      if (sections) renderThemeCartSections(sections);
+      var addCart = addResponse && typeof addResponse.item_count === 'number' ? addResponse : null;
+      var countSource = cart && typeof cart.item_count === 'number' ? cart : addCart;
+      updateThemeCartCountBadges(countSource);
+      notifyThemeCartUpdate(countSource);
+      dispatchCartUpdatedEvents(countSource);
+    } catch (e) {
+      console.warn('[OmafitCart] Falha ao atualizar o carrinho do tema:', e);
+    }
+    return cart;
   }
 
   function notifyThemeCartUpdate(cart) {
@@ -4183,14 +4286,7 @@
       }
       var arAdd = await addToCart({ variantId: arVid, quantity: arQty, properties: {} });
       if (arAdd.success) {
-        var arRendered = renderThemeCartFromResponse(arAdd.cart);
-        var arUpdatedCart = await fetchUpdatedCart();
-        if (!arRendered) {
-          await refreshThemeCartSections();
-        }
-        updateThemeCartCountBadges(arUpdatedCart || arAdd.cart || null);
-      notifyThemeCartUpdate(arUpdatedCart || arAdd.cart || null);
-        dispatchCartUpdatedEvents(arUpdatedCart || arAdd.cart || null);
+        var arUpdatedCart = await refreshThemeCartAfterAdd(arAdd.cart);
         arReply(true, '');
       } else {
         arReply(false, arAdd.message || 'Erro ao adicionar ao carrinho');
@@ -4257,14 +4353,7 @@
       var bulkAddResult = await addBulkVariantsToCart(uniqBulk);
 
       if (bulkAddResult.success) {
-        var renderedBulk = renderThemeCartFromResponse(bulkAddResult.cart);
-        var updatedBulkCart = await fetchUpdatedCart();
-        if (!renderedBulk) {
-          await refreshThemeCartSections();
-        }
-        updateThemeCartCountBadges(updatedBulkCart || bulkAddResult.cart || null);
-      notifyThemeCartUpdate(updatedBulkCart || bulkAddResult.cart || null);
-        dispatchCartUpdatedEvents(updatedBulkCart || bulkAddResult.cart || null);
+        var updatedBulkCart = await refreshThemeCartAfterAdd(bulkAddResult.cart);
         openCartDrawerIfRequested(shouldOpenDrawer);
         postResultToIframe(source, origin, {
           requestId: requestId,
@@ -4369,14 +4458,7 @@
     var addResult = await addToCart({ variantId: variantId, quantity: quantity || 1, properties: properties });
 
     if (addResult.success) {
-      var renderedByTheme = renderThemeCartFromResponse(addResult.cart);
-      var updatedCart = await fetchUpdatedCart();
-      if (!renderedByTheme) {
-        await refreshThemeCartSections();
-      }
-      updateThemeCartCountBadges(updatedCart || addResult.cart || null);
-      notifyThemeCartUpdate(updatedCart || addResult.cart || null);
-      dispatchCartUpdatedEvents(updatedCart || addResult.cart || null);
+      var updatedCart = await refreshThemeCartAfterAdd(addResult.cart);
       openCartDrawerIfRequested(shouldOpenDrawer);
       postResultToIframe(source, origin, {
         requestId: requestId,

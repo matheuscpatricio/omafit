@@ -116,7 +116,7 @@ function fakeDom(sectionIds: string[], cartDrawer: unknown) {
 }
 
 describe('Shopify theme bridge: cart refresh after add', () => {
-  const names = ['cartSectionRoot', 'discoverCartSectionIds', 'sectionInnerHtml', 'replaceSectionInDom', 'renderThemeCartSections', 'renderThemeCartFromResponse'];
+  const names = ['cartSectionRoot', 'discoverCartSectionIds', 'sectionInnerHtml', 'replaceSectionInDom', 'renderThemeCartSections', 'renderThemeCartFromResponse', 'hasHorizonCart', 'setCartClass', 'updateHorizonCartSection', 'dispatchHorizonCartUpdate', 'updateHorizonCartBubble'];
   const asyncNames = ['fetchCartSections', 'refreshThemeCartSections', 'fetchUpdatedCart', 'refreshThemeCartAfterAdd'];
   const code = names.map(extractFunction).join('\n') + '\n' + asyncNames.map(extractAsyncFunction).join('\n');
 

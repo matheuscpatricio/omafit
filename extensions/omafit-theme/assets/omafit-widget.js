@@ -3920,7 +3920,102 @@
         if (/cart/i.test(id)) push(id);
       });
     } catch (_) {}
+    try {
+      // Horizon e outros temas guardam o carrinho dentro do cabeçalho.
+      var components = document.querySelectorAll('cart-drawer-component, cart-drawer, cart-icon, cart-items-component');
+      var ancestors = [];
+      function addAncestor(id) {
+        if (id && ancestors.indexOf(id) === -1 && ancestors.length < 5) ancestors.push(id);
+      }
+      Array.prototype.forEach.call(components, function (component) {
+        try {
+          var section = component.closest ? component.closest('[id^="shopify-section-"]') : null;
+          if (section) addAncestor(String(section.id || '').slice('shopify-section-'.length));
+          var declared = component.getAttribute ? component.getAttribute('data-section-id') : null;
+          if (declared && String(component.tagName || '').toLowerCase() === 'cart-items-component') addAncestor(declared);
+        } catch (_) {}
+      });
+      ancestors.forEach(push);
+    } catch (_) {}
     return ids;
+  }
+
+  function hasHorizonCart() {
+    try {
+      return !!document.querySelector('cart-drawer-component, cart-icon, cart-items-component');
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function setCartClass(el, name, enabled) {
+    if (!el || !el.classList) return;
+    if (enabled) el.classList.add(name);
+    else el.classList.remove(name);
+  }
+
+  /**
+   * Horizon: atualiza somente os componentes de carrinho, preservando o restante
+   * da section (normalmente o cabeçalho). Só muda cart-drawer--empty depois de
+   * substituir o conteúdo da gaveta pelo HTML da section.
+   */
+  function updateHorizonCartSection(currentSection, nextSection) {
+    var changed = false;
+    try {
+      if (!currentSection || !nextSection || !nextSection.querySelectorAll) return false;
+      var drawers = currentSection.querySelectorAll('cart-drawer-component');
+      var nextDrawers = nextSection.querySelectorAll('cart-drawer-component');
+      Array.prototype.forEach.call(drawers, function (drawer, index) {
+        try {
+          var nextDrawer = nextDrawers[index];
+          if (!nextDrawer) return;
+          var dialog = drawer.querySelector('.cart-drawer__dialog');
+          var nextDialog = nextDrawer.querySelector('.cart-drawer__dialog');
+          if (!dialog || !nextDialog) return;
+          dialog.innerHTML = nextDialog.innerHTML;
+          setCartClass(dialog, 'cart-drawer--empty', nextDialog.classList.contains('cart-drawer--empty'));
+          var labelledBy = nextDialog.getAttribute('aria-labelledby');
+          if (labelledBy) dialog.setAttribute('aria-labelledby', labelledBy);
+          changed = true;
+        } catch (e) {
+          console.warn('[OmafitCart] Falha ao atualizar a gaveta do Horizon:', e);
+        }
+      });
+
+      var icons = currentSection.querySelectorAll('cart-icon');
+      var nextIcons = nextSection.querySelectorAll('cart-icon');
+      Array.prototype.forEach.call(icons, function (icon, index) {
+        try {
+          var nextIcon = nextIcons[index];
+          if (!nextIcon) return;
+          icon.innerHTML = nextIcon.innerHTML;
+          setCartClass(icon, 'header-actions__cart-icon--has-cart', nextIcon.classList.contains('header-actions__cart-icon--has-cart'));
+          changed = true;
+        } catch (_) {}
+      });
+
+      var items = currentSection.querySelectorAll('cart-items-component');
+      var nextItems = nextSection.querySelectorAll('cart-items-component');
+      Array.prototype.forEach.call(items, function (item, index) {
+        try {
+          if (item.closest && item.closest('cart-drawer-component')) return;
+          if (!nextItems[index]) return;
+          item.innerHTML = nextItems[index].innerHTML;
+          changed = true;
+        } catch (_) {}
+      });
+      // Recalcula as referências internas do Horizon, como ele faz ao receber uma section nova.
+      if (changed) {
+        Array.prototype.forEach.call(currentSection.querySelectorAll('cart-drawer-component, cart-icon, cart-items-component'), function (component) {
+          try {
+            if (typeof component.updatedCallback === 'function') component.updatedCallback();
+          } catch (_) {}
+        });
+      }
+    } catch (e) {
+      console.warn('[OmafitCart] Falha ao atualizar o carrinho do Horizon:', e);
+    }
+    return changed;
   }
 
   function sectionInnerHtml(sectionHtml, sectionId) {
@@ -3937,6 +4032,23 @@
       var parsed = sectionInnerHtml(sectionHtml, sectionId);
       var currentSection = document.getElementById('shopify-section-' + sectionId);
       if (currentSection) {
+        if (currentSection.querySelector && currentSection.querySelector('cart-drawer-component, cart-icon, cart-items-component')) {
+          return updateHorizonCartSection(currentSection, parsed.wrapper);
+        }
+        // Section descoberta por conter o carrinho (ex.: cabeçalho): não substitui a section inteira.
+        if (OMAFIT_CART_SECTION_IDS.indexOf(sectionId) === -1 && !/cart/i.test(sectionId)) {
+          if (!parsed.wrapper || !currentSection.querySelectorAll) return false;
+          var currentDrawers = currentSection.querySelectorAll('cart-drawer, cart-notification');
+          var nextDrawers = parsed.wrapper.querySelectorAll('cart-drawer, cart-notification');
+          var changedDrawers = false;
+          Array.prototype.forEach.call(currentDrawers, function (drawer, index) {
+            if (nextDrawers[index]) {
+              drawer.innerHTML = nextDrawers[index].innerHTML;
+              changedDrawers = true;
+            }
+          });
+          return changedDrawers;
+        }
         currentSection.innerHTML = parsed.inner;
         return true;
       }
@@ -4040,6 +4152,80 @@
   }
 
   /**
+   * Horizon 3.3.1: assets/events.js, CartAddEvent / CartUpdateEvent.
+   * cart-icon lê detail.data.itemCount; cart-items-component lê detail.data.sections[sectionId].
+   */
+  function dispatchHorizonCartUpdate(cart, sections) {
+    try {
+      if (!hasHorizonCart() || !cart || typeof cart.item_count !== 'number') return false;
+      var relevant = {};
+      if (sections && typeof sections === 'object') {
+        var components = document.querySelectorAll('cart-drawer-component, cart-icon, cart-items-component');
+        Array.prototype.forEach.call(components, function (component) {
+          try {
+            var section = component.closest ? component.closest('[id^="shopify-section-"]') : null;
+            var id = section ? String(section.id || '').slice('shopify-section-'.length) : '';
+            if (id && typeof sections[id] === 'string') relevant[id] = sections[id];
+            var declared = component.getAttribute ? component.getAttribute('data-section-id') : null;
+            if (declared && typeof sections[declared] === 'string') relevant[declared] = sections[declared];
+          } catch (_) {}
+        });
+      }
+      document.dispatchEvent(new CustomEvent('cart:update', {
+        bubbles: true,
+        detail: {
+          resource: cart,
+          sourceId: 'omafit-widget',
+          data: {
+            source: 'omafit-widget',
+            itemCount: cart.item_count,
+            sections: relevant
+          }
+        }
+      }));
+      return true;
+    } catch (e) {
+      console.warn('[OmafitCart] Falha ao avisar o tema Horizon:', e);
+      return false;
+    }
+  }
+
+  function updateHorizonCartBubble(cart) {
+    try {
+      if (!cart || typeof cart.item_count !== 'number') return 0;
+      var count = cart.item_count;
+      var updated = 0;
+      Array.prototype.forEach.call(document.querySelectorAll('.cart-bubble__text-count'), function (node) {
+        try {
+          node.textContent = count < 100 ? String(count) : '';
+          setCartClass(node, 'hidden', count === 0);
+          updated += 1;
+        } catch (_) {}
+      });
+      Array.prototype.forEach.call(document.querySelectorAll('.cart-bubble'), function (bubble) {
+        try {
+          setCartClass(bubble, 'visually-hidden', count === 0);
+          Array.prototype.forEach.call(bubble.querySelectorAll('.cart-bubble__text > .visually-hidden'), function (label) {
+            var text = String(label.textContent || '');
+            if (/\d+\s*$/.test(text)) {
+              label.textContent = text.replace(/\d+(\s*)$/, function (_, space) { return String(count) + space; });
+            } else if (text.trim()) {
+              label.textContent = text + ' ' + String(count);
+            }
+          });
+        } catch (_) {}
+      });
+      Array.prototype.forEach.call(document.querySelectorAll('cart-icon'), function (icon) {
+        try { setCartClass(icon, 'header-actions__cart-icon--has-cart', count > 0); } catch (_) {}
+      });
+      return updated;
+    } catch (e) {
+      console.warn('[OmafitCart] Falha ao atualizar o contador do Horizon:', e);
+      return 0;
+    }
+  }
+
+  /**
    * Atualiza contador do cabeçalho e drawer depois de adicionar. Melhor esforço:
    * sempre busca /cart.js e as sections do carrinho, mesmo quando o tema já
    * renderizou pela resposta do /cart/add.js. Nunca lança erro.
@@ -4055,10 +4241,23 @@
       } catch (_) {
         cart = null;
       }
-      var sections = await refreshThemeCartSections();
-      if (sections) renderThemeCartSections(sections);
       var addCart = addResponse && typeof addResponse.item_count === 'number' ? addResponse : null;
       var countSource = cart && typeof cart.item_count === 'number' ? cart : addCart;
+      var sections;
+      if (hasHorizonCart()) {
+        // O próprio Horizon redesenha a gaveta ao receber cart:update; o DOM abaixo é a reserva.
+        sections = await fetchCartSections(discoverCartSectionIds());
+        dispatchHorizonCartUpdate(countSource, sections);
+        if (sections) {
+          Object.keys(sections).forEach(function (id) {
+            if (sections[id]) replaceSectionInDom(id, sections[id]);
+          });
+        }
+        updateHorizonCartBubble(countSource);
+      } else {
+        sections = await refreshThemeCartSections();
+      }
+      if (sections) renderThemeCartSections(sections);
       updateThemeCartCountBadges(countSource);
       notifyThemeCartUpdate(countSource);
       dispatchCartUpdatedEvents(countSource);

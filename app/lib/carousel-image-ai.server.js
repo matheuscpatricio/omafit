@@ -1,4 +1,8 @@
 import sharp from "sharp";
+import {
+  resolveImageModel,
+  resolveVisionModel,
+} from "./openai-carousel-models.server.js";
 import { FONT_FAMILY } from "./carousel-fonts.server.js";
 import {
   INSTAGRAM_CAROUSEL_WIDTH,
@@ -92,13 +96,6 @@ function plainCopy(text) {
     .trim();
 }
 
-function resolveImageModel() {
-  return (process.env.OPENAI_IMAGE_MODEL || "gpt-image-1").trim();
-}
-
-function resolveVisionModel() {
-  return (process.env.OPENAI_MODEL || "gpt-5.5").trim();
-}
 
 export function parseReferenceImageDataUrl(dataUrl) {
   const raw = String(dataUrl || "").trim();

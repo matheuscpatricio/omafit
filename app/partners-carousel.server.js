@@ -23,21 +23,18 @@ import {
   parseReferenceImageDataUrl,
 } from "./lib/carousel-image-ai.server.js";
 
-/** Melhor modelo OpenAI para copy criativa (sobrescreva com OPENAI_MODEL). */
-const DEFAULT_COPY_MODEL = "gpt-5.5";
+import {
+  getCopyModelCandidates,
+  resolveCopyModel,
+  usesReasoningModelParams,
+} from "./lib/openai-carousel-models.server.js";
 
 export function getCopyModelLabel() {
-  return (process.env.OPENAI_MODEL || DEFAULT_COPY_MODEL).trim();
-}
-
-function getCopyModelCandidates() {
-  const preferred = getCopyModelLabel();
-  const chain = [preferred, "gpt-5.5", "gpt-4.1", "gpt-4o-mini"];
-  return [...new Set(chain.filter(Boolean))];
+  return resolveCopyModel();
 }
 
 function shouldUseResponsesApi(model) {
-  return /^gpt-5/i.test(String(model || ""));
+  return usesReasoningModelParams(model);
 }
 
 function parseModelJsonContent(raw) {

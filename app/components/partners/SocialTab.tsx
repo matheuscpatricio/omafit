@@ -547,7 +547,7 @@ export function SocialTab({
               </Badge>
               {openaiConfigured ? (
                 <Badge variant="secondary" className="text-[0.65rem]">
-                  Imagens · {imageModel || "gpt-image-1"}
+                  Imagens · {imageModel || "gpt-image-2.6-sunburst"}
                 </Badge>
               ) : null}
               {referenceImage ? (
@@ -636,7 +636,7 @@ export function SocialTab({
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-medium">
                   Prévia ({result.slideCount} slides · GPT Image ·{" "}
-                  {result.imageModel || imageModel || "gpt-image-1"})
+                  {result.imageModel || imageModel || "gpt-image-2.6-sunburst"})
                 </h3>
                 <Button
                   type="button"

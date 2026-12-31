@@ -21,6 +21,8 @@ import { bindRequestToActiveWidget } from "../_shared/widget-binding.ts";
 import { fetchOpenAIText } from "../_shared/openai-model.ts";
 import {
   defaultSuggestedFromCandidates,
+  diversifySuggestedProductSlots,
+  getCandidateGarmentSlot,
   inferSuggestedFromExplicacao,
   resolveCandidateHandleFromGptToken,
   sanitizeSuggestedProducts,
@@ -197,6 +199,7 @@ interface ValidateSizeRequest {
     price_amount?: number | null;
     currency_code?: string | null;
     score_reason_tags?: string[];
+    garment_slot?: string;
   }>;
   /** Brief estruturado (calendário, loja, feedback) — busca/score já aplicados no catalog-search. */
   stylist_brief?: {
@@ -1966,15 +1969,29 @@ function buildStylistBriefContextForPrompt(
     : [];
 
   if (language === "es") {
-    return `\nCONTEXTO ESTRUCTURADO (catálogo recuperado — stock/género ya filtrados; no inventes handles):\n- Temporada: ${String(b.season || "")} (${String(b.season_label_pt || b.season || "")}).\n- Ocasiones activas: ${occasions.join(", ") || "(ninguna)"}.\n- Perfil tienda: ${String(b.store_audience || "")}; destinatario regalo: ${String(b.gift_recipient || "self")}.\n- Feedback cliente: ${fbType}${fb?.sortPriceAsc ? " (priorizar precio más bajo entre candidatos)" : ""}${fb?.excludePreviousSuggestions ? " (evitar repetir sugerencias anteriores)" : ""}${styleKw.length ? `; estilo: ${styleKw.join(", ")}` : ""}.\n- Restricciones: ${tags.join("; ") || "(ninguna)"}.\n- Tú eliges los mejores 1–3 handles de CANDIDATOS según el mensaje; tags match son pistas, no orden obligatorio.\n`;
+    return `\nCONTEXTO ESTRUCTURADO (catálogo recuperado — stock/género ya filtrados; no inventes handles):\n- Temporada: ${String(b?.season || "")} (${String(b?.season_label_pt || b?.season || "")}).\n- Ocasiones activas: ${occasions.join(", ") || "(ninguna)"}.\n- Perfil tienda: ${String(b?.store_audience || "")}; destinatario regalo: ${String(b?.gift_recipient || "self")}.\n- Feedback cliente: ${fbType}${fb?.sortPriceAsc ? " (priorizar precio más bajo entre candidatos)" : ""}${fb?.excludePreviousSuggestions ? " (evitar repetir sugerencias anteriores)" : ""}${styleKw.length ? `; estilo: ${styleKw.join(", ")}` : ""}.\n- Restricciones: ${tags.join("; ") || "(ninguna)"}.\n- Tú eliges los mejores 1–3 handles de CANDIDATOS según el mensaje; tags match son pistas, no orden obligatorio.\n`;
   }
   if (language === "en") {
-    return `\nSTRUCTURED CONTEXT (retrieved catalog — stock/gender pre-filtered; do not invent handles):\n- Season: ${String(b.season || "")} (${String(b.season_label_pt || b.season || "")}).\n- Active occasions: ${occasions.join(", ") || "(none)"}.\n- Store profile: ${String(b.store_audience || "")}; gift recipient: ${String(b.gift_recipient || "self")}.\n- Shopper feedback: ${fbType}${fb?.sortPriceAsc ? " (prefer lower price among candidates)" : ""}${fb?.excludePreviousSuggestions ? " (avoid repeating prior suggestions)" : ""}${styleKw.length ? `; style: ${styleKw.join(", ")}` : ""}.\n- Constraints: ${tags.join("; ") || "(none)"}.\n- You pick the best 1–3 handles from CANDIDATES for this message; match tags are hints, not mandatory order.\n`;
+    return `\nSTRUCTURED CONTEXT (retrieved catalog — stock/gender pre-filtered; do not invent handles):\n- Season: ${String(b?.season || "")} (${String(b?.season_label_pt || b?.season || "")}).\n- Active occasions: ${occasions.join(", ") || "(none)"}.\n- Store profile: ${String(b?.store_audience || "")}; gift recipient: ${String(b?.gift_recipient || "self")}.\n- Shopper feedback: ${fbType}${fb?.sortPriceAsc ? " (prefer lower price among candidates)" : ""}${fb?.excludePreviousSuggestions ? " (avoid repeating prior suggestions)" : ""}${styleKw.length ? `; style: ${styleKw.join(", ")}` : ""}.\n- Constraints: ${tags.join("; ") || "(none)"}.\n- You pick the best 1–3 handles from CANDIDATES for this message; match tags are hints, not mandatory order.\n`;
   }
-  return `\nCONTEXTO ESTRUTURADO (catálogo recuperado — stock/género já filtrados; não invente handles):\n- Estação: ${String(b.season || "")} (${String(b.season_label_pt || b.season || "")}).\n- Ocasiões ativas: ${occasions.join(", ") || "(nenhuma)"}.\n- Perfil da loja: ${String(b.store_audience || "")} (faixa ${String(b.price_band || "unknown")}); destinatário presente: ${String(b.gift_recipient || "self")}.\n- Feedback do cliente: ${fbType}${fb?.sortPriceAsc ? " (priorizar preço mais baixo entre candidatos)" : ""}${fb?.excludePreviousSuggestions ? " (evitar repetir sugestões anteriores)" : ""}${styleKw.length ? `; estilo: ${styleKw.join(", ")}` : ""}.\n- Restrições: ${tags.join("; ") || "(nenhuma)"}${boost.length ? `; termos de busca: ${boost.join(", ")}` : ""}.\n- Você escolhe os melhores 1–3 handles em CANDIDATOS conforme o pedido; tags match são pistas, não ordem obrigatória.\n`;
+  return `\nCONTEXTO ESTRUTURADO (catálogo recuperado — stock/género já filtrados; não invente handles):\n- Estação: ${String(b?.season || "")} (${String(b?.season_label_pt || b?.season || "")}).\n- Ocasiões ativas: ${occasions.join(", ") || "(nenhuma)"}.\n- Perfil da loja: ${String(b?.store_audience || "")} (faixa ${String(b?.price_band || "unknown")}); destinatário presente: ${String(b?.gift_recipient || "self")}.\n- Feedback do cliente: ${fbType}${fb?.sortPriceAsc ? " (priorizar preço mais baixo entre candidatos)" : ""}${fb?.excludePreviousSuggestions ? " (evitar repetir sugestões anteriores)" : ""}${styleKw.length ? `; estilo: ${styleKw.join(", ")}` : ""}.\n- Restrições: ${tags.join("; ") || "(nenhuma)"}${boost.length ? `; termos de busca: ${boost.join(", ")}` : ""}.\n- Você escolhe os melhores 1–3 handles em CANDIDATOS conforme o pedido; tags match são pistas, não ordem obrigatória.\n`;
 }
 
 function buildStylistConsultantPrompt(data: ValidateSizeRequest, language: string): string {
+  const prompt = buildBaseStylistConsultantPrompt(data, language);
+  const candidates = Array.isArray(data.candidate_products) ? data.candidate_products : [];
+  if (!candidates.some((c) => getCandidateGarmentSlot(c))) return prompt;
+
+  if (language === "es") {
+    return prompt + "\nDIVERSIDAD DE CATEGORÍAS: en suggested_products, elige prendas de diferentes categorías (categoria) siempre que haya otras categorías disponibles. Repite una categoría únicamente cuando no exista otra categoría disponible.";
+  }
+  if (language === "en") {
+    return prompt + "\nCATEGORY DIVERSITY: in suggested_products, choose garments from different categories (categoria) whenever other categories are available. Repeat a category only when no other category is available.";
+  }
+  return prompt + "\nDIVERSIDADE DE CATEGORIAS: em suggested_products, escolha peças de categorias diferentes (categoria) sempre que houver outras categorias disponíveis. Repita uma categoria somente quando não existir outra categoria disponível.";
+}
+
+function buildBaseStylistConsultantPrompt(data: ValidateSizeRequest, language: string): string {
   const candidates = Array.isArray(data.candidate_products) ? data.candidate_products : [];
   const lines = candidates
     .map((c) => {
@@ -1982,7 +1999,9 @@ function buildStylistConsultantPrompt(data: ValidateSizeRequest, language: strin
       const tags = Array.isArray(c.score_reason_tags)
         ? c.score_reason_tags.map((t) => String(t).trim()).filter(Boolean)
         : [];
-      return tags.length ? `${base} | match: ${tags.join(", ")}` : base;
+      const slot = getCandidateGarmentSlot(c);
+      const categorized = slot ? base + " | categoria: " + slot : base;
+      return tags.length ? categorized + " | match: " + tags.join(", ") : categorized;
     })
     .join("\n");
   const briefCtx = buildStylistBriefContextForPrompt(data, language);
@@ -2838,6 +2857,12 @@ Deno.serve(async (req: Request) => {
           requestExcludeHandles
         );
       }
+      suggested = diversifySuggestedProductSlots(
+        suggested,
+        data.candidate_products,
+        requestExcludeHandles,
+        language
+      );
       gptResponse = {
         ...gptResponse,
         suggested_products: suggested,

@@ -4,6 +4,7 @@ export interface StylistCandidateProduct {
   price_amount?: number | null;
   currency_code?: string;
   score_reason_tags?: string[];
+  garment_slot?: string;
 }
 
 export interface SanitizedSuggestedProduct {
@@ -241,4 +242,63 @@ export function sanitizeSuggestedProducts(
     if (out.length >= 3) break;
   }
   return out;
+}
+
+const KNOWN_GARMENT_SLOTS = new Set(["top", "bottom", "outerwear", "one-piece"]);
+
+export function getCandidateGarmentSlot(candidate: StylistCandidateProduct | null | undefined): string {
+  const slot = candidate?.garment_slot;
+  return typeof slot === "string" && (KNOWN_GARMENT_SLOTS.has(slot) || slot === "unknown")
+    ? slot
+    : "";
+}
+
+export function diversifySuggestedProductSlots(
+  suggested: SanitizedSuggestedProduct[],
+  candidates: StylistCandidateProduct[],
+  excludeHandles?: string[],
+  language?: string
+): SanitizedSuggestedProduct[] {
+  if (!candidates.some((c) => getCandidateGarmentSlot(c))) return suggested;
+
+  const key = (handle: unknown) => String(handle || "").trim().toLowerCase();
+  const byHandle = new Map<string, StylistCandidateProduct>();
+  for (const candidate of candidates) {
+    const handle = key(candidate?.handle);
+    if (handle && !byHandle.has(handle)) byHandle.set(handle, candidate);
+  }
+  const slotOf = (handle: string) => getCandidateGarmentSlot(byHandle.get(key(handle)));
+  const excluded = new Set(
+    (Array.isArray(excludeHandles) ? excludeHandles : []).map((h) => key(h)).filter(Boolean)
+  );
+  const used = new Set(suggested.map((item) => key(item.handle)));
+  const result = [...suggested];
+
+  for (let i = 0; i < result.length; i++) {
+    const current = slotOf(result[i].handle);
+    if (!current) continue;
+    const repeated = result.slice(0, i).some((item) => slotOf(item.handle) === current);
+    if (!repeated) continue;
+
+    const present = new Set(result.map((item) => slotOf(item.handle)));
+    const replacement = candidates.find((candidate) => {
+      const handle = key(candidate?.handle);
+      const slot = getCandidateGarmentSlot(candidate);
+      return Boolean(
+        handle &&
+        !used.has(handle) &&
+        !excluded.has(handle) &&
+        KNOWN_GARMENT_SLOTS.has(slot) &&
+        !present.has(slot)
+      );
+    });
+    if (replacement) {
+      used.add(key(replacement.handle));
+      result[i] = {
+        handle: String(replacement.handle).trim(),
+        rationale: neutralStylistRationale(language),
+      };
+    }
+  }
+  return result;
 }

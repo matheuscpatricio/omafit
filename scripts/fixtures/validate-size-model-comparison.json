@@ -1,0 +1,952 @@
+[
+  {
+    "id": "size-01",
+    "kind": "size",
+    "plan": "basic",
+    "request": {
+      "shop_name": "MARONI",
+      "shop_domain": "arrascaneta-2.myshopify.com",
+      "public_id": "test-maroni-compare",
+      "language": "pt",
+      "altura_cm": 175,
+      "peso_kg": 75,
+      "peito_cm": 93,
+      "cintura_cm": 81,
+      "quadril_cm": 96,
+      "elasticidade": "media",
+      "categoria": "upper",
+      "product_name": "Camisa Maroni Preta",
+      "selected_color": "Preto",
+      "tamanho_calculado_algoritmo": "M",
+      "available_sizes": [
+        "XS",
+        "S",
+        "M",
+        "L",
+        "XL"
+      ],
+      "recommendation_mode": "single",
+      "genero": "male",
+      "interaction_count": 0,
+      "intencao_usuario": "validar_tamanho"
+    }
+  },
+  {
+    "id": "size-02",
+    "kind": "size",
+    "plan": "basic",
+    "request": {
+      "shop_name": "MARONI",
+      "shop_domain": "arrascaneta-2.myshopify.com",
+      "public_id": "test-maroni-compare",
+      "language": "pt",
+      "altura_cm": 168,
+      "peso_kg": 60,
+      "peito_cm": 85,
+      "cintura_cm": 73,
+      "quadril_cm": 89,
+      "elasticidade": "media",
+      "categoria": "upper",
+      "product_name": "Camisa Maroni Branca",
+      "selected_color": "Branco",
+      "tamanho_calculado_algoritmo": "P",
+      "available_sizes": [
+        "P",
+        "M",
+        "G",
+        "GG"
+      ],
+      "recommendation_mode": "single",
+      "genero": "male",
+      "interaction_count": 0,
+      "intencao_usuario": "validar_tamanho",
+      "ajuste_preferido": "justo"
+    }
+  },
+  {
+    "id": "size-03",
+    "kind": "size",
+    "plan": "growth",
+    "request": {
+      "shop_name": "MARONI",
+      "shop_domain": "arrascaneta-2.myshopify.com",
+      "public_id": "test-maroni-compare",
+      "language": "pt",
+      "altura_cm": 180,
+      "peso_kg": 85,
+      "peito_cm": 99,
+      "cintura_cm": 86,
+      "quadril_cm": 100,
+      "elasticidade": "media",
+      "categoria": "upper",
+      "product_name": "Suéter Maroni Branco",
+      "selected_color": "Branco",
+      "tamanho_calculado_algoritmo": "G",
+      "available_sizes": [
+        "P",
+        "M",
+        "G",
+        "GG"
+      ],
+      "recommendation_mode": "single",
+      "genero": "male",
+      "interaction_count": 0,
+      "intencao_usuario": "validar_tamanho"
+    }
+  },
+  {
+    "id": "size-04",
+    "kind": "size",
+    "plan": "basic",
+    "request": {
+      "shop_name": "MARONI",
+      "shop_domain": "arrascaneta-2.myshopify.com",
+      "public_id": "test-maroni-compare",
+      "language": "en",
+      "altura_cm": 180,
+      "peso_kg": 85,
+      "peito_cm": 99,
+      "cintura_cm": 86,
+      "quadril_cm": 100,
+      "elasticidade": "media",
+      "categoria": "lower",
+      "product_name": "Calça Alfaiataria Preta",
+      "selected_color": "Preto",
+      "tamanho_calculado_algoritmo": "L",
+      "available_sizes": [
+        "XS",
+        "S",
+        "M",
+        "L",
+        "XL"
+      ],
+      "recommendation_mode": "single",
+      "genero": "male",
+      "interaction_count": 0,
+      "intencao_usuario": "validar_tamanho"
+    }
+  },
+  {
+    "id": "size-05",
+    "kind": "size",
+    "plan": "growth",
+    "request": {
+      "shop_name": "MARONI",
+      "shop_domain": "arrascaneta-2.myshopify.com",
+      "public_id": "test-maroni-compare",
+      "language": "es",
+      "altura_cm": 186,
+      "peso_kg": 98,
+      "peito_cm": 106,
+      "cintura_cm": 92,
+      "quadril_cm": 106,
+      "elasticidade": "media",
+      "categoria": "upper",
+      "product_name": "Suéter Preto",
+      "selected_color": "Preto",
+      "tamanho_calculado_algoritmo": "XL",
+      "available_sizes": [
+        "XS",
+        "S",
+        "M",
+        "L",
+        "XL"
+      ],
+      "recommendation_mode": "single",
+      "genero": "male",
+      "interaction_count": 0,
+      "intencao_usuario": "validar_tamanho"
+    }
+  },
+  {
+    "id": "size-06",
+    "kind": "size",
+    "plan": "basic",
+    "request": {
+      "shop_name": "MARONI",
+      "shop_domain": "arrascaneta-2.myshopify.com",
+      "public_id": "test-maroni-compare",
+      "language": "pt",
+      "altura_cm": 186,
+      "peso_kg": 98,
+      "peito_cm": 106,
+      "cintura_cm": 92,
+      "quadril_cm": 106,
+      "elasticidade": "media",
+      "categoria": "lower",
+      "product_name": "Calça Jeans Reta Azul",
+      "selected_color": "Azul",
+      "tamanho_calculado_algoritmo": "GG",
+      "available_sizes": [
+        "P",
+        "M",
+        "G",
+        "GG"
+      ],
+      "recommendation_mode": "single",
+      "genero": "male",
+      "interaction_count": 0,
+      "intencao_usuario": "custom_message",
+      "custom_message": "Essa calça fica confortável para usar o dia todo?"
+    }
+  },
+  {
+    "id": "size-07",
+    "kind": "size",
+    "plan": "basic",
+    "request": {
+      "shop_name": "MARONI",
+      "shop_domain": "arrascaneta-2.myshopify.com",
+      "public_id": "test-maroni-compare",
+      "language": "en",
+      "altura_cm": 168,
+      "peso_kg": 60,
+      "peito_cm": 85,
+      "cintura_cm": 73,
+      "quadril_cm": 89,
+      "elasticidade": "media",
+      "categoria": "upper",
+      "product_name": "Camisa Maroni Preta",
+      "selected_color": "Preto",
+      "tamanho_calculado_algoritmo": "S",
+      "available_sizes": [
+        "XS",
+        "S",
+        "M",
+        "L",
+        "XL"
+      ],
+      "recommendation_mode": "single",
+      "genero": "male",
+      "interaction_count": 0,
+      "intencao_usuario": "induzir_adicionar_carrinho"
+    }
+  },
+  {
+    "id": "size-08",
+    "kind": "size",
+    "plan": "growth",
+    "request": {
+      "shop_name": "MARONI",
+      "shop_domain": "arrascaneta-2.myshopify.com",
+      "public_id": "test-maroni-compare",
+      "language": "en",
+      "altura_cm": 175,
+      "peso_kg": 75,
+      "peito_cm": 93,
+      "cintura_cm": 81,
+      "quadril_cm": 96,
+      "elasticidade": "media",
+      "categoria": "upper",
+      "product_name": "Camisa Maroni Branca",
+      "selected_color": "Branco",
+      "tamanho_calculado_algoritmo": "M",
+      "available_sizes": [
+        "XS",
+        "S",
+        "M",
+        "L",
+        "XL"
+      ],
+      "recommendation_mode": "single",
+      "genero": "male",
+      "interaction_count": 0,
+      "intencao_usuario": "custom_message",
+      "custom_message": "What fabric is best for this shirt in warm weather?"
+    }
+  },
+  {
+    "id": "stylist-01",
+    "kind": "stylist",
+    "plan": "growth",
+    "request": {
+      "shop_name": "MARONI",
+      "shop_domain": "arrascaneta-2.myshopify.com",
+      "public_id": "test-maroni-compare",
+      "language": "pt",
+      "altura_cm": 175,
+      "peso_kg": 75,
+      "peito_cm": 93,
+      "cintura_cm": 81,
+      "quadril_cm": 96,
+      "elasticidade": "media",
+      "categoria": "upper",
+      "product_name": "Camisa Maroni Preta",
+      "selected_color": "Preto",
+      "tamanho_calculado_algoritmo": "M",
+      "available_sizes": [
+        "XS",
+        "S",
+        "M",
+        "L",
+        "XL"
+      ],
+      "recommendation_mode": "single",
+      "genero": "male",
+      "interaction_count": 0,
+      "intencao_usuario": "consultor_outfit_inicial",
+      "candidate_products": [
+        {
+          "handle": "calca-alfaiataria-preta",
+          "title": "Calça Alfaiataria Preta"
+        },
+        {
+          "handle": "calca-jeans-reta",
+          "title": "Calça Jeans Reta Azul"
+        },
+        {
+          "handle": "calca-chino-bege",
+          "title": "Calça Chino Bege"
+        },
+        {
+          "handle": "blazer-estruturado-marinho",
+          "title": "Blazer Azul Marinho"
+        },
+        {
+          "handle": "jaqueta-jeans-casual",
+          "title": "Jaqueta Jeans Azul"
+        }
+      ],
+      "stylist_brief": {
+        "country_code": "BR",
+        "season": "summer",
+        "season_label_pt": "Verão",
+        "store_audience": "adultos"
+      }
+    }
+  },
+  {
+    "id": "stylist-02",
+    "kind": "stylist",
+    "plan": "growth",
+    "request": {
+      "shop_name": "MARONI",
+      "shop_domain": "arrascaneta-2.myshopify.com",
+      "public_id": "test-maroni-compare",
+      "language": "pt",
+      "altura_cm": 168,
+      "peso_kg": 60,
+      "peito_cm": 85,
+      "cintura_cm": 73,
+      "quadril_cm": 89,
+      "elasticidade": "media",
+      "categoria": "upper",
+      "product_name": "Camisa Maroni Branca",
+      "selected_color": "Branco",
+      "tamanho_calculado_algoritmo": "P",
+      "available_sizes": [
+        "P",
+        "M",
+        "G",
+        "GG"
+      ],
+      "recommendation_mode": "single",
+      "genero": "male",
+      "interaction_count": 0,
+      "intencao_usuario": "consultor_outfit_inicial",
+      "candidate_products": [
+        {
+          "handle": "calca-alfaiataria-preta",
+          "title": "Calça Alfaiataria Preta"
+        },
+        {
+          "handle": "calca-jeans-reta",
+          "title": "Calça Jeans Reta Azul"
+        },
+        {
+          "handle": "calca-chino-bege",
+          "title": "Calça Chino Bege"
+        },
+        {
+          "handle": "blazer-estruturado-marinho",
+          "title": "Blazer Azul Marinho"
+        },
+        {
+          "handle": "jaqueta-jeans-casual",
+          "title": "Jaqueta Jeans Azul"
+        }
+      ],
+      "stylist_brief": {
+        "country_code": "BR",
+        "season": "summer",
+        "season_label_pt": "Verão",
+        "store_audience": "adultos"
+      }
+    }
+  },
+  {
+    "id": "stylist-03",
+    "kind": "stylist",
+    "plan": "growth",
+    "request": {
+      "shop_name": "MARONI",
+      "shop_domain": "arrascaneta-2.myshopify.com",
+      "public_id": "test-maroni-compare",
+      "language": "pt",
+      "altura_cm": 175,
+      "peso_kg": 75,
+      "peito_cm": 93,
+      "cintura_cm": 81,
+      "quadril_cm": 96,
+      "elasticidade": "media",
+      "categoria": "lower",
+      "product_name": "Calça Alfaiataria Preta",
+      "selected_color": "Preto",
+      "tamanho_calculado_algoritmo": "M",
+      "available_sizes": [
+        "XS",
+        "S",
+        "M",
+        "L",
+        "XL"
+      ],
+      "recommendation_mode": "single",
+      "genero": "male",
+      "interaction_count": 0,
+      "intencao_usuario": "consultor_outfit_inicial",
+      "candidate_products": [
+        {
+          "handle": "sueter-maroni-branco",
+          "title": "Suéter Maroni Branco"
+        },
+        {
+          "handle": "ralph-lauren",
+          "title": "Suéter Preto"
+        },
+        {
+          "handle": "camisa-maroni-branca",
+          "title": "Camisa Maroni Branca"
+        },
+        {
+          "handle": "blazer-estruturado-marinho",
+          "title": "Blazer Azul Marinho"
+        }
+      ],
+      "stylist_brief": {
+        "country_code": "BR",
+        "season": "summer",
+        "season_label_pt": "Verão",
+        "store_audience": "adultos"
+      }
+    }
+  },
+  {
+    "id": "stylist-04",
+    "kind": "stylist",
+    "plan": "growth",
+    "request": {
+      "shop_name": "MARONI",
+      "shop_domain": "arrascaneta-2.myshopify.com",
+      "public_id": "test-maroni-compare",
+      "language": "pt",
+      "altura_cm": 180,
+      "peso_kg": 85,
+      "peito_cm": 99,
+      "cintura_cm": 86,
+      "quadril_cm": 100,
+      "elasticidade": "media",
+      "categoria": "upper",
+      "product_name": "Suéter Maroni Branco",
+      "selected_color": "Branco",
+      "tamanho_calculado_algoritmo": "G",
+      "available_sizes": [
+        "P",
+        "M",
+        "G",
+        "GG"
+      ],
+      "recommendation_mode": "single",
+      "genero": "male",
+      "interaction_count": 0,
+      "intencao_usuario": "consultor_outfit_inicial",
+      "candidate_products": [
+        {
+          "handle": "ralph-lauren",
+          "title": "Suéter Preto"
+        },
+        {
+          "handle": "calca-alfaiataria-preta",
+          "title": "Calça Alfaiataria Preta"
+        },
+        {
+          "handle": "calca-jeans-reta",
+          "title": "Calça Jeans Reta Azul"
+        },
+        {
+          "handle": "calca-chino-bege",
+          "title": "Calça Chino Bege"
+        },
+        {
+          "handle": "sueter-maroni-branco",
+          "title": "Suéter Maroni Branco"
+        }
+      ],
+      "exclude_handles": [
+        "sueter-maroni-branco"
+      ],
+      "stylist_brief": {
+        "country_code": "BR",
+        "season": "summer",
+        "season_label_pt": "Verão",
+        "store_audience": "adultos"
+      }
+    }
+  },
+  {
+    "id": "stylist-05",
+    "kind": "stylist",
+    "plan": "growth",
+    "request": {
+      "shop_name": "MARONI",
+      "shop_domain": "arrascaneta-2.myshopify.com",
+      "public_id": "test-maroni-compare",
+      "language": "en",
+      "altura_cm": 180,
+      "peso_kg": 85,
+      "peito_cm": 99,
+      "cintura_cm": 86,
+      "quadril_cm": 100,
+      "elasticidade": "media",
+      "categoria": "upper",
+      "product_name": "Camisa Maroni Preta",
+      "selected_color": "Preto",
+      "tamanho_calculado_algoritmo": "L",
+      "available_sizes": [
+        "XS",
+        "S",
+        "M",
+        "L",
+        "XL"
+      ],
+      "recommendation_mode": "single",
+      "genero": "male",
+      "interaction_count": 0,
+      "intencao_usuario": "consultor_outfit_inicial",
+      "candidate_products": [
+        {
+          "handle": "calca-alfaiataria-preta",
+          "title": "Calça Alfaiataria Preta"
+        },
+        {
+          "handle": "calca-jeans-reta",
+          "title": "Calça Jeans Reta Azul"
+        },
+        {
+          "handle": "calca-chino-bege",
+          "title": "Calça Chino Bege"
+        },
+        {
+          "handle": "blazer-estruturado-marinho",
+          "title": "Blazer Azul Marinho"
+        },
+        {
+          "handle": "jaqueta-jeans-casual",
+          "title": "Jaqueta Jeans Azul"
+        }
+      ],
+      "stylist_brief": {
+        "country_code": "BR",
+        "season": "summer",
+        "season_label_pt": "Verão",
+        "store_audience": "adultos"
+      }
+    }
+  },
+  {
+    "id": "stylist-06",
+    "kind": "stylist",
+    "plan": "growth",
+    "request": {
+      "shop_name": "MARONI",
+      "shop_domain": "arrascaneta-2.myshopify.com",
+      "public_id": "test-maroni-compare",
+      "language": "es",
+      "altura_cm": 168,
+      "peso_kg": 60,
+      "peito_cm": 85,
+      "cintura_cm": 73,
+      "quadril_cm": 89,
+      "elasticidade": "media",
+      "categoria": "upper",
+      "product_name": "Camisa Maroni Branca",
+      "selected_color": "Branco",
+      "tamanho_calculado_algoritmo": "S",
+      "available_sizes": [
+        "XS",
+        "S",
+        "M",
+        "L",
+        "XL"
+      ],
+      "recommendation_mode": "single",
+      "genero": "male",
+      "interaction_count": 0,
+      "intencao_usuario": "consultor_outfit_inicial",
+      "candidate_products": [
+        {
+          "handle": "calca-alfaiataria-preta",
+          "title": "Calça Alfaiataria Preta"
+        },
+        {
+          "handle": "calca-jeans-reta",
+          "title": "Calça Jeans Reta Azul"
+        },
+        {
+          "handle": "calca-chino-bege",
+          "title": "Calça Chino Bege"
+        },
+        {
+          "handle": "blazer-estruturado-marinho",
+          "title": "Blazer Azul Marinho"
+        },
+        {
+          "handle": "jaqueta-jeans-casual",
+          "title": "Jaqueta Jeans Azul"
+        }
+      ],
+      "stylist_brief": {
+        "country_code": "BR",
+        "season": "summer",
+        "season_label_pt": "Verão",
+        "store_audience": "adultos"
+      }
+    }
+  },
+  {
+    "id": "stylist-07",
+    "kind": "stylist",
+    "plan": "growth",
+    "request": {
+      "shop_name": "MARONI",
+      "shop_domain": "arrascaneta-2.myshopify.com",
+      "public_id": "test-maroni-compare",
+      "language": "pt",
+      "altura_cm": 186,
+      "peso_kg": 98,
+      "peito_cm": 106,
+      "cintura_cm": 92,
+      "quadril_cm": 106,
+      "elasticidade": "media",
+      "categoria": "upper",
+      "product_name": "Suéter Preto",
+      "selected_color": "Preto",
+      "tamanho_calculado_algoritmo": "XL",
+      "available_sizes": [
+        "XS",
+        "S",
+        "M",
+        "L",
+        "XL"
+      ],
+      "recommendation_mode": "single",
+      "genero": "male",
+      "interaction_count": 1,
+      "intencao_usuario": "custom_message",
+      "custom_message": "Quero algo mais formal para um jantar",
+      "style_intent": "more_formal",
+      "candidate_products": [
+        {
+          "handle": "calca-alfaiataria-preta",
+          "title": "Calça Alfaiataria Preta"
+        },
+        {
+          "handle": "calca-chino-bege",
+          "title": "Calça Chino Bege"
+        },
+        {
+          "handle": "blazer-estruturado-marinho",
+          "title": "Blazer Azul Marinho"
+        }
+      ],
+      "stylist_brief": {
+        "country_code": "BR",
+        "season": "summer",
+        "season_label_pt": "Verão",
+        "store_audience": "adultos"
+      }
+    }
+  },
+  {
+    "id": "stylist-08",
+    "kind": "stylist",
+    "plan": "growth",
+    "request": {
+      "shop_name": "MARONI",
+      "shop_domain": "arrascaneta-2.myshopify.com",
+      "public_id": "test-maroni-compare",
+      "language": "pt",
+      "altura_cm": 175,
+      "peso_kg": 75,
+      "peito_cm": 93,
+      "cintura_cm": 81,
+      "quadril_cm": 96,
+      "elasticidade": "media",
+      "categoria": "upper",
+      "product_name": "Camisa Maroni Branca",
+      "selected_color": "Branco",
+      "tamanho_calculado_algoritmo": "M",
+      "available_sizes": [
+        "XS",
+        "S",
+        "M",
+        "L",
+        "XL"
+      ],
+      "recommendation_mode": "single",
+      "genero": "male",
+      "interaction_count": 1,
+      "intencao_usuario": "custom_message",
+      "custom_message": "Tem uma opção mais casual?",
+      "style_intent": "more_casual",
+      "candidate_products": [
+        {
+          "handle": "calca-jeans-reta",
+          "title": "Calça Jeans Reta Azul"
+        },
+        {
+          "handle": "jaqueta-jeans-casual",
+          "title": "Jaqueta Jeans Azul"
+        },
+        {
+          "handle": "calca-chino-bege",
+          "title": "Calça Chino Bege"
+        }
+      ],
+      "exclude_handles": [
+        "calca-chino-bege"
+      ],
+      "stylist_brief": {
+        "country_code": "BR",
+        "season": "summer",
+        "season_label_pt": "Verão",
+        "store_audience": "adultos"
+      }
+    }
+  },
+  {
+    "id": "stylist-09",
+    "kind": "stylist",
+    "plan": "growth",
+    "request": {
+      "shop_name": "MARONI",
+      "shop_domain": "arrascaneta-2.myshopify.com",
+      "public_id": "test-maroni-compare",
+      "language": "en",
+      "altura_cm": 160,
+      "peso_kg": 50,
+      "peito_cm": 80,
+      "cintura_cm": 68,
+      "quadril_cm": 85,
+      "elasticidade": "media",
+      "categoria": "lower",
+      "product_name": "Calça Chino Bege",
+      "selected_color": "Bege",
+      "tamanho_calculado_algoritmo": "XS",
+      "available_sizes": [
+        "XS",
+        "S",
+        "M",
+        "L",
+        "XL"
+      ],
+      "recommendation_mode": "single",
+      "genero": "male",
+      "interaction_count": 2,
+      "intencao_usuario": "custom_message",
+      "custom_message": "Could you show me another style?",
+      "style_intent": "other_style",
+      "candidate_products": [
+        {
+          "handle": "ralph-lauren",
+          "title": "Suéter Preto"
+        },
+        {
+          "handle": "sueter-maroni-branco",
+          "title": "Suéter Maroni Branco"
+        },
+        {
+          "handle": "camisa-maroni-preta",
+          "title": "Camisa Maroni Preta"
+        },
+        {
+          "handle": "jaqueta-jeans-casual",
+          "title": "Jaqueta Jeans Azul"
+        }
+      ],
+      "stylist_brief": {
+        "country_code": "BR",
+        "season": "summer",
+        "season_label_pt": "Verão",
+        "store_audience": "adultos"
+      }
+    }
+  },
+  {
+    "id": "stylist-10",
+    "kind": "stylist",
+    "plan": "growth",
+    "request": {
+      "shop_name": "MARONI",
+      "shop_domain": "arrascaneta-2.myshopify.com",
+      "public_id": "test-maroni-compare",
+      "language": "pt",
+      "altura_cm": 186,
+      "peso_kg": 98,
+      "peito_cm": 106,
+      "cintura_cm": 92,
+      "quadril_cm": 106,
+      "elasticidade": "media",
+      "categoria": "lower",
+      "product_name": "Calça Jeans Reta Azul",
+      "selected_color": "Azul",
+      "tamanho_calculado_algoritmo": "GG",
+      "available_sizes": [
+        "P",
+        "M",
+        "G",
+        "GG"
+      ],
+      "recommendation_mode": "single",
+      "genero": "male",
+      "interaction_count": 0,
+      "intencao_usuario": "induzir_adicionar_carrinho",
+      "candidate_products": [
+        {
+          "handle": "sueter-maroni-branco",
+          "title": "Suéter Maroni Branco"
+        },
+        {
+          "handle": "ralph-lauren",
+          "title": "Suéter Preto"
+        },
+        {
+          "handle": "camisa-maroni-branca",
+          "title": "Camisa Maroni Branca"
+        },
+        {
+          "handle": "blazer-estruturado-marinho",
+          "title": "Blazer Azul Marinho"
+        }
+      ],
+      "stylist_brief": {
+        "country_code": "BR",
+        "season": "summer",
+        "season_label_pt": "Verão",
+        "store_audience": "adultos"
+      }
+    }
+  },
+  {
+    "id": "stylist-11",
+    "kind": "stylist",
+    "plan": "growth",
+    "request": {
+      "shop_name": "MARONI",
+      "shop_domain": "arrascaneta-2.myshopify.com",
+      "public_id": "test-maroni-compare",
+      "language": "es",
+      "altura_cm": 180,
+      "peso_kg": 85,
+      "peito_cm": 99,
+      "cintura_cm": 86,
+      "quadril_cm": 100,
+      "elasticidade": "media",
+      "categoria": "upper",
+      "product_name": "Blazer Azul Marinho",
+      "selected_color": "Azul Marinho",
+      "tamanho_calculado_algoritmo": "L",
+      "available_sizes": [
+        "XS",
+        "S",
+        "M",
+        "L",
+        "XL"
+      ],
+      "recommendation_mode": "single",
+      "genero": "male",
+      "interaction_count": 1,
+      "intencao_usuario": "custom_message",
+      "custom_message": "¿Qué me recomiendas para combinar con esta prenda?",
+      "candidate_products": [
+        {
+          "handle": "sueter-maroni-branco",
+          "title": "Suéter Maroni Branco"
+        },
+        {
+          "handle": "ralph-lauren",
+          "title": "Suéter Preto"
+        },
+        {
+          "handle": "camisa-maroni-branca",
+          "title": "Camisa Maroni Branca"
+        },
+        {
+          "handle": "calca-alfaiataria-preta",
+          "title": "Calça Alfaiataria Preta"
+        }
+      ],
+      "stylist_brief": {
+        "country_code": "BR",
+        "season": "summer",
+        "season_label_pt": "Verão",
+        "store_audience": "adultos"
+      }
+    }
+  },
+  {
+    "id": "stylist-12",
+    "kind": "stylist",
+    "plan": "growth",
+    "request": {
+      "shop_name": "MARONI",
+      "shop_domain": "arrascaneta-2.myshopify.com",
+      "public_id": "test-maroni-compare",
+      "language": "pt",
+      "altura_cm": 175,
+      "peso_kg": 75,
+      "peito_cm": 93,
+      "cintura_cm": 81,
+      "quadril_cm": 96,
+      "elasticidade": "media",
+      "categoria": "lower",
+      "product_name": "Calça Jeans Reta Azul",
+      "selected_color": "Azul",
+      "tamanho_calculado_algoritmo": "M",
+      "available_sizes": [
+        "XS",
+        "S",
+        "M",
+        "L",
+        "XL"
+      ],
+      "recommendation_mode": "single",
+      "genero": "female",
+      "interaction_count": 0,
+      "intencao_usuario": "consultor_outfit_inicial",
+      "candidate_products": [
+        {
+          "handle": "sueter-maroni-branco",
+          "title": "Suéter Maroni Branco"
+        },
+        {
+          "handle": "ralph-lauren",
+          "title": "Suéter Preto"
+        },
+        {
+          "handle": "saia-midi-alfaiataria",
+          "title": "Saia Midi Bege"
+        },
+        {
+          "handle": "camisa-maroni-branca",
+          "title": "Camisa Maroni Branca"
+        }
+      ],
+      "stylist_brief": {
+        "country_code": "BR",
+        "season": "summer",
+        "season_label_pt": "Verão",
+        "store_audience": "adultos"
+      }
+    }
+  }
+]

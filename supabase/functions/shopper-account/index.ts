@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { validateWidgetKey } from "../_shared/widget-key-auth.ts";
+import { normalizeShopDomainForWidget, validateWidgetKey } from "../_shared/widget-key-auth.ts";
 import { encryptPhoneE164 } from "../_shared/pii-crypto.ts";
 import { maskPhoneE164, normalizePhoneE164 } from "../_shared/merchant-store-auth.ts";
 import {
@@ -70,11 +70,7 @@ function getClientIp(req: Request): string {
 }
 
 function normalizeShopDomain(raw: unknown): string {
-  return String(raw || "")
-    .trim()
-    .toLowerCase()
-    .replace(/^https?:\/\//, "")
-    .replace(/\/.*$/, "");
+  return normalizeShopDomainForWidget(raw == null ? "" : String(raw));
 }
 
 function extractOpaqueToken(req: Request, body: Record<string, unknown>): string {
@@ -445,19 +441,6 @@ async function upsertVerifiedShopperAndCreateSession(
   const effectiveConsents: ConsentInput[] = Array.isArray(params.consents)
     ? [...params.consents]
     : [];
-  if (
-    phoneEncrypted &&
-    !effectiveConsents.some((c) => c?.scope === "merchant_reengagement_whatsapp")
-  ) {
-    effectiveConsents.push({
-      scope: "merchant_reengagement_whatsapp",
-      status: "granted",
-      consent_version: "v1",
-      shop_domain: params.shopDomain,
-      platform: params.platform,
-      source: "widget",
-    });
-  }
   if (effectiveConsents.length > 0) {
     await appendConsents(supabase, {
       shopperId,
@@ -817,19 +800,6 @@ Deno.serve(async (req: Request) => {
         const saveConsents: ConsentInput[] = Array.isArray(body.consents)
           ? [...(body.consents as ConsentInput[])]
           : [];
-        if (
-          phoneEncrypted &&
-          !saveConsents.some((c) => c?.scope === "merchant_reengagement_whatsapp")
-        ) {
-          saveConsents.push({
-            scope: "merchant_reengagement_whatsapp",
-            status: "granted",
-            consent_version: "v1",
-            shop_domain: shopDomain,
-            platform: String(body.platform || "shopify"),
-            source: "widget",
-          });
-        }
         if (saveConsents.length > 0) {
           await appendConsents(supabase, {
             shopperId: pendingShopperId,
@@ -1123,16 +1093,6 @@ Deno.serve(async (req: Request) => {
       const updateConsents: ConsentInput[] = Array.isArray(body.consents)
         ? [...(body.consents as ConsentInput[])]
         : [];
-      if (!updateConsents.some((c) => c?.scope === "merchant_reengagement_whatsapp")) {
-        updateConsents.push({
-          scope: "merchant_reengagement_whatsapp",
-          status: "granted",
-          consent_version: "v1",
-          shop_domain: shopDomain,
-          platform,
-          source: "widget",
-        });
-      }
 
       await appendConsents(supabase, {
         shopperId: session.shopperId,

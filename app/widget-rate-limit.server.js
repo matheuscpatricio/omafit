@@ -5,7 +5,13 @@
 const buckets = new Map();
 
 export function clientIp(request) {
-  const forwarded = String(request.headers.get("x-forwarded-for") || "").split(",")[0].trim();
+  const hops = String(request.headers.get("x-forwarded-for") || "")
+    .split(",")
+    .map((hop) => hop.trim())
+    .filter(Boolean);
+  // O proxy confiável acrescenta o endereço visto por ele no fim da lista.
+  // O primeiro salto pode ser escrito pelo cliente.
+  const forwarded = hops.length ? hops[hops.length - 1] : "";
   return (
     forwarded ||
     String(request.headers.get("x-real-ip") || "").trim() ||

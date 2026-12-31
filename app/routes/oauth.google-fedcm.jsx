@@ -51,7 +51,20 @@ export const loader = async () => {
       }
 
       function resolveTargetOrigin(origin) {
-        return typeof origin === 'string' && /^https?:\\/\\//i.test(origin) ? origin : '*';
+        return typeof origin === 'string' && /^https:\\/\\//i.test(origin) ? origin : '';
+      }
+
+      function verifyParentOrigin(shopDomain, origin, nonce, signature) {
+        var params = new URLSearchParams();
+        params.set('shop_domain', shopDomain || '');
+        params.set('origin', origin || '');
+        params.set('nonce', nonce || '');
+        if (signature) params.set('signature', signature);
+        return fetch('/oauth/shopper-opener-verify?' + params.toString(), {
+          method: 'GET',
+          credentials: 'omit',
+          cache: 'no-store',
+        }).then(function (res) { return res.status === 204; }).catch(function () { return false; });
       }
 
       function postResult(targetWindow, targetOrigin, payload) {
@@ -69,11 +82,15 @@ export const loader = async () => {
         var requestId = typeof data.requestId === 'string' ? data.requestId.trim() : '';
         var clientId = typeof data.clientId === 'string' ? data.clientId.trim() : '';
         var hashedNonce = typeof data.hashedNonce === 'string' ? data.hashedNonce.trim() : '';
+        var shopDomain = typeof data.shopDomain === 'string' ? data.shopDomain.trim() : '';
+        var openerNonce = typeof data.openerNonce === 'string' ? data.openerNonce.trim() : '';
+        var openerSignature = typeof data.openerSignature === 'string' ? data.openerSignature.trim() : '';
         if (!requestId || requestId.length > 128) return;
+        if (!shopDomain || openerNonce.length < 16) return;
 
         var targetWindow = event.source || window.parent;
         var targetOrigin = resolveTargetOrigin(event.origin);
-        if (!targetWindow || targetWindow === window) return;
+        if (!targetWindow || targetWindow === window || !targetOrigin) return;
 
         if (!clientId || !/\\.apps\\.googleusercontent\\.com$/i.test(clientId)) {
           postResult(targetWindow, targetOrigin, {
@@ -96,6 +113,17 @@ export const loader = async () => {
             fallbackTimer = null;
           }
           postResult(targetWindow, targetOrigin, payload);
+        }
+
+        verifyParentOrigin(shopDomain, targetOrigin, openerNonce, openerSignature).then(function (allowed) {
+        if (!allowed) {
+          finish({
+            type: 'omafit-google-fedcm-result',
+            requestId: requestId,
+            status: 'fallback',
+            reason: 'origin_rejected',
+          });
+          return;
         }
 
         waitForGsi(GSI_WAIT_MS, function (api) {
@@ -209,6 +237,7 @@ export const loader = async () => {
             });
           }
         });
+        });
       });
 
       try {
@@ -231,7 +260,7 @@ export const loader = async () => {
       "Referrer-Policy": "no-referrer",
       "X-Content-Type-Options": "nosniff",
       "Content-Security-Policy":
-        "default-src 'none'; script-src 'unsafe-inline' https://accounts.google.com/gsi/client; connect-src https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; style-src 'unsafe-inline' https://accounts.google.com/gsi/style; frame-ancestors *",
+        "default-src 'none'; script-src 'unsafe-inline' https://accounts.google.com/gsi/client; connect-src 'self' https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; style-src 'unsafe-inline' https://accounts.google.com/gsi/style; frame-ancestors *",
     },
   });
 };

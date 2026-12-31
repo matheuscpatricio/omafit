@@ -6,6 +6,7 @@ import {
   resolveTryOnProvider,
 } from '../_shared/tryon-provider.ts';
 import { signSupabaseStorageObjectUrlIfNeeded } from '../_shared/supabase-storage-sign.ts';
+import { warnMissingTryonPublicId } from '../_shared/tryon-transition-log.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -37,13 +38,9 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    // Transition: requests without public_id keep the pre-#113 behavior and are logged.
     if (!publicId) {
-      return new Response(JSON.stringify({
-        error: 'public_id is required'
-      }), {
-        status: 400,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-      });
+      warnMissingTryonPublicId(req, 'tryon_status_missing_public_id', predictionId);
     }
 
     console.log('🔍 Checking status for prediction:', predictionId);
@@ -89,50 +86,52 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    const sessionPublicId = String(sessionData.public_id || '').trim();
-    let publicIdMatches = sessionPublicId === publicId;
+    if (publicId) {
+      const sessionPublicId = String(sessionData.public_id || '').trim();
+      let publicIdMatches = sessionPublicId === publicId;
 
-    // Legacy sessions created before the public_id column existed can still be
-    // NULL when session_analytics had no public_id to backfill. Those keep the
-    // pre-#113 behavior (prediction id only). A NULL public_id on a session
-    // created at or after the migration is treated as a mismatch.
-    if (!sessionPublicId) {
-      // The previous tryon function records the widget on session_analytics
-      // (unique tryon_session_id) but not on tryon_sessions. Sessions created
-      // between the migration and the tryon deploy are bound through that row.
-      const { data: analytics, error: analyticsError } = await supabase
-        .from('session_analytics')
-        .select('public_id')
-        .eq('tryon_session_id', sessionData.id)
-        .maybeSingle();
-      const analyticsPublicId = analyticsError ? '' : String(analytics?.public_id || '').trim();
-      if (analyticsPublicId) {
-        publicIdMatches = analyticsPublicId === publicId;
+      // Legacy sessions created before the public_id column existed can still be
+      // NULL when session_analytics had no public_id to backfill. Those keep the
+      // pre-#113 behavior (prediction id only). A NULL public_id on a session
+      // created at or after the migration is treated as a mismatch.
+      if (!sessionPublicId) {
+        // The previous tryon function records the widget on session_analytics
+        // (unique tryon_session_id) but not on tryon_sessions. Sessions created
+        // between the migration and the tryon deploy are bound through that row.
+        const { data: analytics, error: analyticsError } = await supabase
+          .from('session_analytics')
+          .select('public_id')
+          .eq('tryon_session_id', sessionData.id)
+          .maybeSingle();
+        const analyticsPublicId = analyticsError ? '' : String(analytics?.public_id || '').trim();
+        if (analyticsPublicId) {
+          publicIdMatches = analyticsPublicId === publicId;
+        }
+
+        const { data: rollout, error: rolloutError } = await supabase
+          .from('tryon_session_public_id_rollout')
+          .select('enforced_from')
+          .eq('id', true)
+          .maybeSingle();
+        const sessionCreatedAt = sessionData.created_at ? Date.parse(String(sessionData.created_at)) : NaN;
+        const enforcedFrom = rollout?.enforced_from ? Date.parse(String(rollout.enforced_from)) : NaN;
+        if (!analyticsPublicId) {
+          publicIdMatches = !analyticsError
+            && !rolloutError
+            && Number.isFinite(sessionCreatedAt)
+            && Number.isFinite(enforcedFrom)
+            && sessionCreatedAt < enforcedFrom;
+        }
       }
 
-      const { data: rollout, error: rolloutError } = await supabase
-        .from('tryon_session_public_id_rollout')
-        .select('enforced_from')
-        .eq('id', true)
-        .maybeSingle();
-      const sessionCreatedAt = sessionData.created_at ? Date.parse(String(sessionData.created_at)) : NaN;
-      const enforcedFrom = rollout?.enforced_from ? Date.parse(String(rollout.enforced_from)) : NaN;
-      if (!analyticsPublicId) {
-        publicIdMatches = !analyticsError
-          && !rolloutError
-          && Number.isFinite(sessionCreatedAt)
-          && Number.isFinite(enforcedFrom)
-          && sessionCreatedAt < enforcedFrom;
+      if (!publicIdMatches) {
+        return new Response(JSON.stringify({
+          error: 'Session not found'
+        }), {
+          status: 404,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
       }
-    }
-
-    if (!publicIdMatches) {
-      return new Response(JSON.stringify({
-        error: 'Session not found'
-      }), {
-        status: 404,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-      });
     }
 
     if (sessionData.fashn_status === 'completed' && sessionData.result_image) {
